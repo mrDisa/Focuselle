@@ -8,7 +8,7 @@ if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
     exit 1
 fi
 gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-    --title "Focuselle $version" --notes 'Adds the GitHub-inspired Midnight theme and independent Ring, Scale and Minimal timer faces. Custom intervals can be saved, edited and deleted. Improves the compact day plan, transitions and task selection after completion. Includes signed Sparkle updates.' \
+    --title "Focuselle $version" --notes-file "releases/notes-$version.md" \
     "landing/dist/downloads/Focuselle-$version-arm64.dmg" \
     "landing/dist/downloads/Focuselle-$version-arm64.dmg.sha256" \
     "landing/dist/downloads/Focuselle-$version-arm64.zip" \
