@@ -24,7 +24,7 @@ Original user checkout `/Users/disa/codex/Pomodoro` remains untouched. All fixtu
 ## Pending mandatory user-entry acceptance
 
 - [ ] Permit control of the distinct **Focuselle Review** app through the existing ChatGPT application-access card (request issued 2026-12-03 08:43 UTC, approval ref `delicate-field-31563648`). A timeout did not establish permission or launch; do not bypass the card using another UI-control mechanism.
-- [ ] Launch the isolated review app recorded in `.build/isolated-review-latest.json`. It uses the actual `FocuselleApp` source with only state-storage injection and a distinct bundle ID. Its database is not the user's database; it never registers the production login item. `scripts/build-isolated-review.py` reproduces this build but creates a new app ID, so reuse the current build while access is pending.
+- [x] At the user’s explicit request, launched the isolated review app recorded in `.build/isolated-review-latest.json`; verified its process remained running and its separate SQLite database was created. It uses the actual `FocuselleApp` source with only state-storage injection and a distinct bundle ID. Its database is not the user's database; it never registers the production login item. `scripts/build-isolated-review.py` reproduces this build but creates a new app ID, so reuse the current build while access is pending.
 - [ ] Through actual Activity, shield and menu-bar UI: add a disposable target app, verify its real windows are covered, inspect reason/end time, grant/end an exception, verify global pause and resume, restart and forced-crash recovery. Measure boundary latency. Do not stop the user's existing Focuselle or change its limits/history.
 - [ ] Complete the device checks in `Tests/RestrictionsAcceptance.md`, including sleep/lock, energy and minimum-system limitations. Unit tests and a synthetic screenshot do not satisfy these gates.
 - [ ] Complete the real Chrome consent/privacy/reconnect gate before accepting browser functionality; framed native-host tests do not prove live Chrome integration. Website blocking remains absent.
@@ -36,3 +36,7 @@ Original user checkout `/Users/disa/codex/Pomodoro` remains untouched. All fixtu
 Logs are under the checkout's sibling `logs/`: `full-candidate-tests.log`, `full-candidate-activity-preview.log`, `goals-preview-prepatch.log`, `isolated-review-build.log`, `candidate-dmg.log`, `candidate-signed-update.log`, `candidate-release-verification.log`, `native-browser-host.log`, `sparkle-http-integration.log`.
 
 Local candidate packages are also copied to sibling `local-candidate-unaccepted/` and must not be confused with an accepted/published release. `candidate-receipt.json` records exact hashes and source commits. The app has an ad hoc code signature, not Apple notarization; the update ZIP's Ed25519 signature is a separate authenticity check.
+
+## Review launch correction
+
+The initial isolated review harness crashed because its UserDefaults suite matched its own bundle identifier. The review-only builder now uses a distinct `.data` suite. The same review app path and bundle ID were retained, rebuilt, and successfully launched for the user. Production app code and candidate DMG/ZIP are unchanged. GUI automation permission and functional acceptance remain pending.
