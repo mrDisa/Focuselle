@@ -385,6 +385,11 @@ struct MenuContent: View {
             }
             Button(state.text("miniTimer"), action: showMini)
             Divider()
+            ActivityMenuControls(state: state, tracker: state.activity) {
+                openWindow(id: "main")
+                showMain()
+            }
+            Divider()
             Button(state.text("quit")) { NSApplication.shared.terminate(nil) }
         }.buttonStyle(.plain).padding(18).frame(width: 280)
             .preferredColorScheme(state.theme.scheme)

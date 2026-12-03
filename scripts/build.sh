@@ -3,8 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build/module-cache
 sparkle_sdk=$(./scripts/prepare-sparkle.sh)
-app="$PWD/.build/Focuselle.app"
+app="${FOCUS_BUILD_APP:-$PWD/.build/Focuselle.app}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+xcrun swiftc -module-cache-path "$PWD/.build/module-cache" BrowserIntegration/BridgeState.swift BrowserIntegration/Host.swift -o "$app/Contents/MacOS/FocuselleBrowserHost"
+ditto Focuselle/Resources/BrowserExtension "$app/Contents/Resources/BrowserExtension"
 sources=()
 while IFS= read -r file; do sources+=("$file"); done < <(find Focuselle -name '*.swift' -print | sort)
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
@@ -33,9 +35,11 @@ PY
 # A public notarized release must use the same Developer ID identity for embedded code.
 identity="${FOCUS_CODE_SIGN_IDENTITY:--}"
 if [[ "$identity" != - ]]; then
+    codesign --force --sign "$identity" --options runtime --timestamp "$app/Contents/MacOS/FocuselleBrowserHost"
     codesign --force --sign "$identity" --options runtime --timestamp "$app/Contents/Frameworks/Sparkle.framework"
     codesign --force --sign "$identity" --options runtime --timestamp "$app"
 else
+    codesign --force --sign - "$app/Contents/MacOS/FocuselleBrowserHost"
     codesign --force --sign - "$app"
 fi
 codesign --verify --deep --strict "$app"

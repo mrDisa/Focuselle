@@ -103,7 +103,7 @@ final class Database {
 
     private func migrate() throws {
         let version = Int(try rows("PRAGMA user_version").first?["user_version"]?.number ?? 0)
-        guard version <= 3 else { throw DatabaseError.newerSchema }
+        guard version <= 6 else { throw DatabaseError.newerSchema }
         if version < 1 {
             try transaction {
                 try execute("""
@@ -163,6 +163,61 @@ final class Database {
                 try execute("PRAGMA user_version = 3")
             }
         }
+        if version < 4 {
+            try transaction {
+                try execute("""
+                    CREATE TABLE goals (
+                        id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK(length(trim(title)) > 0),
+                        period TEXT NOT NULL CHECK(period IN ('day','week')),
+                        target_minutes INTEGER NOT NULL CHECK(target_minutes BETWEEN 1 AND 10080)
+                    )
+                    """)
+                try execute("""
+                    CREATE TABLE goal_tasks (
+                        goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+                        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                        PRIMARY KEY(goal_id, task_id)
+                    )
+                    """)
+                try execute("PRAGMA user_version = 4")
+            }
+        }
+        if version < 5 {
+            try transaction {
+                try execute("ALTER TABLE sessions ADD COLUMN goal_id TEXT")
+                try execute("ALTER TABLE sessions ADD COLUMN goal_title TEXT")
+                try execute("ALTER TABLE sessions ADD COLUMN focus_spans TEXT")
+                try execute("ALTER TABLE sessions ADD COLUMN legacy_seconds REAL")
+                try execute("""
+                    CREATE TABLE goal_apps (
+                        bundle_id TEXT PRIMARY KEY,
+                        goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE
+                    )
+                    """)
+                try execute("""
+                    CREATE TABLE goal_activity (
+                        id INTEGER PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+                        bundle_id TEXT NOT NULL, starts_at REAL NOT NULL, ends_at REAL NOT NULL CHECK(ends_at > starts_at)
+                    )
+                    """)
+                try execute("CREATE INDEX goal_activity_range ON goal_activity(goal_id, ends_at)")
+                try execute("PRAGMA user_version = 5")
+            }
+        }
+
+        if version < 6 {
+            try transaction {
+                try execute("CREATE TABLE goal_sites(host TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE)")
+                try execute("""
+                    CREATE TABLE goal_day_plans(day TEXT NOT NULL, goal_id TEXT NOT NULL, title TEXT NOT NULL,
+                        target_seconds REAL NOT NULL CHECK(target_seconds > 0), seconds REAL NOT NULL CHECK(seconds >= 0),
+                        PRIMARY KEY(day, goal_id))
+                    """)
+                try execute("PRAGMA user_version = 6")
+            }
+        }
+
+
 
     }
 }

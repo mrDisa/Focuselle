@@ -10,6 +10,97 @@ final class FocusStore {
             .appendingPathComponent("Focuselle", isDirectory: true).appendingPathComponent("focuselle.sqlite")
     }
 
+    func goals() throws -> [PersonalGoal] {
+        try database.rows("SELECT * FROM goals ORDER BY rowid").map { row in
+            guard let period = PersonalGoal.Period(rawValue: try row.string("period")) else { throw DatabaseError.invalidData }
+            let id = try row.string("id")
+            let ids = try database.rows("SELECT task_id FROM goal_tasks WHERE goal_id = ?", [.text(id)]).map { try $0.string("task_id") }
+            let apps = try database.rows("SELECT bundle_id FROM goal_apps WHERE goal_id = ?", [.text(id)]).map { try $0.string("bundle_id") }
+            let hosts = try database.rows("SELECT host FROM goal_sites WHERE goal_id = ?", [.text(id)]).map { try $0.string("host") }
+            return PersonalGoal(id: id, title: try row.string("title"), period: period,
+                                targetMinutes: Int(try row.double("target_minutes")), taskIDs: Set(ids), applicationIDs: Set(apps), siteHosts: Set(hosts))
+        }
+    }
+
+    func saveGoal(_ goal: PersonalGoal) throws {
+        guard !goal.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (1...10080).contains(goal.targetMinutes) else { throw DatabaseError.invalidData }
+        try database.transaction {
+            try database.execute("""
+                INSERT INTO goals VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+                title=excluded.title, period=excluded.period, target_minutes=excluded.target_minutes
+                """, [.text(goal.id), .text(goal.title), .text(goal.period.rawValue), .number(Double(goal.targetMinutes))])
+            try database.execute("DELETE FROM goal_tasks WHERE goal_id = ?", [.text(goal.id)])
+            for id in goal.taskIDs {
+                try database.execute("INSERT INTO goal_tasks VALUES (?, ?)", [.text(goal.id), .text(id)])
+            }
+            try database.execute("DELETE FROM goal_apps WHERE goal_id = ?", [.text(goal.id)])
+            for id in goal.applicationIDs {
+                try database.execute("INSERT INTO goal_apps VALUES (?, ?)", [.text(id), .text(goal.id)])
+            }
+            try database.execute("DELETE FROM goal_sites WHERE goal_id = ?", [.text(goal.id)])
+            for host in goal.siteHosts {
+                try database.execute("INSERT INTO goal_sites VALUES (?, ?)", [.text(host), .text(goal.id)])
+            }
+        }
+    }
+
+    func dailyGoalPlans() throws -> [DailyGoalPlan] {
+        try database.rows("SELECT * FROM goal_day_plans ORDER BY day, goal_id").map { row in
+            DailyGoalPlan(day: try row.string("day"), goalID: try row.string("goal_id"), title: try row.string("title"),
+                          targetSeconds: try row.double("target_seconds"), seconds: try row.double("seconds"))
+        }
+    }
+    func saveDailyGoalPlans(_ plans: [DailyGoalPlan], day: String) throws {
+        try database.transaction {
+            try database.execute("DELETE FROM goal_day_plans WHERE day = ?", [.text(day)])
+            for plan in plans {
+                try database.execute("INSERT INTO goal_day_plans VALUES (?, ?, ?, ?, ?)",
+                                     [.text(plan.day), .text(plan.goalID), .text(plan.title), .number(plan.targetSeconds), .number(plan.seconds)])
+            }
+        }
+    }
+
+    func goalActivity() throws -> [GoalActivitySegment] {
+        try database.rows("SELECT * FROM goal_activity ORDER BY starts_at").map { row in
+            GoalActivitySegment(goalID: try row.string("goal_id"), bundleID: try row.string("bundle_id"),
+                                start: Date(timeIntervalSince1970: try row.double("starts_at")),
+                                end: Date(timeIntervalSince1970: try row.double("ends_at")))
+        }
+    }
+
+    func recordGoalActivity(_ segment: GoalActivitySegment) throws {
+        guard segment.end > segment.start else { return }
+        try database.transaction {
+            let previous = try database.rows("SELECT * FROM goal_activity WHERE goal_id = ? AND bundle_id = ? ORDER BY ends_at DESC LIMIT 1",
+                                             [.text(segment.goalID), .text(segment.bundleID)]).first
+            if let previous, let end = previous["ends_at"]?.number,
+               abs(end - segment.start.timeIntervalSince1970) < 0.01 {
+                try database.execute("UPDATE goal_activity SET ends_at = ? WHERE id = ?", [.date(segment.end), previous["id"]!])
+            } else {
+                try database.execute("INSERT INTO goal_activity(goal_id, bundle_id, starts_at, ends_at) VALUES (?, ?, ?, ?)",
+                                     [.text(segment.goalID), .text(segment.bundleID), .date(segment.start), .date(segment.end)])
+            }
+            // Same retention as passive activity. No window titles or document contents.
+            let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: segment.end)!
+            try database.execute("DELETE FROM goal_activity WHERE ends_at < ?", [.date(cutoff)])
+        }
+    }
+
+    func pruneGoalActivity(now: Date) throws {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: now)!
+        try database.execute("DELETE FROM goal_activity WHERE ends_at < ?", [.date(cutoff)])
+    }
+
+    func deleteGoalActivity(bundleID: String? = nil) throws {
+        try database.execute("DELETE FROM goal_activity" + (bundleID == nil ? "" : " WHERE bundle_id = ? OR bundle_id LIKE ?"),
+                             bundleID.map { [.text($0), .text("site:" + $0 + ":%") ] } ?? [])
+    }
+
+    func deleteGoal(id: String) throws {
+        try database.execute("DELETE FROM goals WHERE id = ?", [.text(id)])
+    }
+
     func saveTask(_ task: FocusTask) throws {
         try database.execute("""
             INSERT INTO tasks (id, title, planned_day, estimate, completed, completed_at, sort_order, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -17,6 +108,17 @@ final class FocusStore {
             estimate=excluded.estimate, completed=excluded.completed, completed_at=excluded.completed_at, sort_order=excluded.sort_order, details=excluded.details
             """, [.text(task.id), .text(task.title), .text(task.plannedDay), .number(Double(task.estimate)),
                   .number(task.isCompleted ? 1 : 0), .date(task.completedAt), .number(Double(task.sortOrder)), .text(task.details)])
+    }
+
+    /// Saving task edits and their goal links is one commit, including a new task.
+    func saveTask(_ task: FocusTask, goalIDs: Set<String>) throws {
+        try database.transaction {
+            try saveTask(task)
+            try database.execute("DELETE FROM goal_tasks WHERE task_id = ?", [.text(task.id)])
+            for id in goalIDs {
+                try database.execute("INSERT INTO goal_tasks VALUES (?, ?)", [.text(id), .text(task.id)])
+            }
+        }
     }
 
     func tasks(day: String? = nil) throws -> [FocusTask] {
@@ -27,6 +129,35 @@ final class FocusStore {
                       estimate: Int(try row.double("estimate")), isCompleted: try row.double("completed") == 1,
                       completedAt: row["completed_at"]?.number.map(Date.init(timeIntervalSince1970:)),
                       sortOrder: Int(try row.double("sort_order")), details: try row.string("details"))
+        }
+    }
+
+    /// One editable manual record tops up recorded timer time to the entered total.
+    /// Completion and the time entry commit together; retries cannot duplicate time.
+    func recordTaskTime(taskID: String, totalSeconds: Double?, goal: PersonalGoal?, complete: Bool, date: Date = Date()) throws {
+        try database.transaction {
+            guard var task = try tasks().first(where: { $0.id == taskID }) else { throw DatabaseError.invalidData }
+            let id = FocusSession.manualID(taskID: taskID)
+            if let totalSeconds {
+                guard totalSeconds.isFinite, totalSeconds >= 0, totalSeconds <= 60_000_000 else { throw DatabaseError.invalidData }
+                let recorded = try sessions().filter { $0.taskID == taskID && $0.id != id }.reduce(0) { $0 + $1.focusSeconds }
+                guard totalSeconds >= recorded - 1 else { throw DatabaseError.invalidData }
+                let extra = max(0, totalSeconds - recorded)
+                if extra == 0 {
+                    try database.execute("DELETE FROM sessions WHERE id = ?", [.text(id)])
+                } else {
+                    try database.execute("""
+                        INSERT INTO sessions(id, task_id, task_title, started_at, ended_at, focus_seconds, status, local_day, time_zone, goal_id, goal_title, focus_spans)
+                        VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, '[]')
+                        ON CONFLICT(id) DO UPDATE SET focus_seconds=excluded.focus_seconds, task_title=excluded.task_title
+                        """, [.text(id), .text(task.id), .text(task.title), .date(date), .date(date), .number(extra),
+                              .text(LocalDay.string(date)), .text(TimeZone.current.identifier), .optional(goal?.id), .optional(goal?.title)])
+                }
+            }
+            if complete && !task.isCompleted {
+                task.isCompleted = true; task.completedAt = date
+                try saveTask(task)
+            }
         }
     }
 
@@ -106,11 +237,13 @@ final class FocusStore {
                     try database.rows("SELECT id FROM tasks WHERE id = ?", [.text(id)]).first?["id"]?.text
                 }
                 try database.execute("""
-                    INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO sessions (id, task_id, task_title, started_at, ended_at, focus_seconds, status, local_day, time_zone, goal_id, goal_title, focus_spans, legacy_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO NOTHING
                     """, [.text(session.id), .optional(taskID), .optional(session.taskTitle), .date(session.startedAt),
                           .date(session.endedAt), .number(session.focusSeconds), .text(session.status),
-                          .text(session.localDay), .text(session.timeZoneID)])
+                          .text(session.localDay), .text(session.timeZoneID), .optional(session.goalID), .optional(session.goalTitle),
+                          .optional(try session.focusSpans.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }),
+                          session.legacyFocusSeconds.map { .number($0) } ?? .null])
             }
             try database.execute("""
                 INSERT INTO active_interval VALUES (1, ?) ON CONFLICT(singleton) DO UPDATE SET payload=excluded.payload
@@ -124,7 +257,10 @@ final class FocusStore {
             FocusSession(id: try row.string("id"), taskID: row["task_id"]?.text, taskTitle: row["task_title"]?.text,
                          startedAt: Date(timeIntervalSince1970: try row.double("started_at")),
                          endedAt: Date(timeIntervalSince1970: try row.double("ended_at")), focusSeconds: try row.double("focus_seconds"),
-                         status: try row.string("status"), localDay: try row.string("local_day"), timeZoneID: try row.string("time_zone"))
+                         status: try row.string("status"), localDay: try row.string("local_day"), timeZoneID: try row.string("time_zone"), goalID: row["goal_id"]?.text,
+                         goalTitle: row["goal_title"]?.text,
+                         focusSpans: try row["focus_spans"]?.text.map { try JSONDecoder().decode([FocusSpan].self, from: Data($0.utf8)) },
+                         legacyFocusSeconds: row["legacy_seconds"]?.number)
         }
     }
 }

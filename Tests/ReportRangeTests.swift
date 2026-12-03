@@ -1,0 +1,35 @@
+import Foundation
+
+@main
+struct ReportRangeTests {
+    static func main() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let t = ISO8601DateFormatter().date(from: "2026-11-02T18:00:00Z")!
+        func range(_ period: ReportPeriod) -> ReportRange {
+            .make(period: period, now: t, customStart: t, customEnd: t, calendar: calendar)
+        }
+        precondition(range(.today).count == 1 && range(.sevenDays).count == 7 && range(.thirtyDays).count == 30)
+        let week = range(.sevenDays)
+        precondition(week.days.count == 7 && week.contains(day: "2026-10-27") && !week.contains(day: "2026-10-26"))
+        precondition(week.interval.duration == 7 * 86400 + 3600, "Day ranges must respect the DST transition")
+        let first = calendar.date(byAdding: .day, value: -2, to: t)!
+        let custom = ReportRange.make(period: .custom, now: t, customStart: first, customEnd: t, calendar: calendar)
+        precondition(custom.count == 3 && custom.days.count == 3 && custom.contains(day: "2026-10-31"))
+        let reversed = ReportRange.make(period: .custom, now: t, customStart: t, customEnd: first, calendar: calendar)
+        precondition(custom == reversed)
+        var ledger = ActivityLedger()
+        ledger.days["2026-10-31"] = ActivityDay(applications: ["test.editor": 600])
+        ledger.days["2026-11-02"] = ActivityDay(applications: ["test.editor": 1200])
+        let activity = ledger.summary(dates: custom.days, calendar: calendar)
+        precondition(activity.total.applications["test.editor"] == 1800 && activity.entries.count == 3 && activity.entries[1].day == nil)
+        let session = FocusSession(id: "one", startedAt: first, endedAt: first, focusSeconds: 300, status: "completed", localDay: "2026-10-31", timeZoneID: calendar.timeZone.identifier)
+        let focus = FocusInsights(sessions: [session], endingAt: custom.end, count: custom.count, calendar: calendar)
+        precondition(focus.totalSeconds == 300 && focus.days.count == 3)
+        let goal = PersonalGoal(title: "Goal")
+        let sample = GoalActivitySegment(goalID: goal.id, bundleID: "test.editor", start: first, end: first.addingTimeInterval(600))
+        precondition(GoalProgress(goal: goal, tasks: [], sessions: [], activity: [sample], now: t, calendar: calendar, reporting: custom).seconds == 600)
+        precondition(GoalProgress(goal: goal, tasks: [], sessions: [], activity: [sample], now: t, calendar: calendar, reporting: range(.today)).seconds == 0)
+        print("PASS: shared today/7/30/custom range, inclusive dates, DST, matching focus/activity/goal intervals, missing coverage")
+    }
+}

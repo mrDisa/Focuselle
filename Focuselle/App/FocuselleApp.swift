@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 @main
 struct FocuselleApp: App {
@@ -7,12 +8,58 @@ struct FocuselleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state = AppState()
 
+    init() {
+        // Read-only diagnostic mode: no windows, tracking, timer or storage startup.
+        if CommandLine.arguments.contains("--notification-probe") {
+            let center = UNUserNotificationCenter.current()
+            center.delegate = delegate
+            Task { @MainActor in
+                let client = SystemActivityNotificationClient()
+                let access = await client.access()
+                guard access.allowed else { print("Notification permission denied"); exit(1) }
+                let id = ActivityNotification.testCategory + ".probe." + UUID().uuidString
+                do {
+                    try await client.sendTest(id: id, title: "Focuselle", body: "Проверка уведомлений Focuselle")
+                    try await Task.sleep(nanoseconds: 2_500_000_000)
+                    let delivered = await client.wasDelivered(id: id)
+                    print("Notification delivered: \(delivered); banners enabled: \(access.banners)")
+                    exit(delivered ? 0 : 1)
+                } catch { print(error.localizedDescription); exit(1) }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(8))
+            exit(2)
+        }
+        if CommandLine.arguments.contains("--notification-status") {
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                let status: [String: Int] = ["authorization": settings.authorizationStatus.rawValue,
+                                           "alertStyle": settings.alertStyle.rawValue,
+                                           "alerts": settings.alertSetting.rawValue,
+                                           "notificationCenter": settings.notificationCenterSetting.rawValue]
+                if let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]) {
+                    FileHandle.standardOutput.write(data)
+                }
+                exit(0)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(5))
+            exit(2)
+        }
+    }
+
     var body: some Scene {
         Window("Focuselle", id: "main") {
             WorkspaceView(state: state, showMini: { delegate.showMini(state: state) })
                 .preferredColorScheme(state.theme.scheme)
                 .environment(\.locale, state.locale)
-                .onAppear { state.updates.start() }
+                .overlay {
+                    ActivityConsentPrompt(state: state, tracker: state.activity)
+                }
+                .onAppear {
+                    state.updates.start()
+                    delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }
+                }
+                .onChange(of: state.language) {
+                    delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }
+                }
         }
         .defaultSize(width: 1000, height: 740)
         .windowStyle(.hiddenTitleBar)
@@ -28,12 +75,12 @@ struct FocuselleApp: App {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
             }
             CommandMenu(state.text("navigation")) {
-                ForEach(Array(Screen.allCases.enumerated()), id: \.element.id) { index, screen in
+                ForEach(Screen.allCases) { screen in
                     Button(state.text(screen.titleKey)) { state.screen = screen }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        .keyboardShortcut(KeyEquivalent(Character(String(screen.shortcutNumber))), modifiers: .command)
                 }
                 Divider()
-                Button(state.text("togglePlan")) { state.showPlan.toggle() }
+                Button(state.text("workspaceToday")) { state.screen = .home }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button(state.text(state.transportTitle)) { state.toggleTimer() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
@@ -59,10 +106,68 @@ struct FocuselleApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private let limitShield = ActivityLimitShield()
     private var miniPanel: NSPanel?
     private var appearanceObservation: NSKeyValueObservation?
     private var dockIcons: [String: NSImage] = [:]
+    private var notificationAction: ((String, String?) -> Void)?
+    func configureNotifications(state: AppState, open: @escaping () -> Void) {
+        state.activity.showLimitShield = { [weak self, weak state] id in
+            guard let self, let state else { return }
+            if let id {
+                self.limitShield.present(id: id, state: state) {
+                    self.limitShield.dismiss()
+                    state.screen = .activity
+                    open()
+                }
+            } else { self.limitShield.dismiss() }
+        }
+        if let id = state.activity.blockedAppID { state.activity.showLimitShield?(id) }
+        state.activity.configureAutoLaunch()
+        state.activity.checkNotificationPermission()
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let snooze = UNNotificationAction(identifier: ActivityNotification.snooze,
+                                           title: state.text("activitySnooze"), options: [])
+        let neutral = UNNotificationAction(identifier: ActivityNotification.neutral,
+                                            title: state.text("activityNotDistracting"), options: [])
+        center.setNotificationCategories([UNNotificationCategory(identifier: ActivityNotification.category,
+                                                                  actions: [snooze, neutral], intentIdentifiers: [],
+                                                                  options: [.customDismissAction]),
+                                         UNNotificationCategory(identifier: ActivityNotification.testCategory, actions: [], intentIdentifiers: []),
+                                         UNNotificationCategory(identifier: ActivityNotification.limitCategory,
+                                                                  actions: [snooze], intentIdentifiers: [],
+                                                                  options: [.customDismissAction])])
+        notificationAction = { [weak state] action, id in
+            guard let state else { return }
+            switch action {
+            case ActivityNotification.snooze: state.activity.snoozeReminders()
+            case ActivityNotification.neutral:
+                if let id, state.activity.ledger.categories[id] == .distracting {
+                    state.activity.setCategory(.neutral, for: id)
+                }
+            case UNNotificationDismissActionIdentifier: state.activity.dismissReminder()
+            case UNNotificationDefaultActionIdentifier: state.screen = .activity; open()
+            default: break
+            }
+        }
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let category = notification.request.content.categoryIdentifier
+        completionHandler([ActivityNotification.category, ActivityNotification.limitCategory, ActivityNotification.testCategory].contains(category) ? [.banner, .list] : [])
+    }
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let content = response.notification.request.content
+        guard [ActivityNotification.category, ActivityNotification.limitCategory, ActivityNotification.testCategory].contains(content.categoryIdentifier) else {
+            completionHandler(); return
+        }
+        let action = response.actionIdentifier, id = content.userInfo["bundleID"] as? String
+        Task { @MainActor [weak self] in self?.notificationAction?(action, id) }
+        completionHandler()
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         for window in NSApp.windows where !(window is NSPanel) {
@@ -93,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
     func showMain() {
+        limitShield.dismiss()
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" })
             ?? NSApp.windows.first(where: { $0.title == "Focuselle" && !($0 is NSPanel) }) {
             window.makeKeyAndOrderFront(nil)

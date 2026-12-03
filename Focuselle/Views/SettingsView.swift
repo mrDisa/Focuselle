@@ -6,6 +6,11 @@ struct SettingsView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
         Form {
+            ActivityTrackingSettings(state: state, tracker: state.activity)
+            Section(state.text("goalSites")) { BrowserSetupView(browser: state.browser, state: state) }
+            Section(state.text("activityNotificationsTitle")) {
+                NotificationTestControls(state: state, tracker: state.activity)
+            }
             Section(state.text("appearance")) {
                 HStack {
                     Text(state.text("visualStyle"))
@@ -19,7 +24,6 @@ struct SettingsView: View {
                         Text(language.title).tag(language.rawValue)
                     }
                 }
-                Toggle(state.text("dayPlan"), isOn: $state.showPlan)
             }
             Section(state.text("timerSettings")) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -126,5 +130,26 @@ struct FocusSegments<Value: Hashable>: View {
         }.padding(3).background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selection)
+    }
+}
+
+struct ActivityTrackingSettings: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
+    var body: some View {
+        Section(state.text("activityRecordingTitle")) {
+            Toggle(state.text("activityAlwaysTrack"), isOn: Binding(
+                get: { tracker.trackingChoice == true },
+                set: { tracker.setTrackingEnabled($0) }
+            )).disabled(tracker.error)
+            Text(state.text("activityAlwaysDetail")).font(.caption).foregroundStyle(.secondary)
+            if tracker.loginNeedsAttention {
+                Text(state.text("activityLoginNeeded")).font(.caption).foregroundStyle(.secondary)
+                Button(state.text("activityLoginSettings")) { tracker.openLoginSettings() }
+            }
+            if tracker.error {
+                Text(state.text("activityStorageError")).font(.caption).foregroundStyle(.red)
+            }
+        }
     }
 }

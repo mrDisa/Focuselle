@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Focuselle Sites",
+  "version": "0.1.0",
+  "description": "Counts active website time toward your local Focuselle goals. Off until you allow it.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "optional_permissions": [
+    "tabs",
+    "nativeMessaging"
+  ],
+  "incognito": "not_allowed",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn5EcZksfB+p8JF+HFOdDt/FVaEaK1vPTbtLjb+3t+EiS7yfg/bvZAbwP6dl3+t0t4ISeMzldHF2XE9iS84jhlX7UDCNjHrfyRsnYQPVc4CmH8Fcdf5A2JuSve5PjAESJ8J1Cpsfas0T8h0vn9euH87GbLYXKxkk9/JOxarB3Z6q3MbfJb/f6x0h/2k/z5SzrMhN9k4sbBopoBblkn4G58MA36B+vIxUVJCupEX6+BU0tbL8LFPheOxhd/GePWcC5i4OFBqLXIdbk9P83y+ube+1TQHQuebkTXf7Y39f8H7+6gg5w66Tb3+R2VyWaUKWCMfj8AxIybYBDOnkthIjvRQIDAQAB",
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

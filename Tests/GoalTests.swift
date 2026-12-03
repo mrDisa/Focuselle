@@ -1,0 +1,73 @@
+import Foundation
+
+@main
+struct GoalTests {
+    static func expect(_ value: @autoclosure () throws -> Bool, _ message: String = "Goal assertion failed") throws {
+        let result = try value()
+        precondition(result, message)
+    }
+    static func main() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("goals.sqlite")
+        let now = ISO8601DateFormatter().date(from: "2026-12-02T10:00:00Z")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
+        var first = FocusTask(title: "Learn Swift", plannedDay: "2026-12-02")
+        first.isCompleted = true; first.completedAt = now
+        let second = FocusTask(title: "Practice", plannedDay: "2026-12-01")
+        var goal = PersonalGoal(title: "Development", taskIDs: [first.id])
+        do {
+            let store = try FocusStore(url: url)
+            try store.saveTask(first); try store.saveTask(second)
+            try store.saveGoal(goal)
+        }
+        let store = try FocusStore(url: url)
+        try expect(store.goals() == [goal], "Goals and links survive reopening")
+        func session(_ id: String, _ task: FocusTask, day: String, seconds: Double) -> FocusSession {
+            FocusSession(id: id, taskID: task.id, taskTitle: task.title, startedAt: now,
+                         endedAt: now, focusSeconds: seconds, status: "completed", localDay: day, timeZoneID: calendar.timeZone.identifier)
+        }
+        let today = session("today", first, day: "2026-12-02", seconds: 1500)
+        let history = [today, today, session("monday", first, day: "2026-11-30", seconds: 600),
+                       session("sunday", first, day: "2026-11-29", seconds: 900),
+                       session("other", second, day: "2026-12-02", seconds: 1200)]
+        var result = GoalProgress(goal: goal, tasks: [first, second], sessions: history, now: now, calendar: calendar)
+        precondition(result.seconds == 1500 && result.completedTasks == 1 && result.totalTasks == 1)
+        goal.period = .week
+        result = GoalProgress(goal: goal, tasks: [first, second], sessions: history, now: now, calendar: calendar)
+        precondition(result.seconds == 2100, "Weeks start Monday, duplicate sessions excluded")
+        goal.taskIDs = [second.id]
+        try store.saveGoal(goal)
+        result = GoalProgress(goal: goal, tasks: [first, second], sessions: history, now: now, calendar: calendar)
+        precondition(result.seconds == 1200 && result.completedTasks == 0, "Changing links recalculates history")
+        var invalid = goal; invalid.taskIDs = ["missing"]
+        do { try store.saveGoal(invalid); fatalError("Invalid link accepted") } catch { }
+        try expect(store.goals() == [goal], "Failed updates roll back links and goal")
+        invalid = goal; invalid.targetMinutes = 0
+        do { try store.saveGoal(invalid); fatalError("Zero target accepted") } catch { }
+        try store.saveTask(first, goalIDs: [goal.id])
+        try expect(store.goals().first?.taskIDs == [first.id, second.id], "Task editor can link an existing goal")
+        var edited = first; edited.title = "Must roll back"
+        do { try store.saveTask(edited, goalIDs: ["missing-goal"]); fatalError("Missing goal accepted") } catch { }
+        try expect(store.tasks().contains(first), "Task and links roll back together")
+        try expect(store.goals().first?.taskIDs == [first.id, second.id])
+        try store.saveTask(first, goalIDs: [])
+        try expect(store.goals().first?.taskIDs == [second.id], "Unlinking preserves other linked tasks")
+        try store.deleteTask(id: second.id)
+        try expect(store.goals().first?.taskIDs.isEmpty == true, "Deleted tasks leave no stale links")
+        try store.deleteGoal(id: goal.id)
+        try expect(store.tasks() == [first], "Deleting a goal preserves tasks")
+        try expect(store.goals().isEmpty)
+        // One task, same real interval observed passively and by Pomodoro.
+        // Passive activity has no task attribution and is not an input to GoalProgress.
+        var ledger = ActivityLedger()
+        ledger.days["2026-12-02"] = ActivityDay(applications: ["test.editor": 1500])
+        let overlapping = PersonalGoal(title: "One interval", taskIDs: [first.id])
+        result = GoalProgress(goal: overlapping, tasks: [first], sessions: [today], now: now, calendar: calendar)
+        precondition(ledger.days["2026-12-02"]!.applications["test.editor"] == result.seconds && result.seconds == 1500)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now)!
+        precondition(GoalProgress(goal: overlapping, tasks: [first], sessions: history, now: tomorrow, calendar: calendar).seconds == 0)
+        print("PASS: goals persist, links recalculate, Monday weeks, day reset, no double count, atomic rollback, deletion preserves tasks")
+    }
+}

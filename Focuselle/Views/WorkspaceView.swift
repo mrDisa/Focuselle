@@ -1,6 +1,5 @@
 import SwiftUI
 
-// Disambiguate the property wrapper from the new SDK macro for CLT builds.
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
 struct WorkspaceView: View {
@@ -13,7 +12,6 @@ struct WorkspaceView: View {
     @ViewState<Int> private var customWork = 40
     @ViewState<Int> private var customRest = 8
     @ViewState<String?> private var editingPresetID = nil
-    @ViewState<Bool> private var showNarrowPlan = false
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     private var locked: Bool { state.timer.isRunning || state.hasProgress || !state.storageReady }
 
@@ -27,224 +25,174 @@ struct WorkspaceView: View {
         GeometryReader { geometry in
             let minimal = state.screen == .focus && (geometry.size.width < 390 || geometry.size.height < 560)
             HStack(spacing: 0) {
-                if minimal {
-                    minimalFocus(size: geometry.size)
-                } else {
-                    navigation
-                    Rectangle().fill(palette.border).frame(width: 1)
-                    VStack(spacing: 0) {
+                navigation
+                VStack(spacing: 0) {
+                    if minimal {
+                        minimalFocus(size: CGSize(width: geometry.size.width - 56, height: geometry.size.height))
+                    } else {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
+                            VStack(alignment: .leading, spacing: 24) {
                                 header
+                                if state.screen == .home || state.screen == .activity { SharedRangePicker(state: state) }
                                 StorageStatusView(state: state)
                                 content(compact: geometry.size.height < 780)
                             }
-                            .padding(.horizontal, geometry.size.width < 540 ? 16 : 24).padding(.vertical, 20)
-                            .frame(maxWidth: 800).frame(maxWidth: .infinity)
+                            .padding(.horizontal, geometry.size.width < 540 ? 18 : 32).padding(.vertical, 24)
+                            .frame(maxWidth: 860).frame(maxWidth: .infinity)
                             .background(QuietScrollStyle())
-                        }.id(state.screen).transition(.opacity)
-                        footer
-                    }
-                    if state.showPlan && geometry.size.width >= 1000 {
-                        Rectangle().fill(palette.border).frame(width: 1)
-                        dayPlan.frame(width: 260).transition(.opacity.combined(with: .move(edge: .trailing)))
+                        }.id(state.screen)
+                        if state.screen != .focus { timerDock }
                     }
                 }
             }
             .background(palette.background.ignoresSafeArea())
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button(action: showMini) { toolbarGlyph("pip") }
-                        .controlSize(.regular)
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: showMini) { Image(systemName: "pip").frame(width: 26, height: 24) }
                         .help(state.text("miniTimer"))
-                    if minimal {
-                        Button {
-                            NSApp.keyWindow?.setContentSize(NSSize(width: 650, height: 740))
-                        } label: { toolbarGlyph("arrow.up.left.and.arrow.down.right") }
-                        .help(state.text("expandWorkspace"))
-                    } else {
-                        Button {
-                            if geometry.size.width < 1000 { showNarrowPlan.toggle() }
-                            else { state.showPlan.toggle() }
-                        } label: { toolbarGlyph("sidebar.right") }
-                            .popover(isPresented: $showNarrowPlan, arrowEdge: .top) {
-                                ScrollView { dayPlan }.frame(width: 290, height: min(500, geometry.size.height - 70))
-                                    .background(palette.background)
-                            }
-                            .controlSize(.regular)
-                            .help(state.text("togglePlan"))
-                    }
                 }
             }
         }
         .sheet(item: $state.editingTask) { task in TaskEditorView(state: state, task: task) }
-        .controlSize(.small)
-        .tint(palette.accent)
+        .controlSize(.small).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: state.timer.phase)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: state.visualStyle)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: state.theme)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: state.screen)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: state.showPlan)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: state.currentTaskTitle)
-        .onChange(of: state.screen) { showNarrowPlan = false }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.screen)
         .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
     }
 
-    private func toolbarGlyph(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 15, weight: .medium))
-            .frame(width: 26, height: 24).contentShape(Rectangle())
+    private var navigation: some View {
+        VStack(spacing: 8) {
+            ForEach([Screen.home, .focus, .activity]) { item in navigationButton(item) }
+            Spacer(minLength: 12)
+            if updates.availableVersion != nil {
+                Button { updates.checkForUpdates() } label: {
+                    Image(systemName: "arrow.down.circle.fill").frame(width: 40, height: 40)
+                }.buttonStyle(.plain).help(state.text("updateAvailable"))
+            }
+            navigationButton(.settings)
+        }.padding(.vertical, 14).frame(width: 56).frame(maxHeight: .infinity)
+            .background(palette.panel)
+            .overlay(alignment: .trailing) { Rectangle().fill(palette.border).frame(width: 1) }
     }
 
-    private var footer: some View {
-        HStack {
-            Label(state.text("localOnly"), systemImage: "internaldrive")
-            Spacer()
-            Button { state.soundEnabled.toggle() } label: {
-                Label(state.text(state.soundEnabled ? "transitionSounds" : "silence"),
-                      systemImage: state.soundEnabled ? "speaker.wave.2" : "speaker.slash")
-            }.buttonStyle(.plain).help(state.text("transitionSounds"))
-        }
-        .font(.system(size: 11)).foregroundStyle(.secondary)
-        .padding(.horizontal, 20).padding(.vertical, 11)
-        .background(palette.background)
-        .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
-    }
-
-    private func minimalFocus(size: CGSize) -> some View {
-        let diameter = max(180, min(290, size.width - 40, size.height - 110))
-        return VStack(spacing: 18) {
-            FocusDial(state: state)
-                .scaleEffect(diameter / 326)
-                .frame(width: diameter, height: diameter)
-            TimerTransport(state: state)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(20)
+    private func navigationButton(_ screen: Screen) -> some View {
+        Button { state.screen = screen } label: {
+            Image(systemName: screen.symbol).font(.system(size: 18, weight: .medium))
+                .foregroundStyle(state.screen == screen ? palette.buttonInk : Color.secondary)
+                .frame(width: 40, height: 40)
+                .background(state.screen == screen ? palette.accent : .clear, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+        }.buttonStyle(.plain)
+            .accessibilityLabel(state.text(screen.titleKey))
+            .accessibilityAddTraits(state.screen == screen ? .isSelected : [])
+            .help(state.text(screen.titleKey) + " · " + (screen == .settings ? "⌘," : "⌘\(screen.shortcutNumber)"))
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(Date.now.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            HStack(alignment: .center) {
-                Text(state.text(state.screen.titleKey))
-                    .font(.system(size: 28, weight: .semibold, design: .rounded)).tracking(-1)
-                Spacer(minLength: 8)
-                if state.screen == .focus {
-                    Label(state.text(state.timer.isRunning ? "sessionActive" : "readyToFocus"),
-                          systemImage: state.timer.isRunning ? "waveform" : "sparkle")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(palette.accent)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(palette.accent.opacity(0.09), in: palette.pill)
-                }
+        VStack(alignment: .leading, spacing: 7) {
+            if state.screen != .focus {
+                Text(Date.now.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             }
+            Text(state.text(state.screen.titleKey))
+                .font(.system(size: 30, weight: .semibold, design: .rounded)).tracking(-1)
         }
     }
 
-    private var navigation: some View {
-        VStack(spacing: 4) {
-            ForEach(Screen.allCases.filter { $0 != .settings }) { item in navButton(item) }
-            Spacer(minLength: 16)
-            if let version = updates.availableVersion {
-                Button { updates.checkForUpdates() } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 17))
-                        Text(state.text("update")).font(.system(size: 8, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.75)
+    private var timerDock: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Menu {
+                    ForEach(state.goals) { goal in
+                        Button(goal.title) { state.selectGoal(goal) }
                     }
-                    .foregroundStyle(palette.accent)
-                    .frame(width: 48, height: 46)
-                    .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(FocusPressStyle())
-                .help(state.text("updateAvailable") + " · " + version)
-                .accessibilityLabel(state.text("updateAvailable") + " " + version)
-            }
-            navButton(.settings)
-        }
-        .padding(.vertical, 8).frame(width: 52).frame(maxHeight: .infinity)
-        .background {
-            palette.panel
-        }
+                    Divider()
+                    Button(state.text("goalNoSelection")) { state.selectGoal(nil) }
+                } label: {
+                    Text(state.currentGoalTitle ?? state.text("goalChoose"))
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+                    .disabled(!state.storageReady).help(state.text("goalChoose"))
+                Button { state.screen = .focus } label: {
+                    HStack(spacing: 8) {
+                        Text(state.digits).font(.system(size: 18, weight: .medium, design: .monospaced))
+                        Text(state.currentTaskTitle ?? state.text(state.phaseTitle))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(state.text("workspaceOpenTimer"))
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Button { state.toggleTimer() } label: {
+                Image(systemName: state.timer.isRunning ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 42, height: 42).foregroundStyle(palette.buttonInk)
+                    .background(palette.accent, in: Circle())
+            }.buttonStyle(.plain).disabled(!state.storageReady || (state.timer.remaining == 0 && !state.autoAdvance))
+                .accessibilityLabel(state.text(state.transportTitle))
+        }.padding(.horizontal, 24).padding(.vertical, 14)
+            .frame(maxWidth: .infinity).background(palette.panel)
+            .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
     }
 
-    private func navButton(_ item: Screen) -> some View {
-        Button { state.screen = item } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: palette.radius(14))
-                    .fill(state.screen == item ? palette.accent.opacity(state.visualStyle == .focuselle ? 1 : 0.12) : .clear)
-                    .overlay(RoundedRectangle(cornerRadius: palette.radius(14)).strokeBorder(state.screen == item ? palette.accent.opacity(0.18) : .clear))
-                    .frame(width: 34, height: 32)
-                Image(systemName: item.symbol).font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(state.screen == item ? (state.visualStyle == .focuselle ? palette.buttonInk : palette.accent) : Color.secondary)
-                Capsule().fill(palette.accent).frame(width: 3, height: 18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(state.screen == item ? 1 : 0)
-            }
-            .frame(width: 52, height: 48)
-            .overlay(alignment: .bottom) {
-                if state.commandHeld {
-                    Text("⌘\(item.shortcutNumber)").font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(palette.accent).offset(y: 6)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(FocusPressStyle())
-        .help(state.text(item.titleKey) + " · ⌘\(item.shortcutNumber)")
-        .accessibilityLabel(state.text(item.titleKey))
-        .accessibilityAddTraits(state.screen == item ? .isSelected : [])
+    private func minimalFocus(size: CGSize) -> some View {
+        let diameter = max(120, min(210, size.width - 44, size.height - 195))
+        return VStack(spacing: 12) {
+            focusContext(compact: true)
+            FocusDial(state: state).scaleEffect(diameter / 326).frame(width: diameter, height: diameter)
+            TimerTransport(state: state)
+            presetMenu
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(18)
     }
 
     @ViewBuilder private func content(compact: Bool) -> some View {
         switch state.screen {
-        case .focus: focus(compact: compact)
+        case .home: HomeView(state: state)
+        case .focus: modernFocus(compact: compact)
+        case .activity: ReviewView(state: state)
         case .settings: SettingsView(state: state)
-        case .tasks: PlannerCalendarView(state: state)
-        case .statistics: StatisticsView(state: state)
-        case .sounds: StageNotice(state: state, icon: "headphones", title: "soundsNext", detail: "soundsDetail")
         }
     }
 
-    @ViewBuilder private func focus(compact: Bool) -> some View {
-        modernFocus(compact: compact)
-    }
-
     private func modernFocus(compact: Bool) -> some View {
-        VStack(spacing: compact ? 14 : 18) {
+        VStack(spacing: compact ? 14 : 20) {
+            Text(state.text("focusWorkflow")).font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            focusContext(compact: false)
             HStack(spacing: 4) {
                 modeTab("focus", phase: .focus)
                 modeTab("shortBreak", phase: .shortBreak)
                 modeTab("longBreak", phase: .longBreak)
-            }.frame(maxWidth: 360)
-
-            FocusDial(state: state)
-                .scaleEffect(compact ? 0.66 : 0.88)
-                .frame(width: compact ? 216 : 287, height: compact ? 216 : 287)
+            }.frame(maxWidth: 420)
+            FocusDial(state: state).scaleEffect(compact ? 0.66 : 0.82)
+                .frame(width: compact ? 216 : 268, height: compact ? 216 : 268)
             TimerTransport(state: state)
+            presetMenu
+            Text(state.text("focusSavedAutomatically")).font(.caption).foregroundStyle(.secondary)
+            Divider()
+            FocusTodaySummary(state: state)
+        }.frame(maxWidth: 520).frame(maxWidth: .infinity)
+    }
 
-            HStack(spacing: 14) {
-                presetMenu
-                Rectangle().fill(palette.border).frame(width: 1, height: 16)
+    private func focusContext(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+            HStack {
+                if !compact { Text(state.text("focusGoal")).font(.caption).foregroundStyle(.secondary); Spacer() }
+                Menu {
+                    Button(state.text("goalNoSelection")) { state.selectGoal(nil) }
+                    ForEach(state.goals) { goal in Button(goal.title) { state.selectGoal(goal) } }
+                } label: {
+                    Label(state.currentGoalTitle ?? state.text("workspaceFreeFocus"), systemImage: "target")
+                        .lineLimit(1).font(.system(size: compact ? 12 : 14, weight: .semibold))
+                }.menuStyle(.borderlessButton).disabled(!state.storageReady)
+            }
+            HStack {
+                if !compact { Text(state.text("focusOptionalTask")).font(.caption).foregroundStyle(.secondary); Spacer() }
                 Menu { taskMenuItems } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "scope")
-                        Text(state.currentTaskTitle ?? state.text("chooseFocusTask")).lineLimit(1)
-                    }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.visible)
-                .frame(maxWidth: .infinity).disabled(locked)
-                .help(state.currentTaskTitle ?? state.text("chooseFocusTask"))
+                    Label(state.currentTaskTitle ?? state.text("withoutTask"), systemImage: "checklist")
+                        .lineLimit(1).font(.system(size: compact ? 11 : 13))
+                }.menuStyle(.borderlessButton).disabled(locked)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(maxWidth: 360).padding(.top, compact ? 2 : 8)
-
-            if !compact {
-                Text(state.text(state.autoAdvance ? "automaticCycle" : "manualCycle"))
-                    .font(.system(size: 11)).foregroundStyle(.tertiary)
-            }
-        }.frame(maxWidth: .infinity)
+        }.frame(maxWidth: .infinity).padding(compact ? 0 : 16)
+            .background(compact ? Color.clear : palette.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func modeTab(_ title: String, phase: FocusTimer.Phase) -> some View {
@@ -274,62 +222,11 @@ struct WorkspaceView: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "slider.horizontal.3")
-                Text("\(state.workMinutes) / \(state.restMinutes)").monospacedDigit()
+                Text(String(format: state.text("focusDurationSummary"), locale: state.locale, state.workMinutes, state.restMinutes)).monospacedDigit()
             }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
         .disabled(locked).help(state.text("timerSettings"))
-        .popover(isPresented: $showCustom) { customPresetEditor }
-    }
-
-    private func originalFocus(compact: Bool) -> some View {
-        VStack(spacing: compact ? 10 : 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { presetControls }
-                    .fixedSize(horizontal: true, vertical: false)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                    presetControls
-                }
-            }
-            .padding(6).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(14)))
-            .overlay(RoundedRectangle(cornerRadius: palette.radius(14)).strokeBorder(palette.border))
-
-            HStack(spacing: 4) {
-                phaseButton("focus", phase: .focus)
-                phaseButton("shortBreak", phase: .shortBreak)
-                phaseButton("longBreak", phase: .longBreak)
-            }
-            .padding(4).background(palette.surface, in: palette.pill)
-            .overlay(palette.pill.strokeBorder(palette.border))
-
-            taskSelector
-
-            FocusDial(state: state)
-                .scaleEffect(compact ? 0.66 : 0.88)
-                .frame(width: compact ? 216 : 287, height: compact ? 216 : 287)
-                .padding(.vertical, 2)
-            TimerTransport(state: state)
-
-            if !compact {
-                HStack(spacing: 8) {
-                    Image(systemName: state.autoAdvance ? "repeat" : "arrow.right.circle")
-                    Text(state.text(state.autoAdvance ? "automaticCycle" : "manualCycle"))
-                }.font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder private var presetControls: some View {
-        ForEach(state.presets.filter(\.isPinned)) { preset in
-            presetButton("\(preset.focusMinutes) / \(preset.shortBreakMinutes)",
-                         selected: state.workMinutes == preset.focusMinutes && state.restMinutes == preset.shortBreakMinutes) {
-                state.selectPreset(work: preset.focusMinutes, rest: preset.shortBreakMinutes)
-            }
-        }
-        presetButton(state.text("customPreset"), selected: !state.presets.contains { $0.focusMinutes == state.workMinutes && $0.shortBreakMinutes == state.restMinutes }) {
-            openCustomPreset()
-        }
         .popover(isPresented: $showCustom) { customPresetEditor }
     }
 
@@ -407,72 +304,13 @@ struct WorkspaceView: View {
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border))
     }
 
-    private var taskSelector: some View {
-        Menu { taskMenuItems } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "scope").foregroundStyle(palette.accent)
-                Text(state.currentTaskTitle ?? state.text("chooseFocusTask")).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
-            }
-            .font(.system(size: 12, weight: .medium))
-
-        }
-        .menuStyle(.borderlessButton).frame(width: 230)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(palette.surface, in: palette.pill)
-        .overlay(palette.pill.strokeBorder(palette.border))
-        .disabled(locked).help(state.text("focusOnTask"))
-
-    }
-
     @ViewBuilder private var taskMenuItems: some View {
         Button(state.text("withoutTask")) { state.chooseTask(nil) }
-        ForEach(state.dayTasks.filter { !$0.isCompleted }) { task in
+        ForEach(state.tasks.filter { task in !task.isCompleted && (state.currentGoalID == nil || state.goals.first { $0.id == state.currentGoalID }?.taskIDs.contains(task.id) == true) }) { task in
             Button(task.title) { state.chooseTask(task) }
         }
         Divider()
-        Button(state.text("openTasks")) { showNarrowPlan = false; state.showPlan = false; state.screen = .tasks }
-    }
-
-    private func presetButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 11, weight: selected ? .semibold : .medium)).monospacedDigit()
-                .foregroundStyle(selected ? (state.visualStyle == .focuselle ? palette.buttonInk : palette.accent) : Color.secondary)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(selected ? palette.accent.opacity(state.visualStyle == .focuselle ? 1 : 0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(FocusPressStyle()).disabled(locked)
-    }
-
-    private func phaseButton(_ title: String, phase: FocusTimer.Phase) -> some View {
-        Button { state.selectPhase(phase) } label: {
-            Text(state.text(title)).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(state.timer.phase == phase ? (state.visualStyle == .focuselle ? palette.buttonInk : Color.primary) : .secondary)
-                .padding(.horizontal, 8).padding(.vertical, 7)
-                .background(state.timer.phase == phase ? palette.accent.opacity(state.visualStyle == .focuselle ? 1 : 0.16) : .clear, in: palette.pill)
-                .overlay(palette.pill.strokeBorder(state.timer.phase == phase ? palette.accent.opacity(0.25) : .clear))
-        }.buttonStyle(FocusPressStyle()).disabled(locked)
-            .accessibilityAddTraits(state.timer.phase == phase ? .isSelected : [])
-    }
-
-    private var dayPlan: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                Text(state.text("dayPlan")).font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Text("\(state.dayTasks.filter(\.isCompleted).count)/\(state.dayTasks.count)")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-            }
-            Text(state.selectedDate.formatted(.dateTime.locale(state.locale).day().month(.wide)))
-                .font(.system(size: 25, weight: .medium, design: .rounded)).tracking(-0.6)
-            PlannerDatePicker(state: state)
-            Divider()
-            ScrollView { TaskRows(state: state).background(QuietScrollStyle()) }
-            Button { showNarrowPlan = false; state.showPlan = false; state.screen = .tasks } label: {
-                Label(state.text("openTasks"), systemImage: "plus").frame(maxWidth: .infinity).padding(.vertical, 8)
-            }.buttonStyle(.bordered)
-        }.padding(24).frame(maxHeight: .infinity).background {
-            palette.panel
-        }
+        Button(state.text("openTasks")) { state.screen = .home }
     }
 }
 

@@ -2,6 +2,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build/module-cache
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
+    Tests/DistractionAdvisorTests.swift -o .build/DistractionAdvisorTests
+.build/DistractionAdvisorTests
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift Focuselle/Models/ActivityTracker.swift Focuselle/Models/BrowserActivity.swift \
+    Tests/ActivityTrackingTests.swift -o .build/ActivityTrackingTests
+.build/ActivityTrackingTests
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift Focuselle/Models/ActivityTracker.swift Focuselle/Models/BrowserActivity.swift \
+    Tests/NotificationTests.swift -o .build/NotificationTests
+.build/NotificationTests
 xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Tests/FocusTimerTests.swift -o .build/FocusTimerTests
 .build/FocusTimerTests
@@ -10,6 +22,36 @@ xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/SessionController.swift Focuselle/Storage/Database.swift \
     Focuselle/Storage/FocusStore.swift Tests/StorageTests.swift -lsqlite3 -o .build/StorageTests
 .build/StorageTests
+xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
+    Focuselle/Storage/Database.swift Focuselle/Storage/FocusStore.swift Tests/GoalTests.swift \
+    -lsqlite3 -o .build/GoalTests
+.build/GoalTests
+xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
+    Focuselle/Models/SessionController.swift Focuselle/Storage/Database.swift \
+    Focuselle/Storage/FocusStore.swift Tests/GoalAutomationTests.swift -lsqlite3 -o .build/GoalAutomationTests
+.build/GoalAutomationTests
+xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
+    Tests/ReportRangeTests.swift -o .build/ReportRangeTests
+.build/ReportRangeTests
+xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
+    Focuselle/Models/SessionController.swift Focuselle/Storage/Database.swift \
+    Focuselle/Storage/FocusStore.swift Tests/TaskTimeTests.swift -lsqlite3 -o .build/TaskTimeTests
+.build/TaskTimeTests
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
+    Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
+    Focuselle/Models/BrowserActivity.swift Focuselle/Models/ActivityTracker.swift \
+    Focuselle/Storage/Database.swift Focuselle/Storage/FocusStore.swift Tests/WebsitePlanRestrictionTests.swift \
+    -lsqlite3 -o .build/WebsitePlanRestrictionTests
+.build/WebsitePlanRestrictionTests
+node --test Tests/BrowserDomainTests.mjs
 python3 Tests/UpdatePackagingTests.py
 bash scripts/test-update-signing.sh
 

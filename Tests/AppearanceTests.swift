@@ -17,7 +17,7 @@ struct AppearanceTests {
         }
         defaults.set("dark", forKey: "theme")
         defaults.set("ru", forKey: "language")
-        let bundle = Bundle(path: root.appendingPathComponent(".build/Focuselle.app").path)!
+        let bundle = Bundle(path: ProcessInfo.processInfo.environment["FOCUS_BUILD_APP"] ?? root.appendingPathComponent(".build/Focuselle.app").path)!
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
         precondition(state.theme == .dark && state.language == "ru", "Keep existing mode and language")
         precondition(state.visualStyle == .focuselle, "Landing style is the new default")
