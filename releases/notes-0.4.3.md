@@ -1,3 +1,4 @@
+<!-- FOCUSELLE_RELEASE_NOTES_DRAFT -->
 Focuselle 0.4.3 — release candidate notes
 
 Draft; publish only after the complete candidate passes native acceptance and signed-package verification.
