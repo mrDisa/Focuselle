@@ -8,7 +8,9 @@ Original user checkout `/Users/disa/codex/Pomodoro` remains untouched. All fixtu
 - [x] Upstream and official releases inspected: latest published version is 0.4.2, build 6. Existing DMG/ZIP assets remain immutable.
 - [x] Current Mac work snapshotted separately at `644148d29984999289976b4086814d95765d80fa` (66 changed files). Content manifest captured for all 124 source files.
 - [x] Overnight incremental patch SHA-256 `e5816b602e5127ea35fe946cf563cca40ee842371f8daedd4f8b48d1d122b1d0` verified; `git apply --check` passed before integration. Integrated at `6406996` without overwriting the original checkout.
-- [x] Full native `scripts/test.sh` passed after integration, including app exceptions, persistence/revocation and migrations. The default command skips real HTTP discovery; see the separate HTTP test log.
+- [x] Full native `scripts/test.sh` passed after integration, including app exceptions, persistence/revocation and migrations.
+- [x] Separate `FOCUS_TEST_NETWORK=1 ./scripts/test-updates.sh` passed real Sparkle startup HTTP discovery, retained badge and no unwanted archive download/window.
+- [x] `python3 Tests/BrowserHostRuntimeTests.py` passed pinned origin, framed transport, domain-only messages, private clearing, consent revocation and EOF cleanup using a temporary test root.
 - [x] Normal arm64 build targeting macOS 14 passed on macOS 27.2.1 / Apple Silicon.
 - [x] `scripts/preview-activity.sh` passed exact shield geometry, move/resize, multiple windows, removal, app switching and display-coordinate fixture tests. These are synthetic panels, not proof of live blocking in another app.
 - [x] `scripts/preview-goals.sh` passed synthetic goal/timer UI scenarios in disposable data, and generated the landing screenshot.
