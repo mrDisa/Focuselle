@@ -44,3 +44,9 @@ Local candidate packages are also copied to sibling `local-candidate-unaccepted/
 ## Review launch correction
 
 The initial isolated review harness crashed because its UserDefaults suite matched its own bundle identifier. The review-only builder now uses a distinct `.data` suite. The same review app path and bundle ID were retained, rebuilt, and successfully launched for the user. Production app code and candidate DMG/ZIP are unchanged. Review UI access was subsequently confirmed and the limited GUI checks above passed. The owner deferred further automated GUI tests.
+
+## Local-signing publication flow
+
+The owner chose to retain the signing key exclusively on the Mac. The earlier workflow waiting for an encrypted-key handoff was cancelled. The blocked handoff command never executed; no key or encrypted derivative was uploaded for 0.4.3.
+
+The local publisher verifies existing signed archives and creates immutable GitHub release assets, then dispatches the deployment workflow. CI has repository read permission, downloads those public files, validates checksums and the existing public Ed25519 signature, and deploys Pages. The old CI key-transfer helper now fails closed. No signing-key secret is referenced by the active workflow.

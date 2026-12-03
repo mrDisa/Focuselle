@@ -121,7 +121,7 @@ SQLite обновляется до версии 5 с сохранением ст
 python3 -m http.server 4173 --bind 127.0.0.1 --directory landing/dist
 ```
 
-Открой http://127.0.0.1:4173/. Публикация на **GitHub Pages** настроена в [deploy-pages.yml](.github/workflows/deploy-pages.yml): изменения приложения, сборочных скриптов и `landing/dist/` в `main` запускают сборку на macOS (Apple Silicon), тесты, упаковку нового установщика, проверку версии внутри `.dmg` и деплой сайта. Готовый установщик создаётся в CI; метаданные опубликованной сборки доступны в `release.json` на сайте.
+Открой http://127.0.0.1:4173/. Публикация на **GitHub Pages** настроена в [deploy-pages.yml](.github/workflows/deploy-pages.yml): готовые архивы собираются и подписываются локально на Mac. После публикации неизменяемых release assets локальный скрипт запускает CI: тесты на macOS (Apple Silicon), проверка исходников, скачанных архивов и публичной подписи, затем деплой сайта. Закрытый ключ в CI не передаётся; метаданные опубликованной сборки доступны в `release.json` на сайте.
 
 <details>
 <summary>Локальные данные и восстановление</summary>
@@ -192,7 +192,17 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory landing/dist
 
 Начиная с 0.4.0, Pages публикует вместе DMG, ZIP обновления и подписанную ленту Sparkle. Номер версии, номер сборки и ссылки лендинга повышаются перед релизом.
 
-CI использует секрет `FOCUS_UPDATE_SIGNING_KEY_B64`, если он настроен. Без секрета сборщик создаёт временный RSA-ключ и публикует только его открытую часть в `releases/update-signing-request.json`. Владелец проверяет идентификатор запуска и исходный коммит, затем создаёт ответ через `scripts/make-signing-envelope.py`. В `releases/update-signing-envelope.json` попадает только шифротекст RSA-OAEP SHA-256, привязанный к этому запуску и версии. Закрытый транспортный ключ остаётся на временном runner и удаляется после получения ответа. Исходный Ed25519-ключ сохраняется локально; открытый ключ приложения не меняется.
+Закрытый Ed25519-ключ остаётся на Mac владельца. `scripts/package-update.sh` подписывает ZIP локально; `scripts/publish-github-release.sh` проверяет DMG/ZIP и публичную подпись, публикует неизменяемые assets и запускает workflow деплоя. GitHub получает архивы, контрольные суммы и публичную подпись — без закрытого ключа и без его зашифрованной копии. Старый CI-handoff отключён.
+
+Пример после повышения версии/build и проверки локального кандидата:
+
+```sh
+./scripts/package-dmg.sh
+FOCUS_SIGNING_KEY_FILE=/absolute/private/key-file ./scripts/package-update.sh
+GITHUB_REPOSITORY=mrDisa/Focuselle GITHUB_SHA=$(git rev-parse HEAD) ./scripts/publish-github-release.sh
+```
+
+Сначала запушите исходный коммит в `main`. При ошибке запуска деплоя после успешного создания релиза повторять публикацию assets не нужно: используйте `gh workflow run deploy-pages.yml --repo mrDisa/Focuselle --ref main`. Workflow доступен только для явного запуска, не создаёт releases и не обращается к signing-секретам.
 
 Публикация прерывается, если ключ не совпадает с приложением, подпись ZIP неверна или лента ссылается на отсутствующий архив.
 
