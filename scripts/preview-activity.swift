@@ -41,10 +41,11 @@ struct ActivityPreview {
         shield.present(id: "preview.target", state: summary, openFocuselle: {})
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "activity-limit-shield" }),
-              let host = window.contentView,
+              let host = window.contentView as? NSHostingView<ActivityLimitShieldView>,
               let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
             throw CocoaError(.fileWriteUnknown)
         }
+        precondition(host.rootView.bundleID == "preview.target", "Rendered shield must receive the app ID used for rule explanations and exceptions")
         precondition(window.frame == ActivityLimitShield.contentFrame(frames[1]!) && window.level == .normal && window.canBecomeKey)
         host.cacheDisplay(in: host.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("limit-shield.png"))

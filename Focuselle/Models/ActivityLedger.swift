@@ -29,10 +29,50 @@ struct AppAllowedWindow: Codable, Equatable {
     var endMinute: Int
     var valid: Bool { (0..<1440).contains(startMinute) && (0..<1440).contains(endMinute) && startMinute != endMinute }
     func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
+        guard valid else { return false }
         let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
         return startMinute < endMinute ? minute >= startMinute && minute < endMinute : minute >= startMinute || minute < endMinute
     }
+    // Use civil dates, including skipped/repeated DST times, rather than adding 24 hours.
+    func nextAllowedDate(onOrAfter date: Date, calendar: Calendar = .current) -> Date? {
+        guard valid else { return nil }
+        if contains(date, calendar: calendar) { return date }
+        var candidates: [Date] = []
+        for offset in 0...2 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: date)) else { continue }
+            candidates.append(day)
+            for repetition in [Calendar.RepeatedTimePolicy.first, .last] {
+                if let start = calendar.date(bySettingHour: startMinute / 60, minute: startMinute % 60,
+                                             second: 0, of: day, matchingPolicy: .nextTime,
+                                             repeatedTimePolicy: repetition, direction: .forward) {
+                    candidates.append(start)
+                }
+            }
+        }
+        // A repeated hour can itself reopen an overnight window before its next start time.
+        if let transition = calendar.timeZone.nextDaylightSavingTimeTransition(after: date) { candidates.append(transition) }
+        return candidates.filter { $0 >= date && contains($0, calendar: calendar) }.min()
+    }
     var label: String { String(format: "%02d:%02d – %02d:%02d", startMinute / 60, startMinute % 60, endMinute / 60, endMinute % 60) }
+}
+
+struct AppRestrictionState: Equatable {
+    enum Reason: String {
+        case available, inactive, paused, temporaryException, outsideWindow, dailyLimit
+        var textKey: String {
+            switch self {
+            case .available: return "restrictionsAvailable"
+            case .inactive: return "restrictionsInactive"
+            case .paused: return "restrictionsPaused"
+            case .temporaryException: return "restrictionsExceptionActive"
+            case .outsideWindow: return "restrictionsOutsideWindow"
+            case .dailyLimit: return "restrictionsDailyLimitReached"
+            }
+        }
+    }
+    var reason: Reason
+    var until: Date? = nil
+    var isBlocked: Bool { reason == .outsideWindow || reason == .dailyLimit }
 }
 
 struct ActivityLedger: Codable {
@@ -41,11 +81,12 @@ struct ActivityLedger: Codable {
         guard let id = sample.bundleID, ignoredAppIDs.contains(id) else { return sample }
         return ActivitySample(date: sample.date, uptime: sample.uptime, status: id == "com.apple.finder" ? "finder" : "self", bundleID: nil)
     }
-    var version = 3
+    var version = 4
     var days: [String: ActivityDay] = [:]
     var excluded: Set<String> = []
     var dailyLimits: [String: Int] = [:]
     var allowedWindows: [String: AppAllowedWindow] = [:]
+    var restrictionExceptions: [String: Date] = [:]
     var restrictionsPausedUntil: Date?
     var limitNotified: [String: Set<String>] = [:]
     var categories: [String: ActivityCategory] = [:]
@@ -53,13 +94,14 @@ struct ActivityLedger: Codable {
     var reminderHistory = ReminderHistory()
     // Never restore an open interval from disk: time without the process is not usage.
     private var previous: ActivitySample?
-    private enum CodingKeys: String, CodingKey { case version, days, allowedWindows, restrictionsPausedUntil, excluded, categories, reminderSettings, reminderHistory, dailyLimits, limitNotified }
+    private enum CodingKeys: String, CodingKey { case version, days, restrictionExceptions, allowedWindows, restrictionsPausedUntil, excluded, categories, reminderSettings, reminderHistory, dailyLimits, limitNotified }
 
     init() {}
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let storedVersion = try values.decode(Int.self, forKey: .version)
-        guard (1...3).contains(storedVersion) else { throw CocoaError(.fileReadUnknown) }
+        guard (1...4).contains(storedVersion) else { throw CocoaError(.fileReadUnknown) }
+        restrictionExceptions = try values.decodeIfPresent([String: Date].self, forKey: .restrictionExceptions) ?? [:]
         restrictionsPausedUntil = try values.decodeIfPresent(Date.self, forKey: .restrictionsPausedUntil)
         allowedWindows = try values.decodeIfPresent([String: AppAllowedWindow].self, forKey: .allowedWindows)?.filter { $0.value.valid } ?? [:]
         dailyLimits = try values.decodeIfPresent([String: Int].self, forKey: .dailyLimits) ?? [:]
@@ -70,6 +112,26 @@ struct ActivityLedger: Codable {
         categories = try values.decodeIfPresent([String: ActivityCategory].self, forKey: .categories) ?? [:]
         reminderSettings = try values.decodeIfPresent(DistractionSettings.self, forKey: .reminderSettings) ?? DistractionSettings()
         reminderHistory = try values.decodeIfPresent(ReminderHistory.self, forKey: .reminderHistory) ?? ReminderHistory()
+    }
+
+    func restrictionState(for id: String, at date: Date, calendar: Calendar = .current) -> AppRestrictionState {
+        guard !excluded.contains(id), !Self.ignoredAppIDs.contains(id),
+              dailyLimits[id] != nil || allowedWindows[id] != nil else { return .init(reason: .available) }
+        if let until = restrictionsPausedUntil, date < until { return .init(reason: .paused, until: until) }
+        if let until = restrictionExceptions[id], date < until { return .init(reason: .temporaryException, until: until) }
+        let window = allowedWindows[id]
+        if let minutes = dailyLimits[id], (days[Self.key(date, calendar: calendar)]?.applications[id] ?? 0) >= Double(minutes) * 60 {
+            let reset = calendar.dateInterval(of: .day, for: date)?.end
+            // If tomorrow starts outside the allowed window, the daily reset alone cannot unblock the app.
+            let until: Date?
+            if let window, let reset { until = window.nextAllowedDate(onOrAfter: reset, calendar: calendar) }
+            else { until = reset }
+            return .init(reason: .dailyLimit, until: until)
+        }
+        if let window, !window.contains(date, calendar: calendar) {
+            return .init(reason: .outsideWindow, until: window.nextAllowedDate(onOrAfter: date, calendar: calendar))
+        }
+        return .init(reason: .available)
     }
 
     @discardableResult
@@ -140,6 +202,7 @@ struct ActivityLedger: Codable {
     @discardableResult mutating func removeSelfFromHistory() -> Bool {
         var changed = false
         for id in Self.ignoredAppIDs {
+            if restrictionExceptions.removeValue(forKey: id) != nil { changed = true }
             if allowedWindows.removeValue(forKey: id) != nil { changed = true }
             if dailyLimits.removeValue(forKey: id) != nil { changed = true }
             for day in Array(limitNotified.keys) {
@@ -159,6 +222,7 @@ struct ActivityLedger: Codable {
         for day in Array(limitNotified.keys) { limitNotified[day]?.remove(id) }
         dailyLimits.removeValue(forKey: id)
         allowedWindows.removeValue(forKey: id)
+        restrictionExceptions.removeValue(forKey: id)
         categories.removeValue(forKey: id)
         reminderSettings.muted.remove(id)
         for key in days.keys { days[key]?.applications.removeValue(forKey: id) }
@@ -166,6 +230,8 @@ struct ActivityLedger: Codable {
     }
     mutating func retainRecentDays(now: Date, calendar: Calendar = .current) {
         let cutoff = Self.key(calendar.date(byAdding: .day, value: -29, to: now) ?? now, calendar: calendar)
+        restrictionExceptions = restrictionExceptions.filter { $0.value > now && (dailyLimits[$0.key] != nil || allowedWindows[$0.key] != nil) }
+        if let until = restrictionsPausedUntil, until <= now { restrictionsPausedUntil = nil }
         days = days.filter { $0.key >= cutoff }
         limitNotified = limitNotified.filter { $0.key >= cutoff }
     }

@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+./scripts/test-restrictions.sh
 mkdir -p .build/module-cache
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
@@ -51,7 +52,7 @@ xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Storage/Database.swift Focuselle/Storage/FocusStore.swift Tests/WebsitePlanRestrictionTests.swift \
     -lsqlite3 -o .build/WebsitePlanRestrictionTests
 .build/WebsitePlanRestrictionTests
-node --test Tests/BrowserDomainTests.mjs
+node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs
 python3 Tests/UpdatePackagingTests.py
 bash scripts/test-update-signing.sh
 

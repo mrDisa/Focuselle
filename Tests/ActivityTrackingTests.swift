@@ -176,7 +176,7 @@ struct ActivityTrackingTests {
         precondition(restoredAuto.automaticCategories.isEmpty)
         let v2 = Data(#"{"version":2,"days":{},"excluded":[]}"#.utf8)
         let upgraded = try JSONDecoder().decode(ActivityLedger.self, from: v2)
-        precondition(upgraded.version == 3 && upgraded.dailyLimits.isEmpty && upgraded.limitNotified.isEmpty)
+        precondition(upgraded.version == 4 && upgraded.dailyLimits.isEmpty && upgraded.limitNotified.isEmpty)
         let limitURL = folder.appendingPathComponent("limits.json")
         var limitLedger = ActivityLedger()
         limitLedger.dailyLimits["app.one"] = 1

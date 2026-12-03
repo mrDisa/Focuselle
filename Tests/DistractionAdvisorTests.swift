@@ -70,7 +70,7 @@ struct DistractionAdvisorTests {
 
         let old = Data("{\"version\":1,\"days\":{\"2026-12-01\":{\"applications\":{\"app.one\":123},\"idle\":5,\"unknown\":2,\"switches\":3}},\"excluded\":[\"private.app\"]}".utf8)
         let migrated = try JSONDecoder().decode(ActivityLedger.self, from: old)
-        precondition(migrated.version == 3 && migrated.days["2026-12-01"]?.applications["app.one"] == 123)
+        precondition(migrated.version == 4 && migrated.days["2026-12-01"]?.applications["app.one"] == 123)
         precondition(migrated.excluded.contains("private.app") && migrated.categories.isEmpty && !migrated.reminderSettings.enabled)
         for type in ["productivity", "developer-tools", "education", "business", "graphics-design"] {
             precondition(AppCategorySuggestion.category(bundleID: "work.app", declaredType: "public.app-category." + type) == .helpful)

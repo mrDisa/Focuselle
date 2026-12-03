@@ -372,6 +372,18 @@ struct ActivityMenuControls: View {
                     .font(.caption).multilineTextAlignment(.center)
                 Button(state.text("activitySnooze")) { tracker.snoozeReminders() }
             }
+            if !tracker.ledger.dailyLimits.isEmpty || !tracker.ledger.allowedWindows.isEmpty {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let paused = tracker.ledger.restrictionsPausedUntil.map { $0 > context.date } == true
+                    Button(state.text(paused ? "restrictionsResume" : "restrictionsPause")) {
+                        tracker.pauseRestrictions(!paused)
+                    }
+                    if paused, let until = tracker.ledger.restrictionsPausedUntil {
+                        Text(state.text("restrictionsPausedUntil") + " " + until.formatted(.dateTime.hour().minute()))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Button(state.text("settings")) { state.screen = .settings; open() }
 
         }
@@ -439,7 +451,7 @@ final class ActivityLimitShield {
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.contentView = NSHostingView(rootView: ActivityLimitShieldView(
-                state: state, appName: ActivityView.name(id), openFocuselle: openFocuselle))
+                state: state, appName: ActivityView.name(id), bundleID: id, openFocuselle: openFocuselle))
             panels[key] = panel
         }
         for (key, panel) in panels { panel.order(.above, relativeTo: Int(key)) }
@@ -507,8 +519,12 @@ struct ActivityLimitShieldView: View {
                     if let id = bundleID, let window = state.activity.ledger.allowedWindows[id] {
                         Text(state.text("restrictionsAllowed") + " " + window.label).font(.headline)
                     }
-                    Text(state.text(bundleID.flatMap { state.activity.ledger.allowedWindows[$0] }.map { !$0.contains(Date()) } == true ? "restrictionsOutsideWindow" : "activityShieldDetail")).font(.callout).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    if let id = bundleID {
+                        AppRestrictionStatusView(state: state, tracker: state.activity, bundleID: id)
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(state.text("activityShieldDetail")).font(.callout).foregroundStyle(.secondary)
+                    }
                     Button(state.text("activityShieldOpen"), action: openFocuselle)
                         .buttonStyle(.borderedProminent).controlSize(.large)
                 }.padding(24).frame(maxWidth: 480)
@@ -567,6 +583,32 @@ struct NotificationTestControls: View {
     }
 }
 
+// The shield and Activity rows explain the same decision that the tracker enforces.
+struct AppRestrictionStatusView: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
+    let bundleID: String
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let decision = tracker.restrictionState(for: bundleID, at: context.date)
+            VStack(alignment: .leading, spacing: 8) {
+                Label(state.text(decision.reason.textKey), systemImage: decision.isBlocked ? "lock.fill" : "lock.open")
+                    .font(.caption)
+                if let until = decision.until {
+                    let key = decision.isBlocked ? "restrictionsBlockedUntil" : decision.reason == .paused ? "restrictionsPausedUntil" : "restrictionsAllowedUntil"
+                    Text(state.text(key) + " " + until.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(state.locale)))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if decision.isBlocked || decision.reason == .temporaryException {
+                    Button(state.text(decision.reason == .temporaryException ? "restrictionsEndException" : "restrictionsAllowTenMinutes")) {
+                        tracker.allowTemporarily(decision.reason != .temporaryException, for: bundleID)
+                    }.buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+}
+
 struct AppRestrictionsView: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
@@ -599,9 +641,7 @@ struct AppRestrictionsView: View {
                         Label(state.text("restrictionsAllowed") + " " + window.label, systemImage: "clock")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Label(state.text(!tracker.enabled || paused ? "restrictionsPaused" : (tracker.isLimited(id, at: Date()) ? "restrictionsBlocked" : "restrictionsAvailable")),
-                          systemImage: !tracker.enabled || paused ? "pause.circle" : tracker.isLimited(id, at: Date()) ? "lock.fill" : "lock.open")
-                        .font(.caption)
+                    AppRestrictionStatusView(state: state, tracker: tracker, bundleID: id)
                     Divider()
                 }
             }
