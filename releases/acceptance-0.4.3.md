@@ -1,4 +1,4 @@
-# Focuselle 0.4.3 / build 7 — local candidate, not approved for publication
+# Focuselle 0.4.3 / build 7 — release verification record
 
 Repository checkout: `/Users/disa/codex/Focuselle-release-review-20261203/repo`.
 Original user checkout `/Users/disa/codex/Pomodoro` remains untouched. All fixtures, databases, defaults suites and package staging are separate. The normal user instance has not been deliberately stopped or replaced.
@@ -19,17 +19,21 @@ Original user checkout `/Users/disa/codex/Pomodoro` remains untouched. All fixtu
 - [x] Landing promises no website blocking or account synchronization. New image uses synthetic goals/tasks only.
 - [x] Local DMG created and `hdiutil verify` passed. Signed ZIP and appcast created with the existing project update key, without printing/copying private signing bytes.
 - [x] `scripts/verify-release.sh` passed mounted-installer metadata, arm64, app signature, app/volume icon, verified Sparkle SDK, matching ZIP metadata, Ed25519 verification, feed URL/size and DMG checksum. Existing appcast history preserved.
-- [x] Release publishing now reads versioned notes and refuses their `FOCUSELLE_RELEASE_NOTES_DRAFT` marker. Current notes remain intentionally draft.
+- [x] Release publishing reads versioned notes and refuses draft markers. Version 0.4.3 notes describe verified capabilities and the remaining early-access limitations.
 
-## Pending mandatory user-entry acceptance
+## GUI verification and owner decision
 
-- [ ] Permit control of the distinct **Focuselle Review** app through the existing ChatGPT application-access card (request issued 2026-12-03 08:43 UTC, approval ref `delicate-field-31563648`). A timeout did not establish permission or launch; do not bypass the card using another UI-control mechanism.
-- [x] At the user’s explicit request, launched the isolated review app recorded in `.build/isolated-review-latest.json`; verified its process remained running and its separate SQLite database was created. It uses the actual `FocuselleApp` source with only state-storage injection and a distinct bundle ID. Its database is not the user's database; it never registers the production login item. `scripts/build-isolated-review.py` reproduces this build but creates a new app ID, so reuse the current build while access is pending.
-- [ ] Through actual Activity, shield and menu-bar UI: add a disposable target app, verify its real windows are covered, inspect reason/end time, grant/end an exception, verify global pause and resume, restart and forced-crash recovery. Measure boundary latency. Do not stop the user's existing Focuselle or change its limits/history.
-- [ ] Complete the device checks in `Tests/RestrictionsAcceptance.md`, including sleep/lock, energy and minimum-system limitations. Unit tests and a synthetic screenshot do not satisfy these gates.
-- [ ] Complete the real Chrome consent/privacy/reconnect gate before accepting browser functionality; framed native-host tests do not prove live Chrome integration. Website blocking remains absent.
-- [ ] Replace draft notes with verified behavior only; remove the publishing guard marker only after acceptance. Rebuild packages if any application source changes, and rerun signed-package verification.
-- [ ] Recheck origin/main, push normally without force, follow CI signing handoff if needed, and verify the deployed Pages URL, release assets and downloaded DMG hashes. No push or publication has occurred during this preparation.
+The owner explicitly stopped further automated Review/button testing and authorized normal push/publication on December 3, 2026. Unperformed checks below remain unperformed; they are not reported as passes. Native automated checks and signed-package verification were completed before this decision.
+
+- [x] Computer Use successfully accessed the specific isolated Focuselle Review app.
+- [x] App chooser → disposable target → allowed window 00:00–00:01 → Save completed through the real Review UI. The UI showed “Outside allowed hours” and the next local midnight.
+- [x] “Allow this app for 10 minutes” showed an exception and its end time; “End this exception” restored the saved restriction.
+- [x] “Pause restrictions for 10 minutes” showed a global pause and its end time; “Resume restrictions” restored the rule. These actions were tested from Activity.
+- [x] The isolated review app launched after its preferences-suite fix; its process and separate SQLite database were verified. No production database was migrated.
+- [ ] Real target-window shielding and the menu-bar entry were not manually verified. Computer Use did not approve access to the disposable Acceptance Target, and that action was stopped without a bypass.
+- [ ] Full crash/relaunch UI acceptance, expiry latency, device sleep/lock/energy and minimum-macOS hardware checks remain open for pilot testing.
+- [ ] Live Chrome integration remains unverified. Website blocking is not included or promised.
+- [ ] CI publication and official downloaded-asset checks are recorded after the normal push succeeds.
 
 ## Evidence
 
@@ -39,4 +43,4 @@ Local candidate packages are also copied to sibling `local-candidate-unaccepted/
 
 ## Review launch correction
 
-The initial isolated review harness crashed because its UserDefaults suite matched its own bundle identifier. The review-only builder now uses a distinct `.data` suite. The same review app path and bundle ID were retained, rebuilt, and successfully launched for the user. Production app code and candidate DMG/ZIP are unchanged. GUI automation permission and functional acceptance remain pending.
+The initial isolated review harness crashed because its UserDefaults suite matched its own bundle identifier. The review-only builder now uses a distinct `.data` suite. The same review app path and bundle ID were retained, rebuilt, and successfully launched for the user. Production app code and candidate DMG/ZIP are unchanged. Review UI access was subsequently confirmed and the limited GUI checks above passed. The owner deferred further automated GUI tests.

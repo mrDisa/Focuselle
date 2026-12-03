@@ -1,11 +1,12 @@
-<!-- FOCUSELLE_RELEASE_NOTES_DRAFT -->
-Focuselle 0.4.3 — release candidate notes
+Focuselle 0.4.3 — Early access
 
-Draft; publish only after the complete candidate passes native acceptance and signed-package verification.
+- Personal daily and weekly goals, optional tasks, and focus sessions linked to the goal you choose.
+- A shared Today / 7 days / 30 days / Custom range for planning, focus history and activity summaries.
+- Manual task-time entries that complement timer time without duplicating it.
+- Opt-in local application activity, app categories, exclusions, export and history deletion.
+- Daily app limits and allowed hours, temporary ten-minute app exceptions, clearer restriction reasons/end times, and an emergency pause in the menu bar.
+- Refreshed landing with the current goals interface and clearer privacy/installation information.
 
-- Personal goals, optional tasks and a shared reporting period for planning and focus history.
-- Opt-in local application activity summaries, with pause, exclusions and history deletion.
-- App restriction explanations, temporary exceptions and a menu-bar emergency pause are pending final integration and acceptance. Remove this pending sentence only after those gates pass.
-- Website blocking and account synchronization are not included.
+Early-access limitations: application covers require Focuselle and tracking to be running. Website blocking and account synchronization are not included. Browser integration remains experimental; live Chrome integration, sleep/lock/energy behavior and execution on macOS 14 still need broader device testing.
 
-macOS 14+ and Apple Silicon. The application uses an ad hoc code signature and is not notarized by Apple. Sparkle update archives are authenticated with the project's existing Ed25519 key.
+Apple Silicon; minimum build target macOS 14. The app has an ad hoc code signature and is not notarized by Apple. Sparkle update archives are authenticated with the existing project Ed25519 key.
