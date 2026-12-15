@@ -39,3 +39,10 @@ for source,target in files:
     if not target.exists(): shutil.copy2(source,target)
 print('Verified checksums and retained immutable locally signed release artifacts.')
 PY
+
+# A Pages-only rebuild can run on a newer commit than the signed binaries.
+if [[ -n "${GITHUB_ENV:-}" ]]; then
+    source_sha=$(gh api "repos/$repository/commits/v$version" --jq .sha)
+    [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+    printf 'FOCUSELLE_RELEASE_SHA=%s\n' "$source_sha" >> "$GITHUB_ENV"
+fi

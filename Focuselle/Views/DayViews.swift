@@ -1775,7 +1775,6 @@ struct LibraryView: View {
 
     private func activityRow(_ item: Pastime, planned: Bool) -> some View {
         let expanded = selected == item.id
-        let action = state.text(planned ? "desktopCatalogAdded" : "desktopCatalogAdd")
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button { selected = expanded ? nil : item.id } label: {
@@ -1784,20 +1783,28 @@ struct LibraryView: View {
                         catalogTitle(item, expanded: expanded)
                     }.contentShape(Rectangle())
                 }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityHint(state.text("desktopActivityDetails"))
-                Button { state.addToPlanner(item) } label: {
-                    Image(systemName: planned ? "checkmark" : "plus")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(planned ? (palette.isClassic ? palette.buttonInk : palette.success) : palette.ink)
-                        .frame(width: 32, height: 32)
-                        .background(planned ? (palette.isClassic ? palette.accent : palette.success.opacity(0.12)) : palette.elevated, in: Circle())
-                }.buttonStyle(.plain).disabled(state.dayError)
-                    .accessibilityLabel(action + " · " + state.title(item) + " · " + dateLabel)
-                    .help(action + " · " + dateLabel)
+                addToPlanButton(item, planned: planned)
             }
             if expanded { activityDetails(item, planned: planned) }
         }.padding(.vertical, 4).padding(.horizontal, 8)
             .background(expanded ? palette.elevated : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contextMenu { actions(item) }
+    }
+
+    private func addToPlanButton(_ item: Pastime, planned: Bool) -> some View {
+        let action = state.text(planned ? "desktopCatalogAdded" : "desktopCatalogAdd")
+        let addedInk: Color = palette.isClassic ? palette.buttonInk : palette.success
+        let addedFill: Color = palette.isClassic ? palette.accent : palette.success.opacity(0.12)
+        let label = [action, state.title(item), dateLabel].joined(separator: " · ")
+        return Button { state.addToPlanner(item) } label: {
+            Image(systemName: planned ? "checkmark" : "plus")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(planned ? addedInk : palette.ink)
+                .frame(width: 32, height: 32)
+                .background(planned ? addedFill : palette.elevated, in: Circle())
+        }.buttonStyle(.plain).disabled(state.dayError)
+            .accessibilityLabel(label)
+            .help(action + " · " + dateLabel)
     }
 
     private func catalogTitle(_ item: Pastime, expanded: Bool) -> some View {

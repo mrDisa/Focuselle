@@ -71,7 +71,7 @@ metadata = {
     'architecture': 'arm64',
     'downloadURL': 'https://mrdisa.github.io/Focuselle/' + expected_link,
     'sha256': hashlib.sha256(dmg.read_bytes()).hexdigest(),
-    'sourceCommit': os.environ.get('GITHUB_SHA', ''),
+    'sourceCommit': os.environ.get('FOCUSELLE_RELEASE_SHA') or os.environ.get('GITHUB_SHA', ''),
     'updateURL': expected_update,
     'updateSHA256': hashlib.sha256(archive.read_bytes()).hexdigest(),
     'updateSignature': signature,
