@@ -2,19 +2,32 @@ import AppKit
 import SwiftUI
 
 enum Screen: String, CaseIterable, Identifiable {
-    case focus, tasks, statistics, sounds, settings
+    case home, planner, focus, activity, settings
     var id: String { rawValue }
-    var titleKey: String { self == .tasks ? "planner" : rawValue }
-    var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
-    var symbol: String {
+    var titleKey: String {
+        switch self { case .home: "todayTitle"; case .planner: "desktopPlanner"; case .activity: "progressTitle"; default: rawValue }
+    }
+    static let navigation = allCases.filter { $0 != .settings }
+    var shortcutKey: Character {
         switch self {
-        case .focus: "timer"
-        case .tasks: "calendar"
-        case .statistics: "chart.bar"
-        case .sounds: "headphones"
-        case .settings: "slider.horizontal.3"
+        case .home: "1"
+        case .planner: "2"
+        case .focus: "3"
+        case .activity: "4"
+        case .settings: ","
         }
     }
+    var shortcut: String { "⌘" + String(shortcutKey) }
+    var symbol: String {
+        switch self { case .home: "sun.max"; case .planner: "calendar"; case .activity: "chart.bar"; case .focus: "timer"; case .settings: "slider.horizontal.3" }
+    }
+}
+
+enum ProgressSection: String, CaseIterable {
+    case focus = "progressSessions"
+    case activities = "progressActivities"
+    case apps = "progressApps"
+    case goals = "progressGoals"
 }
 
 enum Theme: String, CaseIterable { case system, light, dark
@@ -84,10 +97,37 @@ enum AppLanguage: String, CaseIterable {
 
 @MainActor
 final class AppState: ObservableObject {
+    let activity: ActivityTracker
+    let browser: BrowserActivity
     let updates = UpdateController()
-    @Published var screen: Screen = .focus
+    let catalog: DayCatalog
+    @Published var dayError = false
+    @Published var day: DayBook {
+        didSet {
+            guard !dayError else { return }
+            do { defaults.set(try JSONEncoder().encode(day), forKey: "dayBook.v1") }
+            catch { dayError = true }
+        }
+    }
+
+    @Published var screen: Screen = .home {
+        didSet { if screen != .planner { plannerCatalogOpen = false } }
+    }
+    @Published var plannerCatalogOpen = false
+    @Published private(set) var catalogFocusRequest = 0
+
+    func openPlanner(catalog: Bool = false) {
+        screen = .planner
+        plannerCatalogOpen = catalog
+        if catalog { catalogFocusRequest += 1 }
+    }
+
+    @Published var plannerDate = Date()
+    @Published var highlightedPlanID: String?
+    @Published var highlightedGoalID: String?
+    @Published var lastActivityResult: DayEntry?
+    @Published var progressSection: ProgressSection?
     @Published var timer = FocusTimer()
-    @Published var showPlan: Bool { didSet { defaults.set(showPlan, forKey: "showPlan") } }
     @Published var visualStyle: VisualStyle { didSet { defaults.set(visualStyle.rawValue, forKey: "visualStyle") } }
     @Published var timerFace: TimerFace { didSet { defaults.set(timerFace.rawValue, forKey: "timerFace") } }
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
@@ -97,15 +137,25 @@ final class AppState: ObservableObject {
     @Published var workMinutes = 25
     @Published var restMinutes = 5
     @Published var selectedDate = Date()
-    @Published var taskDraft = ""
+    @Published var reportPeriod: ReportPeriod = .today
+    @Published var customStart = Date()
+    @Published var customEnd = Date()
     @Published var editingTask: FocusTask?
     @Published private(set) var commandHeld = false
+    @Published private(set) var goals: [PersonalGoal] = []
     @Published private(set) var tasks: [FocusTask] = []
+    @Published private(set) var lastFinishedFocus: FocusSession?
     @Published private(set) var sessions: [FocusSession] = []
     @Published private(set) var presets: [TimerPreset] = []
     @Published private(set) var storageError: String?
     @Published private(set) var restoredSession = false
     @Published private(set) var currentTaskTitle: String?
+    @Published private(set) var currentTaskID: String?
+    @Published private(set) var currentGoalID: String?
+    @Published private(set) var currentGoalTitle: String?
+    @Published private(set) var dailyGoalPlans: [DailyGoalPlan] = []
+    private var lastPlanUpdate = Date.distantPast
+    @Published private(set) var goalActivity: [GoalActivitySegment] = []
     private let resourceBundle: Bundle
     private let databaseURL: URL?
     private let defaults: UserDefaults
@@ -117,11 +167,24 @@ final class AppState: ObservableObject {
     private var modifierMonitor: Any?
     private var resignObserver: NSObjectProtocol?
     private var transitionSound: NSSound?
+    private var automaticGoalSelection = true
 
     init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main) {
         self.resourceBundle = resourceBundle
         self.databaseURL = storageURL
         self.defaults = defaults
+        let decoder = JSONDecoder()
+        let data = resourceBundle.url(forResource: "day", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+        let catalog = data.flatMap { try? decoder.decode(DayCatalog.self, from: $0) }
+        self.catalog = catalog ?? DayCatalog(labels: [:], items: [])
+        let saved = defaults.data(forKey: "dayBook.v1")
+        let book = saved.flatMap { try? decoder.decode(DayBook.self, from: $0) }
+        self.day = book ?? DayBook()
+        self.dayError = catalog == nil || (saved != nil && book == nil)
+        let activityURL = (storageURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Focuselle/focuselle.sqlite"))
+            .deletingLastPathComponent().appendingPathComponent("activity-summary.json")
+        browser = BrowserActivity(defaults: defaults, root: activityURL.deletingLastPathComponent())
+        activity = ActivityTracker(defaults: defaults, url: activityURL)
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         autoAdvance = defaults.object(forKey: "autoAdvance") as? Bool ?? true
         let savedStyle = defaults.string(forKey: "visualStyle") ?? "focuselle"
@@ -129,7 +192,6 @@ final class AppState: ObservableObject {
         timerFace = TimerFace(rawValue: defaults.string(forKey: "timerFace") ?? "") ?? (savedStyle == "focuselle" ? .scale : .ring)
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "system") ?? .system
         language = AppLanguage.preferred([defaults.string(forKey: "language")].compactMap { $0 } + Locale.preferredLanguages)
-        showPlan = defaults.object(forKey: "showPlan") as? Bool ?? true
         modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             MainActor.assumeIsolated { self?.commandHeld = event.modifierFlags.contains(.command) }
             return event
@@ -139,6 +201,14 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated { self?.commandHeld = false }
         }
         openStorage()
+        browser.setActivityEnabled(activity.enabled)
+        activity.browserSnapshot = { [weak self] id, date in self?.browser.snapshot(for: id, at: date) }
+        activity.trackingChanged = { [weak self] value in self?.browser.setActivityEnabled(value) }
+        activity.goalAccrual = { [weak self] intervals in self?.recordGoalActivity(intervals) }
+        activity.goalDataRemoval = { [weak self] id in
+            guard let self else { return }
+            self.perform { try self.store?.deleteGoalActivity(bundleID: id); self.goalActivity = try self.store?.goalActivity() ?? [] }
+        }
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -153,6 +223,15 @@ final class AppState: ObservableObject {
         terminationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.pauseAndSave() } }
+        activity.notificationText = { [weak self] reminder in
+            guard let self else { return ("Focuselle", "") }
+            return (self.text("activityReminderTitle"),
+                    String(format: self.text(reminder.bodyKey), locale: self.locale,
+                           ActivityView.name(reminder.bundleID), max(1, Int(reminder.seconds / 60))))
+        }
+        activity.notificationTestText = { [weak self] in
+            ("Focuselle", self?.text("activityNotificationTestBody") ?? "Focuselle")
+        }
     }
 
     var locale: Locale { Locale(identifier: language) }
@@ -165,9 +244,15 @@ final class AppState: ObservableObject {
     }
     var progress: Double { timer.remaining / timer.duration }
     var hasProgress: Bool { timer.remaining < timer.duration }
+    var hasOpenInterval: Bool { timer.isRunning || hasProgress }
+    var intervalStatus: String {
+        if timer.remaining == 0 { return "completed" }
+        return timer.isRunning ? "sessionRunning" : "sessionPaused"
+    }
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
+        if catalog.labels[key] != nil { return catalog.text(key, language) }
         guard let path = resourceBundle.path(forResource: language, ofType: "lproj"),
               let bundle = Bundle(path: path) else {
             guard let fallbackPath = resourceBundle.path(forResource: "en", ofType: "lproj"),
@@ -176,14 +261,32 @@ final class AppState: ObservableObject {
         }
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
+    var reportRange: ReportRange { ReportRange.make(period: reportPeriod, now: Date(), customStart: customStart, customEnd: customEnd) }
+    var periodTasks: [FocusTask] { tasks.filter { reportRange.contains(day: $0.plannedDay) } }
+    var periodSessions: [FocusSession] { sessions.filter { !$0.isManualGoalTime && reportRange.contains(day: $0.localDay) } }
+    var reportInsights: FocusInsights { FocusInsights(sessions: sessions.filter { !$0.isManualGoalTime }, endingAt: reportRange.end, count: reportRange.count) }
+    func selectReportPeriod(_ period: ReportPeriod) {
+        reportPeriod = period
+        selectedDate = reportRange.end
+    }
+    func selectReportRange(start: Date, end: Date) {
+        customStart = start; customEnd = end; reportPeriod = .custom
+        selectedDate = reportRange.end
+    }
+
     var selectedDay: String { LocalDay.string(selectedDate) }
     var dayTasks: [FocusTask] { tasks.filter { $0.plannedDay == selectedDay } }
     var storageReady: Bool { controller != nil && storageError == nil }
 
     func toggleTimer() {
-        guard storageReady else { return }
+        guard storageReady, day.active == nil || hasOpenInterval else { return }
         perform {
+            lastFinishedFocus = nil
             let previousPhase = controller?.timer.phase
+            if automaticGoalSelection && !timer.isRunning && !hasProgress && timer.phase == .focus && controller?.active.goalID == nil {
+                let selected = controller?.active.taskID.flatMap { id in tasks.first { $0.id == id } }
+                if let goal = inferredGoal(for: selected) { try controller?.selectTask(selected, goal: goal) }
+            }
             try controller?.toggle(now: ProcessInfo.processInfo.systemUptime, date: Date(), autoAdvance: autoAdvance)
             if previousPhase != controller?.timer.phase || controller?.timer.remaining == 0 {
                 playTransitionSound()
@@ -191,16 +294,23 @@ final class AppState: ObservableObject {
             }
         }
     }
-    func resetTimer() {
-        guard storageReady else { return }
-        perform { try controller?.reset(now: ProcessInfo.processInfo.systemUptime, date: Date()); try reload() }
+    func finishInterval() {
+        guard storageReady, hasOpenInterval, let id = controller?.active.id else { return }
+        perform {
+            try controller?.reset(now: ProcessInfo.processInfo.systemUptime, date: Date())
+            try reload()
+            lastFinishedFocus = sessions.first { $0.id == id }
+        }
     }
+
     func selectPhase(_ phase: FocusTimer.Phase) {
         guard storageReady else { return }
+        lastFinishedFocus = nil
         perform { try controller?.select(phase: phase, work: workMinutes, rest: restMinutes) }
     }
     func selectPreset(work: Int, rest: Int) {
         guard storageReady else { return }
+        lastFinishedFocus = nil
         perform { try controller?.select(phase: .focus, work: work, rest: rest) }
     }
     func saveCustomPreset(work: Int, rest: Int, editingID: String? = nil) {
@@ -236,6 +346,7 @@ final class AppState: ObservableObject {
                 playTransitionSound()
                 try reload()
             }
+            if Date().timeIntervalSince(lastPlanUpdate) >= 10 { try refreshDailyGoalPlans() }
         }
     }
 
@@ -251,22 +362,117 @@ final class AppState: ObservableObject {
         previewTransitionSound(for: destination)
     }
 
-    func addTask(title: String) {
-        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, storageReady else { return }
-        perform {
-            try store?.saveTask(FocusTask(title: cleaned, plannedDay: selectedDay, sortOrder: tasks.count))
-            try reload()
+    var goalSessions: [FocusSession] {
+        guard let active = controller?.active, active.phase == .focus,
+              let start = active.startedAt, !sessions.contains(where: { $0.id == active.id }) else { return sessions }
+        let seconds = active.duration - (controller?.timer.remaining ?? timer.remaining)
+        guard seconds > 0 else { return sessions }
+        return sessions + [FocusSession(id: active.id, taskID: active.taskID, taskTitle: active.taskTitle,
+                                       startedAt: start, endedAt: Date(), focusSeconds: seconds,
+                                       status: "interrupted", localDay: active.localDay, timeZoneID: active.timeZoneID,
+                                       goalID: active.goalID, goalTitle: active.goalTitle, focusSpans: active.focusSpans, legacyFocusSeconds: active.legacyFocusSeconds)]
+    }
+
+    var focusTimelineSessions: [FocusSession] { goalSessions.filter { !$0.isManualGoalTime } }
+
+    var goalProgressSessions: [FocusSession] {
+        goalSessions + day.history.compactMap { entry in
+            guard let goalID = entry.goalID, entry.duration > 0 else { return nil }
+            let prefix = entry.loggedMinutes == nil ? "activity-" : "manual-activity-"
+            return FocusSession(id: prefix + entry.id, startedAt: entry.start, endedAt: entry.end,
+                                focusSeconds: entry.duration, status: "completed",
+                                localDay: LocalDay.string(entry.start), timeZoneID: TimeZone.current.identifier,
+                                goalID: goalID, focusSpans: entry.loggedMinutes == nil ? [FocusSpan(start: entry.start, end: entry.end)] : nil)
         }
     }
 
+    func finishActivity() {
+        guard let entry = day.active else { return }
+        day.finish(.now)
+        lastActivityResult = day.history.last
+        if entry.goalID != nil { refreshGoalPlanAfterActivity(on: entry.start) }
+    }
+
     @discardableResult
-    func saveTask(_ task: FocusTask) -> Bool {
+    func recordPlannedActivity(_ plan: ActivityPlan, minutes: Int, now: Date = .now) -> Bool {
+        let goalID = day.goalAssignments?[plan.item.id]
+        guard !dayError, day.recordPlan(plan.id, minutes: minutes, goalID: goalID, now: now) else { return false }
+        lastActivityResult = day.history.last
+        if goalID != nil, minutes > 0, let date = LocalDay.date(plan.day) {
+            refreshGoalPlanAfterActivity(on: date)
+        }
+        return true
+    }
+
+    private func refreshGoalPlanAfterActivity(on date: Date) {
+        if storageReady {
+            perform {
+                if !Calendar.current.isDateInToday(date) { try refreshDailyGoalPlans(now: date) }
+                try refreshDailyGoalPlans()
+            }
+        }
+    }
+
+    func recordGoalTime(id: String, goal: PersonalGoal, minutes: Int, date: Date) -> String? {
+        guard storageReady else { return storageError ?? text("storageErrorTitle") }
+        guard (1...1440).contains(minutes) else { return text("desktopGoalTimeInvalid") }
+        perform {
+            try store?.recordGoalTime(id: id, goalID: goal.id, minutes: minutes, date: date)
+            try reload()
+        }
+        return storageError
+    }
+
+    func deleteGoalTime(_ entry: FocusSession, for goal: PersonalGoal) -> String? {
+        guard storageReady else { return storageError ?? text("storageErrorTitle") }
+        perform {
+            try store?.deleteGoalTime(id: entry.id, goalID: goal.id)
+            try reload()
+        }
+        return storageError
+    }
+
+    @discardableResult
+    func saveGoal(_ goal: PersonalGoal) -> Bool {
+        guard storageReady else { return false }
+        var cleaned = goal
+        cleaned.title = cleaned.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        activity.settleGoalRules()
+        perform { try store?.saveGoal(cleaned); try reload() }
+        return storageError == nil
+    }
+
+    func deleteGoal(_ goal: PersonalGoal) {
+        guard storageReady else { return }
+        activity.settleGoalRules()
+        perform { try store?.deleteGoal(id: goal.id); try reload() }
+    }
+
+    @discardableResult
+    func addTask(title: String, on day: Date? = nil, linkSuggestedGoal: Bool = true) -> Bool {
+        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, storageReady else { return false }
+        perform {
+            let task = FocusTask(title: cleaned, plannedDay: day.map { LocalDay.string($0) } ?? selectedDay, sortOrder: tasks.count)
+            if linkSuggestedGoal, let goal = suggestedTaskGoal { try store?.saveTask(task, goalIDs: [goal.id]) }
+            else { try store?.saveTask(task) }
+            try reload()
+        }
+        return storageError == nil
+    }
+
+    @discardableResult
+    func saveTask(_ task: FocusTask, goalIDs: Set<String>? = nil) -> Bool {
         guard storageReady else { return false }
         var updated = task
         updated.title = updated.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !updated.title.isEmpty else { return false }
-        perform { try store?.saveTask(updated); try controller?.reconcileCompletedTask(); try reload() }
+        perform {
+            if let goalIDs { try store?.saveTask(updated, goalIDs: goalIDs) }
+            else { try store?.saveTask(updated) }
+            try controller?.reconcileCompletedTask()
+            try reload()
+        }
         return storageError == nil
     }
 
@@ -275,8 +481,8 @@ final class AppState: ObservableObject {
         perform { try store?.deleteTask(id: task.id); try controller?.reconcileCompletedTask(); try reload() }
     }
 
-    func newTask() {
-        editingTask = FocusTask(title: "", plannedDay: selectedDay, sortOrder: tasks.count)
+    func newTask(on day: Date? = nil, title: String = "") {
+        editingTask = FocusTask(title: title, plannedDay: day.map { LocalDay.string($0) } ?? selectedDay, sortOrder: tasks.count)
     }
 
     func toggleTask(_ task: FocusTask) {
@@ -291,9 +497,139 @@ final class AppState: ObservableObject {
         }
     }
 
-    func chooseTask(_ task: FocusTask?) {
+    func taskFocusSeconds(_ task: FocusTask, includeManual: Bool = true) -> Double {
+        goalSessions.filter { $0.taskID == task.id && (includeManual || !$0.isManual) }.reduce(0) { $0 + $1.focusSeconds }
+    }
+
+    /// Returns a localized validation/storage error, without clearing the input.
+    func recordTaskTime(_ task: FocusTask, totalMinutes: Double?, complete: Bool) -> String? {
+        guard storageReady else { return storageError ?? text("storageErrorTitle") }
+        if let totalMinutes {
+            guard totalMinutes.isFinite, totalMinutes >= 0, totalMinutes <= 1_000_000 else { return text("taskTimeInvalid") }
+            let recorded = taskFocusSeconds(task, includeManual: false)
+            guard totalMinutes * 60 >= recorded - 1 else {
+                return String(format: text("taskTimeBelowRecorded"), locale: locale, Int(ceil(recorded / 60)))
+            }
+        }
+        let goal = inferredGoal(for: task)
+        perform {
+            if currentTaskID == task.id && (timer.isRunning || hasProgress) {
+                try controller?.pause(now: ProcessInfo.processInfo.systemUptime, date: Date())
+                try controller?.reset(now: ProcessInfo.processInfo.systemUptime, date: Date())
+            }
+            try store?.recordTaskTime(taskID: task.id, totalSeconds: totalMinutes.map { $0 * 60 }, goal: goal, complete: complete)
+            try controller?.reconcileCompletedTask()
+            try reload()
+        }
+        return storageError
+    }
+
+    func chooseTask(_ task: FocusTask?, forFocus: Bool = false) {
         guard storageReady else { return }
-        perform { try controller?.selectTask(task); screen = .focus }
+        if hasOpenInterval {
+            if currentTaskID == task?.id { screen = .focus }
+            return
+        }
+        let goal = task == nil ? goals.first { $0.id == currentGoalID } : inferredGoal(for: task)
+        perform {
+            if forFocus && timer.phase != .focus {
+                try controller?.select(phase: .focus, work: workMinutes, rest: restMinutes)
+            }
+            try controller?.selectTask(task, goal: goal)
+            lastFinishedFocus = nil
+            screen = .focus
+        }
+    }
+
+    func startTask(_ task: FocusTask, goal: PersonalGoal? = nil) {
+        guard storageReady, !task.isCompleted else { return }
+        let destination = goal ?? inferredGoal(for: task)
+        if currentTaskID == task.id && currentGoalID == destination?.id && timer.phase == .focus && (timer.isRunning || hasProgress) {
+            toggleTimer(); return
+        }
+        activity.settleGoalRules()
+        perform {
+            try prepareFocus(task: task, goal: destination)
+            screen = .focus
+            try controller?.toggle(now: ProcessInfo.processInfo.systemUptime, date: Date(), autoAdvance: autoAdvance)
+            try reload()
+        }
+    }
+
+    private func prepareFocus(task: FocusTask?, goal: PersonalGoal?) throws {
+        lastFinishedFocus = nil
+        if timer.isRunning || hasProgress {
+            try controller?.pause(now: ProcessInfo.processInfo.systemUptime, date: Date())
+            try controller?.reset(now: ProcessInfo.processInfo.systemUptime, date: Date())
+        }
+        try controller?.select(phase: .focus, work: workMinutes, rest: restMinutes)
+        try controller?.selectTask(task, goal: goal)
+    }
+
+    var suggestedTaskGoal: PersonalGoal? {
+        automaticGoalSelection ? inferredGoal(for: nil) : nil
+    }
+
+    func inferredGoal(for task: FocusTask?) -> PersonalGoal? {
+        let linked = task.map { task in goals.filter { $0.taskIDs.contains(task.id) } } ?? []
+        let eligible = linked.isEmpty ? goals : linked
+        if eligible.count == 1 { return eligible.first }
+        return eligible.first { $0.id == currentGoalID }
+    }
+
+    func selectGoal(_ goal: PersonalGoal?, keepingTask: Bool = false) {
+        guard storageReady else { return }
+        automaticGoalSelection = goal != nil
+        guard currentGoalID != goal?.id else { return }
+        if keepingTask && !hasOpenInterval {
+            let task = tasks.first { $0.id == currentTaskID && !$0.isCompleted }
+            perform { try controller?.selectTask(task, goal: goal) }
+            return
+        }
+        let wasRunning = timer.isRunning
+        activity.settleGoalRules()
+        perform {
+            try prepareFocus(task: nil, goal: goal)
+            if wasRunning { try controller?.toggle(now: ProcessInfo.processInfo.systemUptime, date: Date(), autoAdvance: autoAdvance) }
+            try reload()
+        }
+    }
+
+    func startGoal(_ goal: PersonalGoal) {
+        guard storageReady, day.active == nil else { return }
+        if currentGoalID == goal.id && timer.phase == .focus && (timer.isRunning || hasProgress) { toggleTimer(); return }
+        activity.settleGoalRules()
+        perform {
+            try prepareFocus(task: nil, goal: goal)
+            screen = .focus
+            try controller?.toggle(now: ProcessInfo.processInfo.systemUptime, date: Date(), autoAdvance: autoAdvance)
+            try reload()
+        }
+    }
+
+    private func recordGoalActivity(_ intervals: [ActivityAccrual]) {
+        guard storageReady else { return }
+        let mapped = intervals.flatMap { value -> [GoalActivitySegment] in
+            let appGoal = goals.first { $0.applicationIDs.contains(value.bundleID) }
+            let siteGoal: PersonalGoal? = value.domain.flatMap { domain in
+                goals.flatMap { goal in goal.siteHosts.filter { WebsiteHost.matches(domain, rule: $0) }.map { (goal, $0.count) } }.max { $0.1 < $1.1 }?.0
+            }
+            var result: [GoalActivitySegment] = []
+            var remainingStart = value.start
+            if let siteGoal, let domain = value.domain, let end = value.domainEnd, end > value.start {
+                let clipped = min(value.end, end)
+                result.append(GoalActivitySegment(goalID: siteGoal.id, bundleID: "site:" + value.bundleID + ":" + domain, start: value.start, end: clipped))
+                remainingStart = clipped
+            }
+            if let appGoal, remainingStart < value.end { result.append(GoalActivitySegment(goalID: appGoal.id, bundleID: value.bundleID, start: remainingStart, end: value.end)) }
+            return result
+        }
+        guard !mapped.isEmpty else { return }
+        perform {
+            for segment in mapped { try store?.recordGoalActivity(segment) }
+            goalActivity = try store?.goalActivity() ?? []
+            try refreshDailyGoalPlans()
+        }
     }
 
     func retryStorage() {
@@ -308,23 +644,48 @@ final class AppState: ObservableObject {
 
     private func pauseAndSave() {
         guard controller != nil else { return }
-        perform { try controller?.pause(now: ProcessInfo.processInfo.systemUptime, date: Date()) }
+        perform { try controller?.pause(now: ProcessInfo.processInfo.systemUptime, date: Date()); try refreshDailyGoalPlans() }
     }
 
     private func openStorage() {
         perform {
             let opened = try FocusStore(url: databaseURL ?? FocusStore.defaultURL())
+            try opened.pruneGoalActivity(now: Date())
             let restored = try SessionController(store: opened)
             store = opened
             controller = restored
             try reload()
+            if !dayError, day.migratedActivityPlanner != true {
+                var migrated = day
+                migrated.migratePlanner(tasks: tasks, goals: goals)
+                day = migrated
+            }
         }
     }
 
     private func reload() throws {
         tasks = try store?.tasks() ?? []
+        goals = try store?.goals() ?? []
+        goalActivity = try store?.goalActivity() ?? []
         sessions = try store?.sessions() ?? []
         presets = try store?.presets() ?? []
+        dailyGoalPlans = try store?.dailyGoalPlans() ?? []
+        try refreshDailyGoalPlans()
+    }
+
+    private func refreshDailyGoalPlans(now: Date = Date()) throws {
+        let key = LocalDay.string(now)
+        let range = ReportRange.make(period: .today, now: now, customStart: now, customEnd: now)
+        let plans = goals.map { goal in
+            let progress = GoalProgress(goal: goal, tasks: tasks, sessions: goalProgressSessions, activity: goalActivity, now: now, reporting: range)
+            return DailyGoalPlan(day: key, goalID: goal.id, title: goal.title,
+                                 targetSeconds: Double(goal.targetMinutes) * 60 / (goal.period == .day ? 1 : 7), seconds: progress.seconds)
+        }.sorted { $0.goalID < $1.goalID }
+        if plans != dailyGoalPlans.filter({ $0.day == key }).sorted(by: { $0.goalID < $1.goalID }) {
+            try store?.saveDailyGoalPlans(plans, day: key)
+            dailyGoalPlans = dailyGoalPlans.filter { $0.day != key } + plans
+        }
+        lastPlanUpdate = now
     }
 
     private func sync() {
@@ -333,6 +694,9 @@ final class AppState: ObservableObject {
         workMinutes = controller.active.workMinutes
         restMinutes = controller.active.restMinutes
         restoredSession = controller.wasRestored
+        currentTaskID = controller.active.taskID
+        currentGoalID = controller.active.goalID
+        currentGoalTitle = goals.first { $0.id == currentGoalID }?.title ?? controller.active.goalTitle
         currentTaskTitle = tasks.first { $0.id == controller.active.taskID }?.title ?? controller.active.taskTitle
     }
 

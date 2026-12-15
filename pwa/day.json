@@ -1,0 +1,2022 @@
+{
+  "labels": {
+    "todayTitle": {
+      "ru": "Сегодня",
+      "en": "Today"
+    },
+    "library": {
+      "ru": "Занятия",
+      "en": "Activities"
+    },
+    "progressTitle": {
+      "ru": "Прогресс",
+      "en": "Progress"
+    },
+    "sidebar": {
+      "ru": "Боковая панель",
+      "en": "Sidebar"
+    },
+    "life": {
+      "ru": "Активная жизнь",
+      "en": "Active life"
+    },
+    "easy": {
+      "ru": "Лёгкий старт",
+      "en": "Easy start"
+    },
+    "deep": {
+      "ru": "Концентрация",
+      "en": "Concentration"
+    },
+    "lifeHint": {
+      "ru": "Хочу найти занятие в свободное время",
+      "en": "Find something to do in my free time"
+    },
+    "easyHint": {
+      "ru": "Знаю, что делать, но откладываю",
+      "en": "Take a first step on a task I keep putting off"
+    },
+    "deepHint": {
+      "ru": "Хочу меньше отвлекаться за работой",
+      "en": "Stay with one task"
+    },
+    "profile": {
+      "ru": "Мой распорядок",
+      "en": "My routine"
+    },
+    "scenario": {
+      "ru": "Что сейчас важнее?",
+      "en": "What would help most?"
+    },
+    "interests": {
+      "ru": "Интересы",
+      "en": "Interests"
+    },
+    "next": {
+      "ru": "Дальше",
+      "en": "Next"
+    },
+    "back": {
+      "ru": "Назад",
+      "en": "Back"
+    },
+    "skip": {
+      "ru": "Пропустить",
+      "en": "Skip"
+    },
+    "now": {
+      "ru": "Сейчас",
+      "en": "Now"
+    },
+    "day": {
+      "ru": "Линия дня",
+      "en": "Day timeline"
+    },
+    "energy": {
+      "ru": "Силы",
+      "en": "Energy"
+    },
+    "low": {
+      "ru": "Мало",
+      "en": "Low"
+    },
+    "medium": {
+      "ru": "Средне",
+      "en": "Medium"
+    },
+    "high": {
+      "ru": "Много",
+      "en": "High"
+    },
+    "available": {
+      "ru": "Свободное время",
+      "en": "Time available"
+    },
+    "until": {
+      "ru": "Свободен до",
+      "en": "Free until"
+    },
+    "strategy": {
+      "ru": "Планирование",
+      "en": "Planning"
+    },
+    "one": {
+      "ru": "По одному занятию",
+      "en": "One at a time"
+    },
+    "plan": {
+      "ru": "Гибкий план",
+      "en": "Flexible plan"
+    },
+    "addPlan": {
+      "ru": "В план",
+      "en": "Add to plan"
+    },
+    "buildPlan": {
+      "ru": "Составить план",
+      "en": "Plan my time"
+    },
+    "free": {
+      "ru": "Свободное время",
+      "en": "Unplanned time"
+    },
+    "swap": {
+      "ru": "Заменить",
+      "en": "Replace"
+    },
+    "finish": {
+      "ru": "Завершить",
+      "en": "Finish"
+    },
+    "again": {
+      "ru": "Продолжить",
+      "en": "Continue"
+    },
+    "other": {
+      "ru": "Выбрать другое",
+      "en": "Choose another"
+    },
+    "liked": {
+      "ru": "Понравилось",
+      "en": "Enjoyed it"
+    },
+    "hide": {
+      "ru": "Скрыть",
+      "en": "Hide"
+    },
+    "saved": {
+      "ru": "Избранное",
+      "en": "Favorites"
+    },
+    "mine": {
+      "ru": "Мои занятия",
+      "en": "My activities"
+    },
+    "all": {
+      "ru": "Все",
+      "en": "All"
+    },
+    "match": {
+      "ru": "Подходят сейчас",
+      "en": "Available now"
+    },
+    "search": {
+      "ru": "Поиск",
+      "en": "Search"
+    },
+    "create": {
+      "ru": "Новое занятие",
+      "en": "New activity"
+    },
+    "name": {
+      "ru": "Название",
+      "en": "Name"
+    },
+    "duration": {
+      "ru": "Длительность",
+      "en": "Duration"
+    },
+    "category": {
+      "ru": "Категория",
+      "en": "Category"
+    },
+    "first": {
+      "ru": "Первый шаг",
+      "en": "First step"
+    },
+    "stepHint": {
+      "ru": "С чего начнёте?",
+      "en": "Where will you start?"
+    },
+    "taskPrompt": {
+      "ru": "Какое дело хотите начать?",
+      "en": "What would you like to start?"
+    },
+    "empty": {
+      "ru": "Подходящих занятий нет",
+      "en": "No matching activities"
+    },
+    "nothing": {
+      "ru": "Здесь появятся завершённые занятия",
+      "en": "Completed activities will appear here"
+    },
+    "noTime": {
+      "ru": "Выберите новое свободное время",
+      "en": "Set another time window"
+    },
+    "dayDone": {
+      "ru": "Завершено",
+      "en": "Completed"
+    },
+    "remove": {
+      "ru": "Убрать из плана",
+      "en": "Remove from plan"
+    },
+    "focusNow": {
+      "ru": "Начать фокус",
+      "en": "Start focus"
+    },
+    "history": {
+      "ru": "История занятий",
+      "en": "Activity history"
+    },
+    "protect": {
+      "ru": "Защита внимания",
+      "en": "Attention protection"
+    },
+    "webLimits": {
+      "ru": "Для ограничений сайтов и приложений используйте настройки устройства",
+      "en": "Use your device settings to limit websites and apps"
+    },
+    "offline": {
+      "ru": "Без сети · данные на устройстве",
+      "en": "Offline · stored on this device"
+    },
+    "failed": {
+      "ru": "Не удалось сохранить изменения",
+      "en": "Could not save changes"
+    },
+    "askDelete": {
+      "ru": "Удалить занятие?",
+      "en": "Delete activity?"
+    },
+    "editItem": {
+      "ru": "Изменить",
+      "en": "Edit"
+    },
+    "deleteItem": {
+      "ru": "Удалить",
+      "en": "Delete"
+    },
+    "saveItem": {
+      "ru": "Сохранить",
+      "en": "Save"
+    },
+    "cancelItem": {
+      "ru": "Отмена",
+      "en": "Cancel"
+    },
+    "startItem": {
+      "ru": "Начать",
+      "en": "Start"
+    },
+    "pauseItem": {
+      "ru": "Пауза",
+      "en": "Pause"
+    },
+    "focusTitle": {
+      "ru": "Фокус",
+      "en": "Focus"
+    },
+    "preferences": {
+      "ru": "Настройки",
+      "en": "Settings"
+    },
+    "task": {
+      "ru": "Задача",
+      "en": "Task"
+    },
+    "newItem": {
+      "ru": "Новая задача",
+      "en": "New task"
+    },
+    "noTask": {
+      "ru": "Без задачи",
+      "en": "No task"
+    },
+    "minute": {
+      "ru": "мин",
+      "en": "min"
+    },
+    "themeTitle": {
+      "ru": "Оформление",
+      "en": "Appearance"
+    },
+    "lightMode": {
+      "ru": "Светлая",
+      "en": "Light"
+    },
+    "darkMode": {
+      "ru": "Тёмная",
+      "en": "Dark"
+    },
+    "systemMode": {
+      "ru": "Системная",
+      "en": "System"
+    },
+    "week": {
+      "ru": "7 дней",
+      "en": "7 days"
+    },
+    "month": {
+      "ru": "30 дней",
+      "en": "30 days"
+    },
+    "count": {
+      "ru": "Занятий",
+      "en": "Activities"
+    },
+    "time": {
+      "ru": "Время",
+      "en": "Time"
+    },
+    "focusTimeLabel": {
+      "ru": "В фокусе",
+      "en": "Focus time"
+    },
+    "rest": {
+      "ru": "Отдых",
+      "en": "Rest"
+    },
+    "move": {
+      "ru": "Движение",
+      "en": "Movement"
+    },
+    "art": {
+      "ru": "Творчество",
+      "en": "Creativity"
+    },
+    "learn": {
+      "ru": "Развитие",
+      "en": "Learning"
+    },
+    "social": {
+      "ru": "Общение",
+      "en": "Social"
+    },
+    "work": {
+      "ru": "Работа и учёба",
+      "en": "Work and study"
+    },
+    "home": {
+      "ru": "Быт",
+      "en": "Home"
+    },
+    "new": {
+      "ru": "Новые увлечения",
+      "en": "New interests"
+    },
+    "fun": {
+      "ru": "Развлечения",
+      "en": "Entertainment"
+    },
+    "resources": {
+      "ru": "Что есть под рукой",
+      "en": "Available resources"
+    },
+    "none": {
+      "ru": "Без инвентаря",
+      "en": "No equipment"
+    },
+    "paper": {
+      "ru": "Бумага и ручка",
+      "en": "Pen and paper"
+    },
+    "phone": {
+      "ru": "Телефон",
+      "en": "Phone"
+    },
+    "book": {
+      "ru": "Книга",
+      "en": "Book"
+    },
+    "outside": {
+      "ru": "Можно выйти на улицу",
+      "en": "Can go outside"
+    },
+    "screen": {
+      "ru": "Экран и интернет",
+      "en": "Screen and internet"
+    },
+    "kitchen": {
+      "ru": "Кухня",
+      "en": "Kitchen"
+    },
+    "place": {
+      "ru": "Место",
+      "en": "Location"
+    },
+    "indoors": {
+      "ru": "В помещении",
+      "en": "Indoors"
+    },
+    "outdoors": {
+      "ru": "На улице",
+      "en": "Outdoors"
+    },
+    "anywhere": {
+      "ru": "Где удобно",
+      "en": "Anywhere"
+    },
+    "details": {
+      "ru": "Описание",
+      "en": "Description"
+    },
+    "resetHidden": {
+      "ru": "Вернуть скрытые занятия",
+      "en": "Restore hidden activities"
+    },
+    "suggest": {
+      "ru": "Другие варианты",
+      "en": "Alternatives"
+    },
+    "routine": {
+      "ru": "Когда заканчивается день?",
+      "en": "When does your day end?"
+    },
+    "planTitle": {
+      "ru": "Задачи и цели",
+      "en": "Tasks and goals"
+    },
+    "startDay": {
+      "ru": "Перейти к плану дня",
+      "en": "Open my day"
+    },
+    "upcoming": {
+      "ru": "Дальше по плану",
+      "en": "Up next"
+    },
+    "short": {
+      "ru": "Короткая сессия",
+      "en": "Short session"
+    },
+    "before": {
+      "ru": "До следующего дела",
+      "en": "Until the next commitment"
+    },
+    "breakTime": {
+      "ru": "Перерыв",
+      "en": "Break"
+    },
+    "schedule": {
+      "ru": "Распорядок",
+      "en": "Routine"
+    },
+    "tracking": {
+      "ru": "Учёт приложений включён",
+      "en": "App tracking enabled"
+    },
+    "trackingOff": {
+      "ru": "Учёт приложений выключен",
+      "en": "App tracking off"
+    },
+    "completedStep": {
+      "ru": "Шаг выполнен",
+      "en": "Step completed"
+    },
+    "rest1": {
+      "ru": "Посидеть в тишине",
+      "en": "Sit in silence"
+    },
+    "rest2": {
+      "ru": "Вздремнуть",
+      "en": "Take a nap"
+    },
+    "rest3": {
+      "ru": "Дать глазам отдохнуть",
+      "en": "Rest your eyes"
+    },
+    "rest4": {
+      "ru": "Послушать альбом целиком",
+      "en": "Listen to an album"
+    },
+    "rest5": {
+      "ru": "Послушать аудиокнигу",
+      "en": "Listen to an audiobook"
+    },
+    "move1": {
+      "ru": "Пройтись вокруг дома",
+      "en": "Walk around the block"
+    },
+    "move2": {
+      "ru": "Прогуляться по парку",
+      "en": "Walk through a park"
+    },
+    "move3": {
+      "ru": "Размять шею и плечи",
+      "en": "Stretch your neck and shoulders"
+    },
+    "move4": {
+      "ru": "Выйти на пробежку",
+      "en": "Go for a run"
+    },
+    "move5": {
+      "ru": "Изучить соседний район пешком",
+      "en": "Explore a nearby neighborhood"
+    },
+    "art1": {
+      "ru": "Нарисовать вид из окна",
+      "en": "Sketch the view from a window"
+    },
+    "art2": {
+      "ru": "Записать воспоминание",
+      "en": "Write down a memory"
+    },
+    "art3": {
+      "ru": "Собрать фотоисторию",
+      "en": "Make a photo story"
+    },
+    "art4": {
+      "ru": "Написать рассказ",
+      "en": "Write a short story"
+    },
+    "art5": {
+      "ru": "Придумать мелодию",
+      "en": "Compose a tune"
+    },
+    "learn1": {
+      "ru": "Прочитать главу",
+      "en": "Read a chapter"
+    },
+    "learn2": {
+      "ru": "Вспомнить иностранные слова",
+      "en": "Recall foreign words"
+    },
+    "learn3": {
+      "ru": "Посмотреть лекцию",
+      "en": "Watch a lecture"
+    },
+    "learn4": {
+      "ru": "Послушать научный подкаст",
+      "en": "Listen to a science podcast"
+    },
+    "learn5": {
+      "ru": "Почитать с заметками",
+      "en": "Read and take notes"
+    },
+    "social1": {
+      "ru": "Написать старому другу",
+      "en": "Message an old friend"
+    },
+    "social2": {
+      "ru": "Позвонить близкому человеку",
+      "en": "Call someone close"
+    },
+    "social3": {
+      "ru": "Отправить голосовое сообщение",
+      "en": "Send a voice message"
+    },
+    "social4": {
+      "ru": "Созвониться с семьёй",
+      "en": "Have a family call"
+    },
+    "work1": {
+      "ru": "Выбрать одно дело на завтра",
+      "en": "Choose one task for tomorrow"
+    },
+    "work2": {
+      "ru": "Набросать план проекта",
+      "en": "Outline a project"
+    },
+    "work3": {
+      "ru": "Разобрать рабочую почту",
+      "en": "Sort your work inbox"
+    },
+    "work4": {
+      "ru": "Пройти урок курса",
+      "en": "Complete a course lesson"
+    },
+    "home1": {
+      "ru": "Освободить рабочий стол",
+      "en": "Clear your desk"
+    },
+    "home2": {
+      "ru": "Разобрать полку",
+      "en": "Organize a shelf"
+    },
+    "home3": {
+      "ru": "Приготовить ужин",
+      "en": "Cook dinner"
+    },
+    "home4": {
+      "ru": "Заварить чай",
+      "en": "Make tea"
+    },
+    "home5": {
+      "ru": "Разобрать одежду",
+      "en": "Sort your clothes"
+    },
+    "new1": {
+      "ru": "Сложить фигурку оригами",
+      "en": "Fold an origami figure"
+    },
+    "new2": {
+      "ru": "Понаблюдать за птицами",
+      "en": "Watch birds"
+    },
+    "new3": {
+      "ru": "Попробовать новый язык",
+      "en": "Try a new language"
+    },
+    "new4": {
+      "ru": "Придумать хайку",
+      "en": "Compose a haiku"
+    },
+    "new5": {
+      "ru": "Снять короткий фильм",
+      "en": "Shoot a short film"
+    },
+    "fun1": {
+      "ru": "Посмотреть фильм",
+      "en": "Watch a movie"
+    },
+    "fun2": {
+      "ru": "Посмотреть одну серию",
+      "en": "Watch one episode"
+    },
+    "fun3": {
+      "ru": "Посмотреть запись спектакля",
+      "en": "Watch a recorded play"
+    },
+    "fun4": {
+      "ru": "Пересмотреть старые фотографии",
+      "en": "Revisit old photographs"
+    },
+    "fun5": {
+      "ru": "Посмотреть концерт",
+      "en": "Watch a concert"
+    },
+    "fun6": {
+      "ru": "Придумать словесную игру",
+      "en": "Make up a word game"
+    },
+    "actionsLabel": {
+      "ru": "Действия",
+      "en": "Actions"
+    },
+    "decrease": {
+      "ru": "Уменьшить",
+      "en": "Decrease"
+    },
+    "increase": {
+      "ru": "Увеличить",
+      "en": "Increase"
+    },
+    "removePreset": {
+      "ru": "Удалить пресет",
+      "en": "Delete preset"
+    },
+    "periodLabel": {
+      "ru": "Период",
+      "en": "Period"
+    },
+    "removeFavorite": {
+      "ru": "Убрать из избранного",
+      "en": "Remove from favorites"
+    },
+    "addFavorite": {
+      "ru": "В избранное",
+      "en": "Add to favorites"
+    },
+    "timerStyle": {
+      "ru": "Вид таймера",
+      "en": "Timer appearance"
+    },
+    "timerRemaining": {
+      "ru": "Осталось времени",
+      "en": "Time remaining"
+    },
+    "timerPaused": {
+      "ru": "Таймер на паузе",
+      "en": "Timer paused"
+    },
+    "results": {
+      "ru": "Результаты",
+      "en": "Results"
+    },
+    "activityRunning": {
+      "ru": "Занятие идёт",
+      "en": "Activity in progress"
+    },
+    "activityTimeUp": {
+      "ru": "Время занятия вышло",
+      "en": "Time is up"
+    },
+    "nextUp": {
+      "ru": "Следующее занятие",
+      "en": "Up next"
+    },
+    "keepFree": {
+      "ru": "Оставить время свободным",
+      "en": "Leave time unplanned"
+    },
+    "allActivities": {
+      "ru": "Все занятия",
+      "en": "All activities"
+    },
+    "activityInProgress": {
+      "ru": "Завершите текущее занятие перед запуском другого",
+      "en": "Finish the current activity before starting another"
+    },
+    "activityDoesNotFit": {
+      "ru": "Занятие дольше свободного окна",
+      "en": "This activity exceeds your available time"
+    },
+    "clearSearch": {
+      "ru": "Очистить поиск",
+      "en": "Clear search"
+    },
+    "suggestedActivity": {
+      "ru": "Чем заняться",
+      "en": "Something to do"
+    },
+    "planNext": {
+      "ru": "По плану",
+      "en": "Next on your plan"
+    },
+    "fitMood": {
+      "ru": "Подобрать занятие",
+      "en": "Find an activity"
+    },
+    "preferQuiet": {
+      "ru": "Хочу отдохнуть",
+      "en": "I want to take it easy"
+    },
+    "preferUsual": {
+      "ru": "Есть силы на обычные дела",
+      "en": "I have energy for everyday things"
+    },
+    "preferActive": {
+      "ru": "Хочу что-нибудь активное",
+      "en": "I want something active"
+    },
+    "adjustSuggestions": {
+      "ru": "Настроить подбор",
+      "en": "Adjust suggestions"
+    },
+    "seeTasks": {
+      "ru": "Все задачи и цели",
+      "en": "All tasks and goals"
+    },
+    "todayTasks": {
+      "ru": "Задачи на сегодня",
+      "en": "Today’s tasks"
+    },
+    "todayTasksEmpty": {
+      "ru": "На сегодня нет запланированных задач",
+      "en": "No tasks planned for today"
+    },
+    "progressSessions": {
+      "ru": "Фокус",
+      "en": "Focus"
+    },
+    "progressActivities": {
+      "ru": "Занятия",
+      "en": "Activities"
+    },
+    "progressApps": {
+      "ru": "Приложения",
+      "en": "Apps"
+    },
+    "progressGoals": {
+      "ru": "Цели",
+      "en": "Goals"
+    },
+    "timerSetup": {
+      "ru": "Настройки сессии",
+      "en": "Session setup"
+    },
+    "restoreTask": {
+      "ru": "Вернуть задачу",
+      "en": "Reopen task"
+    },
+    "addTaskWeb": {
+      "ru": "Добавить",
+      "en": "Add"
+    },
+    "generalSettings": {
+      "ru": "Основные",
+      "en": "General"
+    },
+    "taskList": {
+      "ru": "Задачи",
+      "en": "Tasks"
+    },
+    "settingsSection": {
+      "ru": "Раздел настроек",
+      "en": "Settings section"
+    },
+    "scenarioSetting": {
+      "ru": "Главный экран",
+      "en": "Home screen"
+    },
+    "recommendationTime": {
+      "ru": "Обычное свободное время",
+      "en": "Typical free time"
+    },
+    "desktopKeys": {
+      "ru": "Сочетания клавиш",
+      "en": "Keyboard shortcuts"
+    },
+    "desktopRoutineHint": {
+      "ru": "Фильтр «Подходят сейчас» учитывает, что есть под рукой, и показывает занятия по интересам выше в списке.",
+      "en": "Available now prioritizes your interests and excludes activities that need resources you don’t have."
+    },
+    "desktopDayEnd": {
+      "ru": "Конец дня",
+      "en": "End of day"
+    },
+    "desktopTheme": {
+      "ru": "Цветовая схема",
+      "en": "Color scheme"
+    },
+    "dayPreferences": {
+      "ru": "Планирование",
+      "en": "Planning"
+    },
+    "goalTimeHow": {
+      "ru": "Как считается время",
+      "en": "How time is counted"
+    },
+    "desktopPlanRange": {
+      "ru": "Среднее за период",
+      "en": "Daily average"
+    },
+    "desktopPlanDay": {
+      "ru": "План на день",
+      "en": "Daily plan"
+    },
+    "desktopPlanGoals": {
+      "ru": "Целей выполнено",
+      "en": "Goals reached"
+    },
+    "desktopPlanDays": {
+      "ru": "Дней по плану",
+      "en": "Days on target"
+    },
+    "desktopPlanTime": {
+      "ru": "Время на цели",
+      "en": "Time on goals"
+    },
+    "desktopPlanLeft": {
+      "ru": "Осталось",
+      "en": "Remaining"
+    },
+    "desktopPlanHistory": {
+      "ru": "13 недель",
+      "en": "13 weeks"
+    },
+    "desktopPlanHow": {
+      "ru": "Как считаем прогресс",
+      "en": "How it works"
+    },
+    "desktopPlanNoData": {
+      "ru": "Нет данных",
+      "en": "No data"
+    },
+    "desktopPlanNote": {
+      "ru": "Каждая цель весит одинаково. Если одну из двух целей выполнить полностью, а вторую не начать, получится 50%. Для недельной цели берём 1/7 нормы. За период считаем среднее по дням с планом.",
+      "en": "Goals count equally. Finishing one of two goals without starting the other gives 50%. Weekly goals use 1/7 of their target each day. The average includes only days with a plan."
+    },
+    "desktopPlanSources": {
+      "ru": "Учитываем фокус, завершённые занятия, ручные записи и время в выбранных приложениях. Если фокус и приложение совпадают по времени, приоритет у цели фокуса.",
+      "en": "Time comes from focus sessions, completed activities, manual entries and selected apps. When focus and app time overlap, the focus goal takes priority."
+    },
+    "planMethodLink": {
+      "ru": "Как считается результат",
+      "en": "How progress is counted"
+    },
+    "noPlanYet": {
+      "ru": "Занятия пока не запланированы",
+      "en": "No activities planned yet"
+    },
+    "plannedStatus": {
+      "ru": "Запланировано",
+      "en": "Planned"
+    },
+    "showDetails": {
+      "ru": "Подробнее",
+      "en": "Details"
+    },
+    "openFocusSession": {
+      "ru": "Открыть сессию",
+      "en": "Open session"
+    },
+    "sessionRunning": {
+      "ru": "Сессия идёт",
+      "en": "Session in progress"
+    },
+    "sessionPaused": {
+      "ru": "Сессия на паузе",
+      "en": "Session paused"
+    },
+    "finishFocusSession": {
+      "ru": "Завершить сессию",
+      "en": "End session"
+    },
+    "finishFocusShort": {
+      "ru": "Завершить",
+      "en": "Finish"
+    },
+    "finishBreak": {
+      "ru": "Закончить перерыв",
+      "en": "End break"
+    },
+    "focusSessionSaved": {
+      "ru": "Время в фокусе сохранено",
+      "en": "Focus time saved"
+    },
+    "focusEndHelp": {
+      "ru": "Отработанное время сохранится в истории",
+      "en": "Time already spent will be saved to history"
+    },
+    "focusLockedSettings": {
+      "ru": "Завершите текущую сессию, чтобы сменить задачу или цель",
+      "en": "End the current session to change the task or goal"
+    },
+    "startWithoutTask": {
+      "ru": "Фокус без задачи",
+      "en": "Focus without a task"
+    },
+    "markTaskDone": {
+      "ru": "Отметить выполненной",
+      "en": "Mark complete"
+    },
+    "doneAction": {
+      "ru": "Готово",
+      "en": "Done"
+    },
+    "taskDay": {
+      "ru": "Запланировано на",
+      "en": "Scheduled for"
+    },
+    "taskOpen": {
+      "ru": "К выполнению",
+      "en": "To do"
+    },
+    "taskDoneGroup": {
+      "ru": "Выполнено",
+      "en": "Completed"
+    },
+    "taskNewAction": {
+      "ru": "Новая задача",
+      "en": "New task"
+    },
+    "taskEditAction": {
+      "ru": "Изменить задачу",
+      "en": "Edit task"
+    },
+    "taskFocusAction": {
+      "ru": "К фокусу",
+      "en": "Set up focus"
+    },
+    "taskTimeEntry": {
+      "ru": "Записать время",
+      "en": "Log time"
+    },
+    "taskTimeEdit": {
+      "ru": "Изменить время",
+      "en": "Edit time"
+    },
+    "taskTimeDialog": {
+      "ru": "Время по задаче",
+      "en": "Task time"
+    },
+    "taskTimeTotalLabel": {
+      "ru": "Всего минут",
+      "en": "Total minutes"
+    },
+    "taskTimeHintShort": {
+      "ru": "Укажи общее время по задаче, включая время таймера.",
+      "en": "Enter total time on the task, including time tracked by the timer."
+    },
+    "taskActionLabel": {
+      "ru": "Действия с задачей «%@»",
+      "en": "Actions for “%@”"
+    },
+    "taskAllTasks": {
+      "ru": "Открыть задачи и цели",
+      "en": "Open tasks and goals"
+    },
+    "taskNotes": {
+      "ru": "Заметки",
+      "en": "Notes"
+    },
+    "taskNoneToday": {
+      "ru": "На сегодня задач нет",
+      "en": "No tasks today"
+    },
+    "taskNonePeriod": {
+      "ru": "В этом периоде задач нет",
+      "en": "No tasks in this period"
+    },
+    "taskInFocus": {
+      "ru": "Текущая сессия",
+      "en": "Current session"
+    },
+    "taskExample": {
+      "ru": "Например, написать план главы",
+      "en": "For example, outline a chapter"
+    },
+    "timerAlternatives": {
+      "ru": "Режим таймера",
+      "en": "Timer mode"
+    },
+    "backToFocus": {
+      "ru": "Вернуться к фокусу",
+      "en": "Back to focus"
+    },
+    "focusNoSessions": {
+      "ru": "За выбранный период сессий нет",
+      "en": "No sessions in this period"
+    },
+    "activityStartAction": {
+      "ru": "Начать занятие",
+      "en": "Start activity"
+    },
+    "activityFinishAction": {
+      "ru": "Завершить занятие",
+      "en": "Finish activity"
+    },
+    "activityFinishHint": {
+      "ru": "После завершения занятие появится в истории.",
+      "en": "The activity appears in history when you finish."
+    },
+    "activityStored": {
+      "ru": "Записано в историю",
+      "en": "Saved to history"
+    },
+    "openActivityHistory": {
+      "ru": "Открыть историю",
+      "en": "Open activity history"
+    },
+    "suggestionTryAnother": {
+      "ru": "Другой вариант",
+      "en": "Another suggestion"
+    },
+    "suggestionApply": {
+      "ru": "Подобрать",
+      "en": "Find an activity"
+    },
+    "suggestionWindow": {
+      "ru": "Время на занятие",
+      "en": "Time to spend"
+    },
+    "suggestionExpired": {
+      "ru": "Свободное окно закончилось",
+      "en": "Your free time window has ended"
+    },
+    "suggestionRestart": {
+      "ru": "Задать время",
+      "en": "Set time"
+    },
+    "suggestionDayEnded": {
+      "ru": "День по расписанию закончился",
+      "en": "Your scheduled day has ended"
+    },
+    "focusChangeSession": {
+      "ru": "Изменить сессию",
+      "en": "Edit session"
+    },
+    "openFocus": {
+      "ru": "Открыть фокус",
+      "en": "Open Focus"
+    },
+    "todayFreeTime": {
+      "ru": "Свободное время",
+      "en": "Free time"
+    },
+    "hideSuggestions": {
+      "ru": "Закрыть подбор",
+      "en": "Close suggestions"
+    },
+    "browseActivities": {
+      "ru": "Открыть занятия",
+      "en": "Browse activities"
+    },
+    "desktopTaskTitle": {
+      "ru": "План на сегодня",
+      "en": "Today’s plan"
+    },
+    "desktopTaskName": {
+      "ru": "Название задачи",
+      "en": "Task name"
+    },
+    "desktopTaskAdd": {
+      "ru": "Добавить задачу",
+      "en": "Add task"
+    },
+    "desktopTaskQuickDetails": {
+      "ru": "Дата и заметки",
+      "en": "Date and notes"
+    },
+    "desktopTaskEmpty": {
+      "ru": "Добавь дело, с которого хочешь начать.",
+      "en": "Add something you want to start with."
+    },
+    "desktopTaskShowAllToday": {
+      "ru": "Показать все задачи на сегодня",
+      "en": "Show All Tasks for Today"
+    },
+    "desktopTaskShowFewer": {
+      "ru": "Свернуть список задач",
+      "en": "Show Fewer Tasks"
+    },
+    "desktopSuggestionPace": {
+      "ru": "Темп занятия",
+      "en": "Activity pace"
+    },
+    "dayAssign": {
+      "ru": "Назначить",
+      "en": "Schedule"
+    },
+    "dayDue": {
+      "ru": "Сейчас по плану",
+      "en": "Scheduled now"
+    },
+    "dayFreeUntil": {
+      "ru": "Свободно до",
+      "en": "Free until"
+    },
+    "dayOver": {
+      "ru": "День завершён",
+      "en": "Day ended"
+    },
+    "dayFree": {
+      "ru": "свободно",
+      "en": "free"
+    },
+    "dayNoFit": {
+      "ru": "Ни одно дело из списка не помещается в это окно.",
+      "en": "No pending activity fits this gap."
+    },
+    "dayFits": {
+      "ru": "Из вашего плана",
+      "en": "From your plan"
+    },
+    "dayStartUntil": {
+      "ru": "Заниматься до",
+      "en": "Work until"
+    },
+    "dayMissed": {
+      "ru": "Пропущено",
+      "en": "Missed"
+    },
+    "dayShort": {
+      "ru": "Не хватает",
+      "en": "Short by"
+    },
+    "dayReserve": {
+      "ru": "В запасе",
+      "en": "Spare time"
+    },
+    "dayLeft": {
+      "ru": "Осталось по плану",
+      "en": "Remaining workload"
+    },
+    "daySchedule": {
+      "ru": "Расписание",
+      "en": "Schedule"
+    },
+    "daySlotChanged": {
+      "ru": "Это время уже недоступно. Закрой окно и выбери другой интервал.",
+      "en": "This time is no longer available. Close this window and choose another slot."
+    },
+    "dayFill": {
+      "ru": "Назначить на начало интервала",
+      "en": "Schedule at start of gap"
+    },
+    "dayOverloadHelp": {
+      "ru": "Часть занятий стоит перенести на другой день.",
+      "en": "Consider moving some activities to another day."
+    },
+    "desktopTodayMakePlan": {
+      "ru": "Составить план",
+      "en": "Plan Today"
+    },
+    "desktopTodayEditPlan": {
+      "ru": "Изменить план",
+      "en": "Edit Plan"
+    },
+    "desktopTodayQueue": {
+      "ru": "Дальше по плану",
+      "en": "Up Next"
+    },
+    "desktopHistoryPlanned": {
+      "ru": "По плану",
+      "en": "Planned"
+    },
+    "desktopHistorySpontaneous": {
+      "ru": "Вне плана",
+      "en": "Unplanned"
+    },
+    "desktopTodayOffPlan": {
+      "ru": "Занятие вне плана",
+      "en": "Unplanned Activity"
+    },
+    "desktopMoreCount": {
+      "ru": "Ещё",
+      "en": "More"
+    },
+    "desktopTodayNextTask": {
+      "ru": "Следующий шаг",
+      "en": "Next up"
+    },
+    "desktopTodayOpenTitle": {
+      "ru": "На чём сегодня сосредоточиться?",
+      "en": "What would you like to focus on?"
+    },
+    "desktopTodayOpenDetail": {
+      "ru": "Добавь дело, чтобы запустить фокус прямо отсюда.",
+      "en": "Add a task to start a focus session here."
+    },
+    "desktopTodayPlanTask": {
+      "ru": "Добавить задачу",
+      "en": "Add Task"
+    },
+    "desktopTodaySummary": {
+      "ru": "Итоги дня",
+      "en": "Today so far"
+    },
+    "desktopTodayDoneTasks": {
+      "ru": "Задачи выполнены",
+      "en": "Tasks done"
+    },
+    "desktopTodayInFocus": {
+      "ru": "в фокусе",
+      "en": "in focus"
+    },
+    "desktopTodayDoneActivities": {
+      "ru": "Занятия завершены",
+      "en": "Activities finished"
+    },
+    "desktopTodayChooseActivity": {
+      "ru": "Подобрать занятие",
+      "en": "Choose an Activity"
+    },
+    "desktopTodaySaveActivity": {
+      "ru": "Отложить на потом",
+      "en": "Save for Later"
+    },
+    "desktopTodaySavedActivities": {
+      "ru": "На потом · без времени",
+      "en": "Saved for later"
+    },
+    "desktopTodayRemoveSavedActivity": {
+      "ru": "Убрать из списка «На потом»",
+      "en": "Remove from Saved for Later"
+    },
+    "desktopTodayActivityIdeas": {
+      "ru": "Идеи для свободного времени",
+      "en": "Ideas for your free time"
+    },
+    "desktopMVPOpenActivity": {
+      "ru": "Открыть текущее занятие",
+      "en": "Open Current Activity"
+    },
+    "desktopMVPDiscardTitle": {
+      "ru": "Прервать занятие?",
+      "en": "Discard This Activity?"
+    },
+    "desktopMVPDiscard": {
+      "ru": "Прервать",
+      "en": "Discard"
+    },
+    "desktopMVPDiscardDetail": {
+      "ru": "Занятие останется в плане, если было добавлено туда. Эта попытка не попадёт в историю.",
+      "en": "The activity stays on your plan if it was scheduled. This attempt won’t be recorded."
+    },
+    "desktopMVPDoesNotFit": {
+      "ru": "До конца дня осталось меньше времени, чем запланировано на занятие.",
+      "en": "There’s less time left in the day than this activity needs."
+    },
+    "desktopMVPLog": {
+      "ru": "Записать выполнение",
+      "en": "Log Completion"
+    },
+    "desktopMVPDayComplete": {
+      "ru": "План на сегодня выполнен",
+      "en": "Today’s Plan Is Complete"
+    },
+    "desktopMVPEmptyToday": {
+      "ru": "С чего начнёшь?",
+      "en": "What Will You Start With?"
+    },
+    "desktopMVPEmptyTodayDetail": {
+      "ru": "Добавь занятие на сегодня или сразу начни фокус-сессию.",
+      "en": "Add an activity to today’s plan or start a focus session."
+    },
+    "desktopMVPGoFocus": {
+      "ru": "Открыть фокус",
+      "en": "Open Focus"
+    },
+    "desktopMVPPending": {
+      "ru": "В плане",
+      "en": "Planned"
+    },
+    "desktopMVPEditPlan": {
+      "ru": "Открыть план",
+      "en": "Open Plan"
+    },
+    "desktopMVPAdd": {
+      "ru": "Добавить",
+      "en": "Add"
+    },
+    "desktopMVPPlanShort": {
+      "ru": "План",
+      "en": "Planned"
+    },
+    "desktopMVPActualShort": {
+      "ru": "Факт",
+      "en": "Actual"
+    },
+    "desktopMVPPlannedTime": {
+      "ru": "Запланировано",
+      "en": "Planned Time"
+    },
+    "desktopMVPRecordedTime": {
+      "ru": "Время занятий",
+      "en": "Activity Time"
+    },
+    "desktopMVPActualMinutes": {
+      "ru": "Сколько минут заняло",
+      "en": "Minutes Spent"
+    },
+    "desktopMVPLogDetail": {
+      "ru": "Укажи фактическое время. Введи 0, чтобы только отметить выполнение.",
+      "en": "Enter the actual time. Enter 0 to mark it done without logging time."
+    },
+    "desktopMVPLogInvalid": {
+      "ru": "Введи целое число от 0 до 1440 минут.",
+      "en": "Enter a whole number between 0 and 1,440 minutes."
+    },
+    "desktopMVPLogFailed": {
+      "ru": "Запись не сохранилась. Открой актуальный план и проверь состояние занятия.",
+      "en": "The entry couldn’t be saved. Reopen the plan and check the activity’s status."
+    },
+    "desktopMVPPlannedMinutes": {
+      "ru": "Длительность, мин",
+      "en": "Duration (min)"
+    },
+    "desktopMVPActivityDetails": {
+      "ru": "Дополнительные параметры",
+      "en": "More Options"
+    },
+    "desktopJourneyRecorded": {
+      "ru": "Занятие записано в историю",
+      "en": "Activity Saved to History"
+    },
+    "desktopJourneyCredited": {
+      "ru": "Время добавлено к цели",
+      "en": "Time Added to Goal"
+    },
+    "desktopJourneyOpenGoal": {
+      "ru": "Посмотреть прогресс цели",
+      "en": "View Goal Progress"
+    },
+    "desktopJourneyMove": {
+      "ru": "Перенести",
+      "en": "Reschedule"
+    },
+    "desktopJourneyMoveTitle": {
+      "ru": "Перенос занятия",
+      "en": "Reschedule Activity"
+    },
+    "desktopPreviousMonth": {
+      "ru": "Предыдущий месяц",
+      "en": "Previous Month"
+    },
+    "desktopNextMonth": {
+      "ru": "Следующий месяц",
+      "en": "Next Month"
+    },
+    "desktopOpenCalendar": {
+      "ru": "Открыть календарь",
+      "en": "Open Calendar"
+    },
+    "desktopTimeInvalid": {
+      "ru": "Укажи время в формате ЧЧ:ММ, например 09:30.",
+      "en": "Enter time as HH:MM, for example 09:30."
+    },
+    "desktopSpecifyTime": {
+      "ru": "Указать время",
+      "en": "Set a Time"
+    },
+    "desktopActivityRecent": {
+      "ru": "Недавние",
+      "en": "Recent"
+    },
+    "desktopActivityResults": {
+      "ru": "Результаты",
+      "en": "Results"
+    },
+    "desktopActivityFilters": {
+      "ru": "Фильтры",
+      "en": "Filters"
+    },
+    "desktopFocusParameters": {
+      "ru": "Параметры",
+      "en": "Session Options"
+    },
+    "desktopPlanner": {
+      "ru": "Планировщик",
+      "en": "Planner"
+    },
+    "desktopCatalogSearch": {
+      "ru": "Найти занятие",
+      "en": "Find an activity"
+    },
+    "desktopCatalogNew": {
+      "ru": "Создать",
+      "en": "Create"
+    },
+    "desktopCatalogPlan": {
+      "ru": "В план",
+      "en": "Plan"
+    },
+    "desktopCatalogChoose": {
+      "ru": "Выбрать занятие",
+      "en": "Choose activity"
+    },
+    "desktopCatalogReturn": {
+      "ru": "К плану",
+      "en": "Back to plan"
+    },
+    "desktopCatalogAdded": {
+      "ru": "Показать в плане",
+      "en": "Show in plan"
+    },
+    "desktopCatalogSchedule": {
+      "ru": "Назначить время",
+      "en": "Schedule"
+    },
+    "desktopCatalogAdd": {
+      "ru": "Добавить без времени",
+      "en": "Add without a time"
+    },
+    "desktopCatalogNoPlan": {
+      "ru": "Нажми «+» у занятия справа, чтобы добавить его без времени. Для выбора времени нажми на название.",
+      "en": "Use + to add an activity without a time, or select its name to schedule it."
+    },
+    "desktopCatalogLog": {
+      "ru": "Записать",
+      "en": "Log time"
+    },
+    "desktopCatalogRepeat": {
+      "ru": "Ещё раз в план",
+      "en": "Schedule again"
+    },
+    "desktopCatalogTime": {
+      "ru": "Время",
+      "en": "Set time"
+    },
+    "desktopCatalogStart": {
+      "ru": "Начать сейчас",
+      "en": "Start now"
+    },
+    "desktopPlannerOpen": {
+      "ru": "Открыть планировщик",
+      "en": "Open Planner"
+    },
+    "desktopPlannerNext": {
+      "ru": "Следующее занятие по плану",
+      "en": "Next Planned Activity"
+    },
+    "desktopPlannerTodayHero": {
+      "ru": "Спланируй занятия на день",
+      "en": "Plan Your Day"
+    },
+    "desktopPlannerTodayHelp": {
+      "ru": "Выбери занятия для работы, отдыха или своих целей и добавь их в план дня.",
+      "en": "Choose activities for work, rest, or your goals and add them to your day."
+    },
+    "desktopPlannerToday": {
+      "ru": "План на сегодня",
+      "en": "Today’s Plan"
+    },
+    "desktopPlannerCompleted": {
+      "ru": "Выполнено по плану",
+      "en": "Plan Completed"
+    },
+    "desktopPlannerEmpty": {
+      "ru": "На этот день пока ничего нет",
+      "en": "Nothing Planned for This Day"
+    },
+    "desktopPlannerEmptyHelp": {
+      "ru": "Добавь занятие из каталога и назначь время, если оно важно.",
+      "en": "Add an activity from the library and set a time if it matters."
+    },
+    "desktopPlannerTimed": {
+      "ru": "По времени",
+      "en": "Scheduled"
+    },
+    "desktopPlannerNoTime": {
+      "ru": "Без времени",
+      "en": "No Set Time"
+    },
+    "desktopPlannerPreviousDay": {
+      "ru": "Предыдущий день",
+      "en": "Previous Day"
+    },
+    "desktopPlannerNextDay": {
+      "ru": "Следующий день",
+      "en": "Next Day"
+    },
+    "desktopPlannerDate": {
+      "ru": "Дата плана",
+      "en": "Plan Date"
+    },
+    "desktopPlannerAdd": {
+      "ru": "Добавить занятие",
+      "en": "Add Activity"
+    },
+    "desktopPlannerAddToday": {
+      "ru": "Добавить в план дня",
+      "en": "Add to Today’s Plan"
+    },
+    "desktopPlannerEdit": {
+      "ru": "Изменить занятие в плане",
+      "en": "Edit Planned Activity"
+    },
+    "desktopPlannerRemove": {
+      "ru": "Убрать из плана",
+      "en": "Remove from Plan"
+    },
+    "desktopPlannerActivity": {
+      "ru": "Занятие",
+      "en": "Activity"
+    },
+    "desktopPlannerSelect": {
+      "ru": "Выбрать занятие",
+      "en": "Choose an Activity"
+    },
+    "desktopPlannerSearchActivity": {
+      "ru": "Поиск по названию",
+      "en": "Search by Name"
+    },
+    "desktopPlannerNoMatches": {
+      "ru": "По этому запросу ничего не нашлось.",
+      "en": "No activities match this search."
+    },
+    "desktopPlannerWhen": {
+      "ru": "Дата и время занятия",
+      "en": "Activity Date and Time"
+    },
+    "desktopPlannerChangeActivity": {
+      "ru": "Выбрать другое занятие",
+      "en": "Choose Another Activity"
+    },
+    "desktopPlannerConfirmAdd": {
+      "ru": "Добавить в план",
+      "en": "Add to Plan"
+    },
+    "desktopPlannerSetTime": {
+      "ru": "Назначить время",
+      "en": "Set a Time"
+    },
+    "desktopPlannerStart": {
+      "ru": "Начало",
+      "en": "Start Time"
+    },
+    "desktopPlannerOverlap": {
+      "ru": "Это время пересекается с другим занятием или выходит за конец дня. Выбери другое начало.",
+      "en": "This time overlaps another activity or goes past the end of your day. Choose a different start time."
+    },
+    "desktopPlannerLinkGoal": {
+      "ru": "Выбрать цель",
+      "en": "Choose a Goal"
+    },
+    "desktopPlannerLinkedActivities": {
+      "ru": "Связанные занятия",
+      "en": "Linked Activities"
+    },
+    "desktopPlannerFocusBreakdown": {
+      "ru": "Время по направлениям",
+      "en": "Time Breakdown"
+    },
+    "desktopGoalTimeAdd": {
+      "ru": "Записать время",
+      "en": "Log Time"
+    },
+    "desktopGoalTimeManual": {
+      "ru": "Внесено вручную",
+      "en": "Logged manually"
+    },
+    "desktopGoalTimeEdit": {
+      "ru": "Изменить запись времени",
+      "en": "Edit Time Entry"
+    },
+    "desktopGoalTimeDate": {
+      "ru": "Дата работы",
+      "en": "Date"
+    },
+    "desktopGoalTimeMinutes": {
+      "ru": "Длительность в минутах",
+      "en": "Duration in Minutes"
+    },
+    "desktopGoalTimeHistory": {
+      "ru": "Ручные записи по цели",
+      "en": "Manual Entries for This Goal"
+    },
+    "desktopGoalTimeInvalid": {
+      "ru": "Введи целое число от 1 до 1440 минут.",
+      "en": "Enter a whole number between 1 and 1,440 minutes."
+    },
+    "desktopGoalTimeDelete": {
+      "ru": "Удалить запись времени",
+      "en": "Delete Time Entry"
+    },
+    "desktopGoalTimeDeleteDetail": {
+      "ru": "Время из этой записи будет вычтено из прогресса цели.",
+      "en": "This entry\u2019s time will be removed from the goal\u2019s progress."
+    },
+    "desktopTodayRecentActivities": {
+      "ru": "Часто за последние 30 дней",
+      "en": "Frequent in the Last 30 Days"
+    },
+    "desktopActivityDurationByCategory": {
+      "ru": "Время по категориям",
+      "en": "Time by Category"
+    },
+    "desktopActivityAllRecords": {
+      "ru": "Все записи за сегодня",
+      "en": "All Entries Today"
+    },
+    "desktopActivityClearCategory": {
+      "ru": "Все категории",
+      "en": "All Categories"
+    },
+    "desktopActivityFilterByCategory": {
+      "ru": "Показать занятия этой категории",
+      "en": "Show Activities in This Category"
+    },
+    "desktopActivityShowLess": {
+      "ru": "Свернуть список",
+      "en": "Show Fewer"
+    },
+    "desktopActivityShowMore": {
+      "ru": "Показать все записи",
+      "en": "Show All Entries"
+    },
+    "desktopActivityStarted": {
+      "ru": "Начало",
+      "en": "Started"
+    },
+    "desktopActivityEnded": {
+      "ru": "Окончание",
+      "en": "Ended"
+    },
+    "desktopActivityRepeat": {
+      "ru": "Повторить занятие",
+      "en": "Repeat Activity"
+    },
+    "desktopTodayActivityLog": {
+      "ru": "Занятия за сегодня",
+      "en": "Today’s Activity Log"
+    },
+    "desktopTodayActivityBusy": {
+      "ru": "Подбор доступен после завершения текущей сессии.",
+      "en": "Choose another activity after the current session ends."
+    },
+    "desktopTodayNoActivity": {
+      "ru": "Подходящих занятий нет. Измени длительность или запрос.",
+      "en": "No activities match. Change the duration or search."
+    },
+    "desktopTodayActivityFailed": {
+      "ru": "Занятие уже не помещается до конца дня. Выбери более короткое.",
+      "en": "This activity no longer fits before the day ends. Choose a shorter one."
+    },
+    "desktopTodayAnyDuration": {
+      "ru": "Любая",
+      "en": "Any"
+    },
+    "desktopTodayUpTo": {
+      "ru": "До",
+      "en": "Up to"
+    },
+    "desktopTaskOpenTimer": {
+      "ru": "Открыть таймер",
+      "en": "Open Timer"
+    },
+    "desktopTaskTrackedTime": {
+      "ru": "Время в фокусе",
+      "en": "Focus time"
+    },
+    "desktopActivityEmpty": {
+      "ru": "По этим фильтрам занятий нет",
+      "en": "No activities match these filters"
+    },
+    "desktopActivityReset": {
+      "ru": "Сбросить фильтры",
+      "en": "Clear filters"
+    },
+    "desktopActivityDetails": {
+      "ru": "Детали занятия",
+      "en": "Activity details"
+    },
+    "desktopTaskProgress": {
+      "ru": "Выполнено %1$lld из %2$lld",
+      "en": "%1$lld of %2$lld completed"
+    }
+  },
+  "items": [
+    {
+      "id": "rest1",
+      "category": "rest",
+      "minutes": 5,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "rest2",
+      "category": "rest",
+      "minutes": 20,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "rest3",
+      "category": "rest",
+      "minutes": 10,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "rest4",
+      "category": "rest",
+      "minutes": 30,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "rest5",
+      "category": "rest",
+      "minutes": 45,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "move1",
+      "category": "move",
+      "minutes": 15,
+      "energy": 0,
+      "resource": "outside"
+    },
+    {
+      "id": "move2",
+      "category": "move",
+      "minutes": 45,
+      "energy": 1,
+      "resource": "outside"
+    },
+    {
+      "id": "move3",
+      "category": "move",
+      "minutes": 10,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "move4",
+      "category": "move",
+      "minutes": 30,
+      "energy": 2,
+      "resource": "outside"
+    },
+    {
+      "id": "move5",
+      "category": "move",
+      "minutes": 90,
+      "energy": 1,
+      "resource": "outside"
+    },
+    {
+      "id": "art1",
+      "category": "art",
+      "minutes": 20,
+      "energy": 1,
+      "resource": "paper"
+    },
+    {
+      "id": "art2",
+      "category": "art",
+      "minutes": 10,
+      "energy": 0,
+      "resource": "paper"
+    },
+    {
+      "id": "art3",
+      "category": "art",
+      "minutes": 45,
+      "energy": 1,
+      "resource": "phone"
+    },
+    {
+      "id": "art4",
+      "category": "art",
+      "minutes": 60,
+      "energy": 2,
+      "resource": "paper"
+    },
+    {
+      "id": "art5",
+      "category": "art",
+      "minutes": 15,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "learn1",
+      "category": "learn",
+      "minutes": 30,
+      "energy": 0,
+      "resource": "book"
+    },
+    {
+      "id": "learn2",
+      "category": "learn",
+      "minutes": 15,
+      "energy": 1,
+      "resource": "paper"
+    },
+    {
+      "id": "learn3",
+      "category": "learn",
+      "minutes": 60,
+      "energy": 1,
+      "resource": "screen"
+    },
+    {
+      "id": "learn4",
+      "category": "learn",
+      "minutes": 45,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "learn5",
+      "category": "learn",
+      "minutes": 90,
+      "energy": 1,
+      "resource": "book"
+    },
+    {
+      "id": "social1",
+      "category": "social",
+      "minutes": 15,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "social2",
+      "category": "social",
+      "minutes": 30,
+      "energy": 1,
+      "resource": "phone"
+    },
+    {
+      "id": "social3",
+      "category": "social",
+      "minutes": 10,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "social4",
+      "category": "social",
+      "minutes": 45,
+      "energy": 1,
+      "resource": "phone"
+    },
+    {
+      "id": "work1",
+      "category": "work",
+      "minutes": 5,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "work2",
+      "category": "work",
+      "minutes": 15,
+      "energy": 1,
+      "resource": "paper"
+    },
+    {
+      "id": "work3",
+      "category": "work",
+      "minutes": 25,
+      "energy": 1,
+      "resource": "screen"
+    },
+    {
+      "id": "work4",
+      "category": "work",
+      "minutes": 60,
+      "energy": 2,
+      "resource": "screen"
+    },
+    {
+      "id": "home1",
+      "category": "home",
+      "minutes": 10,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "home2",
+      "category": "home",
+      "minutes": 20,
+      "energy": 1,
+      "resource": "none"
+    },
+    {
+      "id": "home3",
+      "category": "home",
+      "minutes": 45,
+      "energy": 1,
+      "resource": "kitchen"
+    },
+    {
+      "id": "home4",
+      "category": "home",
+      "minutes": 15,
+      "energy": 0,
+      "resource": "kitchen"
+    },
+    {
+      "id": "home5",
+      "category": "home",
+      "minutes": 30,
+      "energy": 1,
+      "resource": "none"
+    },
+    {
+      "id": "new1",
+      "category": "new",
+      "minutes": 30,
+      "energy": 1,
+      "resource": "paper"
+    },
+    {
+      "id": "new2",
+      "category": "new",
+      "minutes": 20,
+      "energy": 0,
+      "resource": "outside"
+    },
+    {
+      "id": "new3",
+      "category": "new",
+      "minutes": 60,
+      "energy": 1,
+      "resource": "screen"
+    },
+    {
+      "id": "new4",
+      "category": "new",
+      "minutes": 15,
+      "energy": 0,
+      "resource": "none"
+    },
+    {
+      "id": "new5",
+      "category": "new",
+      "minutes": 45,
+      "energy": 1,
+      "resource": "phone"
+    },
+    {
+      "id": "fun1",
+      "category": "fun",
+      "minutes": 120,
+      "energy": 0,
+      "resource": "screen"
+    },
+    {
+      "id": "fun2",
+      "category": "fun",
+      "minutes": 50,
+      "energy": 0,
+      "resource": "screen"
+    },
+    {
+      "id": "fun3",
+      "category": "fun",
+      "minutes": 180,
+      "energy": 0,
+      "resource": "screen"
+    },
+    {
+      "id": "fun4",
+      "category": "fun",
+      "minutes": 60,
+      "energy": 0,
+      "resource": "phone"
+    },
+    {
+      "id": "fun5",
+      "category": "fun",
+      "minutes": 90,
+      "energy": 0,
+      "resource": "screen"
+    },
+    {
+      "id": "fun6",
+      "category": "fun",
+      "minutes": 20,
+      "energy": 0,
+      "resource": "none"
+    }
+  ]
+}

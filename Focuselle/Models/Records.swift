@@ -46,18 +46,36 @@ struct FocusSession: Codable, Identifiable, Equatable {
     var status: String
     var localDay: String
     var timeZoneID: String
+    var goalID: String? = nil
+    var goalTitle: String? = nil
+    var focusSpans: [FocusSpan]? = nil
+    var legacyFocusSeconds: Double? = nil
+    static func manualID(taskID: String) -> String { "manual-task-" + taskID }
+    static func newGoalTimeID() -> String { "manual-goal-" + UUID().uuidString }
+    var isManualGoalTime: Bool { id.hasPrefix("manual-goal-") && taskID == nil }
+    var isRecordedActivityTime: Bool { id.hasPrefix("manual-activity-") }
+    var isManual: Bool { id.hasPrefix("manual-task-") || isManualGoalTime || isRecordedActivityTime }
+
 }
 
 /// Wall-clock instants are UTC epoch seconds in SQLite. A local day is deliberately
 /// stored separately so a timezone change doesn't move a task or historical session.
 enum LocalDay {
     static func string(_ date: Date, timeZone: TimeZone = .current) -> String {
+        formatter(timeZone).string(from: date)
+    }
+
+    static func date(_ day: String, timeZone: TimeZone = .current) -> Date? {
+        formatter(timeZone).date(from: day)
+    }
+
+    private static func formatter(_ timeZone: TimeZone) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return formatter
     }
 }
 
@@ -73,6 +91,10 @@ struct ActiveInterval: Codable, Equatable {
     var timeZoneID: String
     var workMinutes: Int
     var restMinutes: Int
+    var goalID: String? = nil
+    var goalTitle: String? = nil
+    var focusSpans: [FocusSpan]? = nil
+    var legacyFocusSeconds: Double? = nil
 }
 
 /// A stable Monday-first, six-week grid, including dates in neighbouring months.
@@ -103,11 +125,11 @@ struct FocusInsights {
     var days: [FocusDayMetric]
     var sessions: [FocusSession]
     var totalSeconds: Double { days.reduce(0) { $0 + $1.totalSeconds } }
-    var completedCount: Int { sessions.filter { $0.status == "completed" }.count }
+    var completedCount: Int { sessions.filter { $0.status == "completed" && !$0.isManual }.count }
     var activeDays: Int { days.filter { $0.totalSeconds > 0 }.count }
     var tasks: [FocusTaskMetric] {
-        Dictionary(grouping: sessions) { $0.taskID.map { "id:" + $0 } ?? "title:" + ($0.taskTitle ?? "") }
-            .map { key, values in FocusTaskMetric(id: key, title: values.last?.taskTitle, seconds: values.reduce(0) { $0 + $1.focusSeconds }) }
+        Dictionary(grouping: sessions) { $0.taskID.map { "id:" + $0 } ?? $0.goalID.map { "goal:" + $0 } ?? "title:" + ($0.taskTitle ?? "") }
+            .map { key, values in FocusTaskMetric(id: key, title: values.last?.taskTitle ?? values.last?.goalTitle, seconds: values.reduce(0) { $0 + $1.focusSeconds }) }
             .sorted { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds }
     }
 
@@ -123,6 +145,197 @@ struct FocusInsights {
             return FocusDayMetric(date: date, day: key,
                                   completedSeconds: entries.filter { $0.status == "completed" }.reduce(0) { $0 + $1.focusSeconds },
                                   interruptedSeconds: entries.filter { $0.status == "interrupted" }.reduce(0) { $0 + $1.focusSeconds })
+        }
+    }
+}
+
+
+struct PersonalGoal: Identifiable, Equatable {
+    enum Period: String, CaseIterable { case day, week }
+    var id = UUID().uuidString
+    var title: String
+    var period: Period = .day
+    var targetMinutes = 60
+    var taskIDs: Set<String> = []
+    var applicationIDs: Set<String> = []
+    var siteHosts: Set<String> = []
+}
+
+/// Exact working intervals exclude pauses; old checkpoints keep their old totals.
+struct FocusSpan: Codable, Equatable {
+    var start: Date
+    var end: Date
+
+    static func subtract(_ spans: [FocusSpan], excluding cuts: [FocusSpan]) -> [FocusSpan] {
+        let cuts = cuts.sorted { $0.start < $1.start }
+        return spans.flatMap { span -> [FocusSpan] in
+            var cursor = span.start
+            var result: [FocusSpan] = []
+            for cut in cuts where cut.end > cursor && cut.start < span.end {
+                if cut.start > cursor { result.append(FocusSpan(start: cursor, end: min(cut.start, span.end))) }
+                cursor = max(cursor, cut.end)
+                if cursor >= span.end { break }
+            }
+            if cursor < span.end { result.append(FocusSpan(start: cursor, end: span.end)) }
+            return result
+        }
+    }
+
+    static func unionSeconds(_ spans: [FocusSpan], within range: DateInterval) -> Double {
+        let sorted = spans.compactMap { span -> FocusSpan? in
+            let start = max(span.start, range.start), end = min(span.end, range.end)
+            return end > start ? FocusSpan(start: start, end: end) : nil
+        }.sorted { $0.start < $1.start }
+        var total = 0.0
+        var current: FocusSpan?
+        for span in sorted {
+            if var value = current, span.start <= value.end {
+                value.end = max(value.end, span.end); current = value
+            } else {
+                if let value = current { total += value.end.timeIntervalSince(value.start) }
+                current = span
+            }
+        }
+        if let value = current { total += value.end.timeIntervalSince(value.start) }
+        return total
+    }
+}
+
+struct GoalActivitySegment: Equatable {
+    var goalID: String
+    var bundleID: String
+    var start: Date
+    var end: Date
+}
+
+struct GoalProgress {
+    var seconds: Double
+    var automaticSeconds: Double
+    var focusSeconds: Double
+    var manualGoalSeconds: Double
+    var completedTasks: Int
+    var totalTasks: Int
+
+    init(goal: PersonalGoal, tasks: [FocusTask], sessions: [FocusSession],
+         activity: [GoalActivitySegment] = [], now: Date = Date(), calendar: Calendar = .current, reporting: ReportRange? = nil) {
+        let start = calendar.startOfDay(for: now)
+        let offset = goal.period == .day ? 0 : (calendar.component(.weekday, from: start) + 5) % 7
+        let first = calendar.date(byAdding: .day, value: -offset, to: start)!
+        let last = calendar.date(byAdding: .day, value: goal.period == .day ? 1 : 7, to: first)!
+        let range = reporting?.interval ?? DateInterval(start: first, end: last)
+        let firstKey = LocalDay.string(range.start, timeZone: calendar.timeZone)
+        let lastKey = LocalDay.string(range.end, timeZone: calendar.timeZone)
+        var seen = Set<String>()
+        var spans: [FocusSpan] = []
+        var scalarSeconds = 0.0
+        manualGoalSeconds = 0
+        for session in sessions where seen.insert(session.id).inserted {
+            if session.isManual {
+                if session.goalID == goal.id && session.localDay >= firstKey && session.localDay < lastKey {
+                    if session.isManualGoalTime || session.isRecordedActivityTime { manualGoalSeconds += session.focusSeconds }
+                    else { scalarSeconds += session.focusSeconds }
+                }
+            } else if let exact = session.focusSpans {
+                // New sessions have one explicit goal; editing a task cannot move history.
+                if session.goalID == goal.id { spans += exact }
+                if (session.goalID == goal.id || (session.goalID == nil && goal.taskIDs.contains(session.taskID ?? ""))),
+                   session.localDay >= firstKey && session.localDay < lastKey {
+                    scalarSeconds += session.legacyFocusSeconds ?? 0
+                }
+            } else if (session.goalID == goal.id || (session.goalID == nil && goal.taskIDs.contains(session.taskID ?? ""))),
+                      session.localDay >= firstKey && session.localDay < lastKey {
+                scalarSeconds += session.focusSeconds
+            }
+        }
+        let foreignFocus = sessions.filter { $0.goalID != nil && $0.goalID != goal.id }.flatMap { $0.focusSpans ?? [] }
+        // An explicitly chosen timer goal takes priority over another app's rule.
+        let passive = FocusSpan.subtract(activity.filter { $0.goalID == goal.id }.map { FocusSpan(start: $0.start, end: $0.end) }, excluding: foreignFocus)
+        focusSeconds = FocusSpan.unionSeconds(spans, within: range) + scalarSeconds
+        automaticSeconds = FocusSpan.unionSeconds(passive, within: range)
+        seconds = FocusSpan.unionSeconds(spans + passive, within: range) + scalarSeconds + manualGoalSeconds
+        let linked = tasks.filter { goal.taskIDs.contains($0.id) }
+        totalTasks = linked.count
+        completedTasks = linked.filter {
+            $0.isCompleted && $0.completedAt.map { $0 >= range.start && $0 < range.end } == true
+        }.count
+    }
+}
+
+
+enum ReportPeriod: String, CaseIterable {
+    case today, sevenDays, thirtyDays, custom
+    var textKey: String { self == .custom ? "rangeCustom" : rawValue }
+}
+
+struct ReportRange: Equatable {
+    var start: Date
+    var end: Date // Inclusive calendar day.
+    var calendar: Calendar = .current
+    var interval: DateInterval {
+        DateInterval(start: calendar.startOfDay(for: start), end: calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))!)
+    }
+    var count: Int { (calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0) + 1 }
+    var days: [Date] { (0..<max(0, count)).compactMap { calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: start)) } }
+    func contains(day: String) -> Bool {
+        day >= LocalDay.string(start, timeZone: calendar.timeZone) && day <= LocalDay.string(end, timeZone: calendar.timeZone)
+    }
+    static func make(period: ReportPeriod, now: Date, customStart: Date, customEnd: Date, calendar: Calendar = .current) -> ReportRange {
+        let today = calendar.startOfDay(for: now)
+        switch period {
+        case .today: return ReportRange(start: today, end: today, calendar: calendar)
+        case .sevenDays, .thirtyDays:
+            let count = period == .sevenDays ? 7 : 30
+            return ReportRange(start: calendar.date(byAdding: .day, value: 1 - count, to: today)!, end: today, calendar: calendar)
+        case .custom:
+            return ReportRange(start: calendar.startOfDay(for: min(customStart, customEnd)), end: calendar.startOfDay(for: max(customStart, customEnd)), calendar: calendar)
+        }
+    }
+}
+
+
+struct DailyGoalPlan: Identifiable, Equatable {
+    var day: String
+    var goalID: String
+    var title: String
+    var targetSeconds: Double
+    var seconds: Double
+    var id: String { day + ":" + goalID }
+    var ratio: Double { min(1, max(0, seconds / max(1, targetSeconds))) }
+}
+
+struct GoalPlanDay: Identifiable {
+    var date: Date
+    var plans: [DailyGoalPlan]
+    var id: String { LocalDay.string(date) }
+    var score: Double? { plans.isEmpty ? nil : plans.map(\.ratio).reduce(0, +) / Double(plans.count) }
+    var completed: Int { plans.filter { $0.ratio >= 1 }.count }
+}
+
+/// Each recorded day has the same weight. Extra time on one goal cannot pay off another.
+struct GoalPlanSummary {
+    let score: Double?
+    let seconds: Double
+    let remaining: Double
+    let byGoal: [String: [DailyGoalPlan]]
+    let completed: Int
+    let count: Int
+
+    init(plans: [DailyGoalPlan], range: ReportRange) {
+        let start = LocalDay.string(range.start, timeZone: range.calendar.timeZone)
+        let end = LocalDay.string(range.end, timeZone: range.calendar.timeZone)
+        let records = plans.filter { $0.day >= start && $0.day <= end }
+        byGoal = Dictionary(grouping: records, by: \.goalID)
+        let days = Dictionary(grouping: records, by: \.day).values
+        let scores = days.map { day in day.map(\.ratio).reduce(0, +) / Double(day.count) }
+        score = scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
+        seconds = records.reduce(0) { $0 + $1.seconds }
+        remaining = records.reduce(0) { $0 + max(0, $1.targetSeconds - $1.seconds) }
+        if range.count == 1 {
+            completed = records.filter { $0.ratio >= 1 }.count
+            count = records.count
+        } else {
+            completed = scores.filter { $0 >= 1 }.count
+            count = scores.count
         }
     }
 }

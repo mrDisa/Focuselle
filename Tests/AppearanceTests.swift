@@ -17,8 +17,16 @@ struct AppearanceTests {
         }
         defaults.set("dark", forKey: "theme")
         defaults.set("ru", forKey: "language")
-        let bundle = Bundle(path: root.appendingPathComponent(".build/Focuselle.app").path)!
+        let bundle = Bundle(path: ProcessInfo.processInfo.environment["FOCUS_BUILD_APP"] ?? root.appendingPathComponent(".build/Focuselle.app").path)!
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
+        precondition(Screen.navigation == [.home, .planner, .focus, .activity])
+        precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+        precondition(Screen.settings.shortcut == "⌘,")
+        state.openPlanner(catalog: true)
+        precondition(state.screen == .planner && state.plannerCatalogOpen)
+        state.openPlanner()
+        precondition(!state.plannerCatalogOpen)
+        state.screen = .home
         precondition(state.theme == .dark && state.language == "ru", "Keep existing mode and language")
         precondition(state.visualStyle == .focuselle, "Landing style is the new default")
         state.visualStyle = .classic
@@ -29,22 +37,97 @@ struct AppearanceTests {
         let migrated = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("migration.sqlite"), resourceBundle: bundle)
         precondition(migrated.visualStyle == .classic, "Retain selections from the earlier theme name")
         for dark in [false, true] {
+            for style in VisualStyle.allCases {
+                for phase in [FocusTimer.Phase.focus, .shortBreak, .longBreak] {
+                    let colors = FocusPalette(phase: phase, dark: dark, style: style)
+                    precondition(contrast(colors.buttonInk, colors.accent) >= 4.5)
+                    precondition(contrast(colors.secondary, colors.background) >= 4.5)
+                    precondition(contrast(colors.muted, colors.background) >= 4.5)
+                }
+            }
             let reference = FocusPalette(phase: .focus, dark: dark, style: .classic)
             precondition(matches(reference.accent, dark ? 0x86A591 : 0x42634F))
             precondition(matches(reference.highlight, dark ? 0x2E4D3B : 0xD3E0D4))
             precondition(matches(reference.background, dark ? 0x101112 : 0xF5F6F3))
             precondition(matches(reference.ink, dark ? 0xF0F2F0 : 0x27352D))
             for phase in [FocusTimer.Phase.focus, .shortBreak, .longBreak] {
-                let monochrome = FocusPalette(phase: phase, dark: dark, style: .focuselle)
-                for color in [monochrome.accent, monochrome.highlight, monochrome.ink, monochrome.background, monochrome.panel, monochrome.border, monochrome.buttonInk] {
+                let paper = FocusPalette(phase: phase, dark: dark, style: .focuselle)
+                precondition(matches(paper.accent, dark ? 0xFFFFFF : 0x111111))
+                precondition(matches(paper.panel, dark ? 0x161616 : 0xFFFFFF))
+                precondition(contrast(paper.secondary, paper.panel) >= 4.5)
+                precondition(contrast(paper.muted, paper.panel) >= 4.5)
+                precondition(contrast(paper.daySelection, paper.panel) >= 3)
+                let classicColors = [paper.accent, paper.background, paper.panel, paper.navigationBackground,
+                                     paper.ink, paper.secondary, paper.muted, paper.border, paper.daySelection,
+                                     paper.success, paper.highlight, paper.buttonInk] + state.catalog.items.map { $0.tint(paper) }
+                for color in classicColors {
                     let rgb = NSColor(color).usingColorSpace(.sRGB)!
-                    precondition(abs(rgb.redComponent - rgb.greenComponent) < 0.0001 && abs(rgb.greenComponent - rgb.blueComponent) < 0.0001, "Main theme must remain monochrome")
+                    precondition(abs(rgb.redComponent - rgb.greenComponent) < 0.001 &&
+                                 abs(rgb.blueComponent - rgb.greenComponent) < 0.001,
+                                 "Classic surfaces, activity icons and progress indicators must stay neutral")
                 }
+                precondition(matches(paper.background, dark ? 0x000000 : 0xF3F3F3))
             }
         }
+        state.day.scenario = "easy"
+        state.day.configured = true
+        state.day.interests = ["fun"]
+        let symbols = state.catalog.items.map(\.symbolName)
+        precondition(Set(symbols).count == symbols.count)
+        for symbol in symbols {
+            precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "Missing symbol: \(symbol)")
+        }
+        let date = Calendar.current.startOfDay(for: .now)
+        var limits = DayBook()
+        limits.endHour = 24
+        let legacy = try JSONEncoder().encode(limits)
+        limits = try JSONDecoder().decode(DayBook.self, from: legacy)
+        let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: date)!
+        precondition(limits.dayEnd(date) == nextDay)
+        limits.dayEndMinutes = 0
+        precondition(limits.dayEnd(date) == nextDay && limits.dayEndMinutes == 1440)
+        var lastSlot = ActivityPlan(item: state.catalog.items[0], day: LocalDay.string(date), startMinute: 1430)
+        lastSlot.item.minutes = 10
+        precondition(limits.canSchedule(lastSlot))
+        lastSlot.startMinute = 1431
+        precondition(!limits.canSchedule(lastSlot))
+        limits.dayEndMinutes = 23 * 60 + 35
+        precondition(limits.availableStart(on: date, minutes: 10, after: 1405) == 1405)
+        precondition(limits.availableStart(on: date, minutes: 10, after: 1406) == nil)
+        let persisted = try JSONDecoder().decode(DayBook.self, from: JSONEncoder().encode(limits))
+        precondition(persisted.dayEndMinutes == 1415 && persisted.endHour == 23 && persisted.endMinute == 35)
+        limits.dayEndMinutes = 30
+        precondition(limits.dayEnd(date) == date.addingTimeInterval(1800))
+        let morning = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3600)
+        state.day.setWindow(360, now: morning)
+        state.day.energy = 0
+        var renewal = state.day
+        renewal.setWindow(60, now: morning)
+        let later = morning.addingTimeInterval(61 * 60)
+        precondition(renewal.remaining(later) == 0)
+        renewal.setWindow(renewal.window, now: later)
+        precondition(renewal.remaining(later) == 60, "Applying the same duration starts a new window")
+        let evening = renewal.dayEnd(later).addingTimeInterval(-15 * 60)
+        renewal.setWindow(60, now: evening)
+        precondition(renewal.remaining(evening) == 15 && renewal.remaining(evening.addingTimeInterval(16 * 60)) == 0)
+        let basic = state.day.candidates(state.pastimes, now: morning)
+        precondition(basic.allSatisfy { $0.resource == "none" && $0.energy == 0 })
+        state.day.resources = ["screen"]
+        let movie = state.day.candidates(state.pastimes, now: morning).first { $0.minutes == 120 }!
+        let plan = state.day.suggestedPlan(state.day.candidates(state.pastimes, now: morning), now: morning)
+        precondition(Set(plan.map { $0.category }).count == plan.count && plan.first == movie)
+        state.day.begin(movie, now: morning)
+        precondition(state.day.history.isEmpty && state.day.active?.item.id == movie.id)
+        state.day.finish(morning.addingTimeInterval(45 * 60))
+        precondition(state.day.history.count == 1 && state.day.remaining(morning.addingTimeInterval(45 * 60)) == 315)
+        state.day.queue = [movie]
+        precondition(state.day.schedule(morning.addingTimeInterval(300 * 60)).isEmpty)
         state.visualStyle = .midnight
         state.timerFace = .minimal
         let reopened = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
+        precondition(reopened.day.configured && reopened.day.scenario == "easy" && reopened.day.history.count == 1)
+        precondition(reopened.day.interests == ["fun"] && reopened.day.resources == ["screen"])
+        precondition(reopened.day.window == 360)
         precondition(reopened.visualStyle == .midnight && reopened.timerFace == .minimal, "Retain Midnight and independent timer face")
         precondition(matches(FocusPalette(phase: .focus, dark: true, style: .midnight).background, 0x0D1117))
         state.saveCustomPreset(work: 42, rest: 7)
@@ -77,6 +160,18 @@ struct AppearanceTests {
         precondition(state.text("start") == "Start", "English fallback")
         print("Appearance/localization: saved preferences, locale matching and \(entries.count) strings × \(AppLanguage.allCases.count) languages passed")
     }
+    @MainActor static func contrast(_ first: Color, _ second: Color) -> Double {
+        func luminance(_ color: Color) -> Double {
+            let rgb = NSColor(color).usingColorSpace(.sRGB)!
+            func linear(_ value: CGFloat) -> Double {
+                value <= 0.04045 ? Double(value / 12.92) : pow(Double((value + 0.055) / 1.055), 2.4)
+            }
+            return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        let a = luminance(first), b = luminance(second)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
     @MainActor static func matches(_ color: Color, _ hex: UInt32) -> Bool {
         let actual = NSColor(color).usingColorSpace(.sRGB)!
         let expected = NSColor(Color(hex: hex)).usingColorSpace(.sRGB)!

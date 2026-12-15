@@ -1,57 +1,264 @@
 import SwiftUI
 
+private typealias SettingsState<Value> = SwiftUI.State<Value>
+
 struct SettingsView: View {
+    enum Area: String, CaseIterable {
+        case general = "generalSettings"
+        case routine = "profile"
+        case timer = "focusTitle"
+        case tracking = "activityRecordingTitle"
+        case shortcuts = "desktopKeys"
+    }
+
+    private struct Positions: PreferenceKey {
+        static var defaultValue: [Area: CGRect] = [:]
+        static func reduce(value: inout [Area: CGRect], nextValue: () -> [Area: CGRect]) {
+            value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+        }
+    }
+
+    @SettingsState<Area> private var area: Area
     @ObservedObject var state: AppState
+    let compact: Bool
+    let initialArea: Area
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
+
+    init(state: AppState, compact: Bool = false, initialArea: Area = .general) {
+        self.state = state
+        self.compact = compact
+        self.initialArea = initialArea
+        _area = SettingsState(initialValue: initialArea)
+    }
+
     var body: some View {
-        Form {
-            Section(state.text("appearance")) {
-                HStack {
-                    Text(state.text("visualStyle"))
-                    Spacer(minLength: 12)
-                    FocusSegments(selection: $state.visualStyle, options: VisualStyle.allCases.map { ($0, $0.title) }, palette: palette)
-                        .frame(maxWidth: 300)
-                }
-                ThemeSwatches(state: state)
-                Picker(state.text("language"), selection: $state.language) {
-                    ForEach(AppLanguage.allCases, id: \.rawValue) { language in
-                        Text(language.title).tag(language.rawValue)
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 680
+            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) :
+                AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            ScrollViewReader { proxy in
+                layout {
+                    navigation(wide: wide, proxy: proxy)
+                    GeometryReader { viewport in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 32) {
+                                ForEach(Area.allCases, id: \.self) { item in
+                                    VStack(alignment: .leading, spacing: 16) {
+                                        Text(state.text(item.rawValue))
+                                            .font(.system(size: 21, weight: .semibold))
+                                            .accessibilityAddTraits(.isHeader)
+                                        switch item {
+                                        case .general: general
+                                        case .routine: ProfileView(state: state, palette: palette)
+                                        case .timer: timer
+                                        case .tracking: tracking
+                                        case .shortcuts: shortcuts
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(GeometryReader { region in
+                                        Color.clear.preference(key: Positions.self, value: [
+                                            item: region.frame(in: .named("settingsScroll"))
+                                        ])
+                                    })
+                                    .id(item)
+                                }
+                            }
+                            .padding(.trailing, 8).padding(.bottom, 32)
+                            .background(QuietScrollStyle())
+                        }
+                        .coordinateSpace(name: "settingsScroll")
+                        .onPreferenceChange(Positions.self) { positions in
+                            guard let last = positions[.shortcuts] else { return }
+                            let atEnd = last.maxY + 32 <= viewport.size.height + 1
+                            let current = Area.allCases.last { (positions[$0]?.minY ?? .infinity) <= 24 }
+                            let next = atEnd ? Area.shortcuts : current ?? .general
+                            if area != next { area = next }
+                        }
+                        .onAppear {
+                            if initialArea != .general { proxy.scrollTo(initialArea, anchor: .top) }
+                        }
                     }
                 }
-                Toggle(state.text("dayPlan"), isOn: $state.showPlan)
             }
-            Section(state.text("timerSettings")) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(state.language == "ru" ? "Вид таймера" : "Timer appearance")
-                        .font(.system(size: 12, weight: .medium))
-                    FocusSegments(selection: $state.timerFace,
-                                  options: TimerFace.allCases.map { ($0, $0.title(language: state.language)) },
-                                  palette: palette)
-                }.padding(.vertical, 4)
-                Toggle(state.text("autoAdvance"), isOn: $state.autoAdvance)
-                Text(state.text("autoAdvanceDetail")).font(.caption).foregroundStyle(.secondary)
-                Toggle(state.text("transitionSounds"), isOn: $state.soundEnabled)
-                HStack {
-                    Button(state.text("previewWorkSound")) { state.previewTransitionSound(for: .focus) }
-                    Button(state.text("previewBreakSound")) { state.previewTransitionSound(for: .shortBreak) }
+            .padding(.leading, compact ? 16 : 24)
+            .padding(.trailing, compact ? 8 : 16)
+            .padding(.top, compact ? 12 : 20)
+        }.background(palette.background)
+    }
+
+    @ViewBuilder private func navigation(wide: Bool, proxy: ScrollViewProxy) -> some View {
+        let jump: (Area) -> Void = { item in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                proxy.scrollTo(item, anchor: .top)
+            }
+        }
+        if wide {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Area.allCases, id: \.self) { item in
+                    Button { jump(item) } label: {
+                        Text(state.text(item.rawValue))
+                            .font(.system(size: 14, weight: area == item ? .medium : .regular))
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                            .padding(.horizontal, 12).contentShape(Rectangle())
+                            .foregroundStyle(area == item ? palette.accent : palette.secondary)
+                            .background(area == item ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityAddTraits(area == item ? .isSelected : [])
+                }
+            }.frame(width: 176)
+        } else {
+            Menu {
+                ForEach(Area.allCases, id: \.self) { item in
+                    Button { jump(item) } label: {
+                        if area == item { Label(state.text(item.rawValue), systemImage: "checkmark") }
+                        else { Text(state.text(item.rawValue)) }
+                    }
+                }
+            } label: {
+                Label(state.text("settingsSection"), systemImage: "list.bullet")
+            }.fixedSize().controlSize(.large)
+        }
+    }
+
+    @ViewBuilder private var general: some View {
+        SettingsSection(title: state.text("appearance"), palette: palette) {
+            SettingsPicker(title: state.text("visualStyle"), selection: $state.visualStyle) {
+                ForEach(VisualStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Divider()
+            SettingsPicker(title: state.text("desktopTheme"), selection: $state.theme) {
+                ForEach([Theme.system, .light, .dark], id: \.self) { Text(state.text($0.rawValue)).tag($0) }
+            }
+            Divider()
+            SettingsPicker(title: state.text("language"), selection: $state.language) {
+                ForEach(AppLanguage.allCases, id: \.rawValue) { language in
+                    Text(language.title).tag(language.rawValue)
                 }
             }
-            Section(state.text("updates")) {
+        }
+        SettingsSection(title: state.text("updates"), palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(state.text("updatesDetail")).font(.callout).foregroundStyle(palette.secondary)
                 UpdateCheckButton(state: state, updates: state.updates)
-                Text(state.text("updatesDetail")).font(.caption).foregroundStyle(.secondary)
+            }.padding(.vertical, 8)
+        }
+    }
+
+    private var shortcuts: some View {
+        SettingsSection(palette: palette) {
+            ForEach(Screen.allCases) { screen in
+                shortcut(state.text(screen.titleKey), screen.shortcut)
+                Divider()
             }
-            Section(state.text("controls")) {
-                LabeledContent(state.text("navigation"), value: "⌘1 – ⌘5")
-                LabeledContent(state.text("miniTimer"), value: "⇧⌘M")
-                LabeledContent(state.text("togglePlan"), value: "⇧⌘P")
-                LabeledContent(state.text("startPause"), value: "⇧⌘S")
+            shortcut(state.text("desktopCatalogSearch"), "⌘5")
+            Divider()
+            shortcut(state.text("desktopPlannerOpen"), "⇧⌘P")
+            Divider()
+            shortcut(state.text("startPause"), "⇧⌘S")
+            Divider()
+            shortcut(state.text("miniTimer"), "⇧⌘M")
+        }
+    }
+
+    private func shortcut(_ label: String, _ keys: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer(minLength: 12)
+            Text(keys).monospacedDigit().foregroundStyle(palette.secondary)
+        }.frame(minHeight: 40)
+    }
+
+    @ViewBuilder private var timer: some View {
+        SettingsSection(title: state.text("timerSettings"), palette: palette) {
+            SettingsPicker(title: state.text("timerStyle"), selection: $state.timerFace) {
+                ForEach(TimerFace.allCases, id: \.self) { Text($0.title(language: state.language)).tag($0) }
             }
-            Section {
-                Text(state.text("sleepPolicy")).foregroundStyle(.secondary)
-                Text(state.text("prototypeNotice")).foregroundStyle(.secondary)
-            }
-        }.formStyle(.grouped).scrollContentBackground(.hidden).background(palette.background)
+            Divider()
+            SettingsSwitch(title: state.text("autoAdvance"), isOn: $state.autoAdvance)
+            Text(state.text("autoAdvanceDetail")).font(.callout).foregroundStyle(palette.secondary).padding(.bottom, 12)
+            Divider()
+            SettingsSwitch(title: state.text("transitionSounds"), isOn: $state.soundEnabled)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { soundButtons }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { soundButtons }
+            }.padding(.bottom, 8)
+        }
+        Text(state.text("sleepPolicy")).font(.callout).foregroundStyle(palette.secondary)
+    }
+
+    @ViewBuilder private var soundButtons: some View {
+        Button(state.text("previewWorkSound")) { state.previewTransitionSound(for: .focus) }
+        Button(state.text("previewBreakSound")) { state.previewTransitionSound(for: .shortBreak) }
+    }
+
+    @ViewBuilder private var tracking: some View {
+        SettingsSection(palette: palette) {
+            ActivityTrackingSettings(state: state, tracker: state.activity).padding(.bottom, 8)
+        }
+        SettingsSection(title: state.text("goalSites"), palette: palette) {
+            BrowserSetupView(browser: state.browser, state: state).padding(.vertical, 8)
+        }
+        SettingsSection(title: state.text("activityNotificationsTitle"), palette: palette) {
+            NotificationTestControls(state: state, tracker: state.activity).padding(.vertical, 8)
+        }
+    }
+}
+
+struct SettingsSection<Content: View>: View {
+    var title: String? = nil
+    let palette: FocusPalette
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(title).font(.system(size: 15, weight: .medium)).accessibilityAddTraits(.isHeader) }
+            VStack(alignment: .leading, spacing: 0) { content }
+                .controlSize(.regular)
+                .padding(.horizontal, 16).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .workspacePanel(palette, radius: 10)
+        }
+    }
+}
+
+struct SettingsPicker<Selection: Hashable, Choices: View>: View {
+    let title: String
+    @Binding var selection: Selection
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                Text(title).fixedSize()
+                Spacer(minLength: 0)
+                picker.fixedSize()
+            }.frame(minWidth: 300)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                picker.frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.vertical, 8)
+        }.frame(minHeight: 44)
+    }
+
+    private var picker: some View {
+        Picker(title, selection: $selection) { choices }
+            .labelsHidden().pickerStyle(.menu).accessibilityLabel(title)
+    }
+}
+
+struct SettingsSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(Color(nsColor: .controlAccentColor))
+                .accessibilityLabel(title)
+        }.frame(minHeight: 44)
     }
 }
 
@@ -65,66 +272,91 @@ struct UpdateCheckButton: View {
     }
 }
 
-private struct ThemeSwatches: View {
-    @ObservedObject var state: AppState
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        HStack(spacing: 12) {
-            ForEach([Theme.light, .dark], id: \.self) { theme in
-                let dark = theme == .dark
-                let palette = FocusPalette(phase: .focus, dark: dark, style: state.visualStyle)
-                let selected = state.theme == theme || (state.theme == .system && (scheme == .dark) == dark)
-                Button { state.theme = theme } label: {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 5).fill(palette.accent).frame(width: 20, height: 20)
-                        Text(state.visualStyle.title + " · " + state.text(theme.rawValue))
-                            .font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                        Spacer(minLength: 2)
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
-                            .opacity(selected ? 1 : 0)
-                    }
-                    .foregroundStyle(palette.ink).padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(selected ? palette.accent.opacity(0.65) : palette.border, lineWidth: selected ? 1.5 : 1))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(FocusPressStyle())
-                .help(state.text(theme.rawValue))
-                .accessibilityLabel(state.text(theme.rawValue))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .contextMenu {
-                    Button { state.theme = .system } label: {
-                        Label(state.text("system"), systemImage: state.theme == .system ? "checkmark" : "circle.lefthalf.filled")
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-struct FocusSegments<Value: Hashable>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+struct SectionTabs<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     let palette: FocusPalette
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(options.indices, id: \.self) { index in
-                let option = options[index]
-                let selected = selection == option.0
-                Button { selection = option.0 } label: {
-                    Text(option.1).font(.system(size: 11, weight: selected ? .semibold : .medium))
-                        .lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 7)
-                        .foregroundStyle(selected ? palette.selectionInk : palette.ink.opacity(0.65))
-                        .background(selected ? palette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                        .contentShape(Rectangle())
-                }.buttonStyle(FocusPressStyle()).accessibilityAddTraits(selected ? .isSelected : [])
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                ForEach(options.indices, id: \.self) { index in
+                    let option = options[index]
+                    let selected = selection == option.0
+                    Button { selection = option.0 } label: {
+                        Text(option.1).font(.system(size: 14, weight: selected ? .medium : .regular))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4).frame(minHeight: 40).contentShape(Rectangle())
+                            .foregroundStyle(selected ? palette.accent : palette.secondary)
+                            .overlay(alignment: .bottom) {
+                                if selected { Rectangle().fill(palette.accent).frame(height: 2) }
+                            }
+                    }.buttonStyle(FocusPressStyle()).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
             }
-        }.padding(3).background(palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selection)
+            Divider()
+        }
+    }
+}
+
+extension View {
+    func workspacePanel(_ palette: FocusPalette, radius: CGFloat = 12) -> some View {
+        let shape = RoundedRectangle(cornerRadius: palette.isClassic ? radius + 4 : radius, style: .continuous)
+        return background(palette.panel, in: shape)
+            .overlay(shape.strokeBorder(palette.isClassic ? .clear : palette.border).allowsHitTesting(false))
+    }
+}
+
+struct WorkspaceActionStyle: ButtonStyle {
+    let palette: FocusPalette
+    var emphasized = false
+    var minimumHeight: CGFloat = 36
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: emphasized && palette.isClassic ? .semibold : .medium))
+            .padding(.horizontal, emphasized && palette.isClassic ? 20 : 12)
+            .frame(minHeight: minimumHeight).contentShape(Rectangle())
+            .foregroundStyle(emphasized ? palette.buttonInk : palette.ink)
+            .background(emphasized ? palette.accent : palette.elevated, in: palette.actionShape)
+            .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.48)
+    }
+}
+
+struct WorkspaceRowStyle: ButtonStyle {
+    let palette: FocusPalette
+    @SettingsState<Bool> private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                if hovered || configuration.isPressed {
+                    RoundedRectangle(cornerRadius: 8).fill(palette.ink.opacity(configuration.isPressed ? 0.1 : 0.05))
+                }
+            }
+            .onHover { hovered = $0 }
+    }
+}
+
+struct ActivityTrackingSettings: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSwitch(title: state.text("activityAlwaysTrack"), isOn: Binding(
+                get: { tracker.trackingChoice == true },
+                set: { tracker.setTrackingEnabled($0) }
+            )).disabled(tracker.error)
+            Text(state.text("activityAlwaysDetail")).font(.callout).foregroundStyle(.secondary)
+            if tracker.loginNeedsAttention {
+                Text(state.text("activityLoginNeeded")).font(.caption).foregroundStyle(.secondary)
+                Button(state.text("activityLoginSettings")) { tracker.openLoginSettings() }
+            }
+            if tracker.error {
+                Text(state.text("activityStorageError")).font(.caption).foregroundStyle(.red)
+            }
+        }
     }
 }

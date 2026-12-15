@@ -15,7 +15,6 @@ struct RenderPreview {
         let state = AppState(defaults: defaults, storageURL: database, resourceBundle: Bundle(path: root.appendingPathComponent(".build/Focuselle.app").path)!)
         defer { defaults.removePersistentDomain(forName: suite) }
         state.language = "ru"
-        state.showPlan = true
         state.addTask(title: "Одна важная задача")
         state.addTask(title: "Прочитать главу книги")
         state.chooseTask(state.dayTasks.first)
@@ -32,12 +31,11 @@ struct RenderPreview {
         state.language = "ru"
         try snapshot(state: state, dark: false, name: "settings-ru", directory: directory)
         state.language = "ja"
-        state.showPlan = false
         try snapshot(state: state, dark: false, name: "settings-ja", directory: directory)
-        state.screen = .tasks
+        state.screen = .home
         state.language = "de"
         try snapshot(state: state, dark: false, name: "tasks-de", directory: directory)
-        state.screen = .statistics
+        state.screen = .activity
         state.language = "zh-Hans"
         try snapshot(state: state, dark: false, name: "statistics-zh", directory: directory)
         state.screen = .focus

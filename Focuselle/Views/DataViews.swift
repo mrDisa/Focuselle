@@ -9,9 +9,9 @@ struct StorageStatusView: View {
                 Label(state.text("storageErrorTitle"), systemImage: "exclamationmark.triangle")
                 Text(error).font(.caption).textSelection(.enabled)
                 Button(state.text("retryStorage")) { state.retryStorage() }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-        } else if state.restoredSession {
+        } else if state.restoredSession && state.screen == .focus {
             Label(state.text("restoredSession"), systemImage: "pause.circle")
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -20,56 +20,225 @@ struct StorageStatusView: View {
 
 struct TaskRows: View {
     @ObservedObject var state: AppState
+    var day: Date? = nil
     @PlannerState<FocusTask?> private var pendingDeletion = nil
+    @PlannerState<FocusTask?> private var timeTask = nil
+    @PlannerState<FocusTask?> private var selectedTask = nil
+    @PlannerState<Bool> private var showsAllTodayTasks = false
     @Environment(\.colorScheme) private var scheme
-    private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
+
+    private var palette: FocusPalette {
+        FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
+    }
+
+    private var tasks: [FocusTask] {
+        if let day { return state.tasks.filter { $0.plannedDay == LocalDay.string(day) } }
+        return state.periodTasks
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if state.dayTasks.isEmpty {
-                Label(state.text("noTasks"), systemImage: "checklist")
-                    .font(.system(size: 13)).foregroundStyle(.secondary).padding(.vertical, 18)
-            }
-            ForEach(state.dayTasks) { task in
-                HStack(alignment: .center, spacing: 10) {
-                    Button { state.toggleTask(task) } label: {
-                        Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 17))
-                            .foregroundStyle(task.isCompleted ? (state.visualStyle == .classic ? Color.accentColor : palette.accent) : Color.secondary)
-                            .frame(width: 28, height: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel(state.text(task.isCompleted ? "markIncomplete" : "markComplete"))
-                        .disabled(!state.storageReady)
-                    Button { state.editingTask = task } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(task.title).strikethrough(task.isCompleted).font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(task.isCompleted ? .secondary : .primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !task.details.isEmpty {
-                                Text(task.details).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                        }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(state.text("editTask"))
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(state.visualStyle == .focuselle ? palette.background : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: palette.radius(12)))
-                .contentShape(RoundedRectangle(cornerRadius: palette.radius(12)))
-                .contextMenu {
-                    Button(state.text("focusOnTask")) { state.chooseTask(task) }
-                        .disabled(task.isCompleted || state.timer.isRunning || state.hasProgress || !state.storageReady)
-                    Button(state.text("editTask")) { state.editingTask = task }
-                    Divider()
-                    Button(state.text("deleteTask"), role: .destructive) { pendingDeletion = task }
+        let open = tasks.filter { !$0.isCompleted }
+        let completed = tasks.filter(\.isCompleted)
+        VStack(alignment: .leading, spacing: 16) {
+            if tasks.isEmpty {
+                Text(state.text(day != nil ? "taskNoneToday" : "taskNonePeriod"))
+                    .font(.system(size: 14)).foregroundStyle(palette.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                if day != nil {
+                    VStack(alignment: .leading, spacing: 0) {
+                        let ordered = open + completed
+                        ForEach(showsAllTodayTasks ? ordered : Array(ordered.prefix(4))) { task in row(task) }
+                    }
+                    if tasks.count > 4 {
+                        Button(state.text(showsAllTodayTasks ? "desktopTaskShowFewer" : "desktopTaskShowAllToday")) {
+                            showsAllTodayTasks.toggle()
+                        }.buttonStyle(WorkspaceActionStyle(palette: palette))
+                    }
+                } else {
+                    taskGroup(open, title: "taskOpen")
+                    taskGroup(completed, title: "taskDoneGroup")
                 }
             }
         }
-        .confirmationDialog(state.text("deleteTask"), isPresented: Binding(
+        .sheet(item: $timeTask) { task in TaskTimeEditor(state: state, task: task) }
+        .sheet(item: $selectedTask) { task in TaskDetailsView(state: state, task: task) }
+        .alert(state.text("deleteTask"), isPresented: Binding(
             get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
-        ), titleVisibility: .visible) {
-            if let task = pendingDeletion {
-                Button(state.text("deleteTask"), role: .destructive) { state.deleteTask(task); pendingDeletion = nil }
+        ), presenting: pendingDeletion) { task in
+            Button(state.text("deleteTask"), role: .destructive) { state.deleteTask(task) }
+            Button(state.text("cancel"), role: .cancel) {}
+        } message: { task in
+            Text(task.title + "\n\n" + state.text("deleteTaskDetail"))
+        }
+    }
+
+    @ViewBuilder private func taskGroup(_ group: [FocusTask], title: String) -> some View {
+        if !group.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(state.text(title)).font(.system(size: 14, weight: .medium)).accessibilityAddTraits(.isHeader)
+                    Text(group.count.formatted(.number.locale(state.locale)))
+                        .font(.system(size: 13)).monospacedDigit().foregroundStyle(palette.secondary)
+                }.padding(.bottom, 8)
+                ForEach(group) { task in row(task) }
             }
-            Button(state.text("cancel"), role: .cancel) { pendingDeletion = nil }
-        } message: { Text(state.text("deleteTaskDetail")) }
+        }
+    }
+
+    private func row(_ task: FocusTask) -> some View {
+        let elapsed = state.taskFocusSeconds(task)
+        return HStack(spacing: 4) {
+            completion(task)
+            Button { selectedTask = task } label: {
+                HStack(spacing: 12) {
+                    taskTitle(task, elapsed: elapsed)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.secondary)
+                        .accessibilityHidden(true)
+                }.padding(.horizontal, 8).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette: palette))
+                .accessibilityHint(state.text("showDetails"))
+        }.padding(.vertical, 4)
+            .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
+            .contextMenu { moreActions(task) }
+    }
+
+    private func completion(_ task: FocusTask) -> some View {
+        Button {
+            if task.isCompleted { state.toggleTask(task) }
+            else { _ = state.recordTaskTime(task, totalMinutes: nil, complete: true) }
+        } label: {
+            Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(task.isCompleted ? palette.accent : palette.secondary)
+                .frame(width: 32, height: 36).contentShape(Rectangle())
+        }.buttonStyle(FocusPressStyle()).disabled(!state.storageReady)
+            .help(state.text(task.isCompleted ? "restoreTask" : "markTaskDone"))
+            .accessibilityLabel(state.text(task.isCompleted ? "restoreTask" : "markTaskDone") + " · " + task.title)
+    }
+
+    private func taskTitle(_ task: FocusTask, elapsed: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.title).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(task.isCompleted ? palette.secondary : palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            let goals = state.goals.filter { $0.taskIDs.contains(task.id) }.map(\.title)
+            let meta: [String] = [
+                day == nil && state.reportRange.count > 1 ? LocalDay.date(task.plannedDay)?.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)) ?? task.plannedDay : nil,
+                goals.isEmpty ? nil : goals.formatted(.list(type: .and).locale(state.locale)),
+                elapsed > 0 ? state.elapsed(elapsed) : nil
+            ].compactMap { $0 }
+            if !meta.isEmpty {
+                Text(meta.joined(separator: " · ")).font(.system(size: 12)).monospacedDigit()
+                    .foregroundStyle(palette.secondary).lineLimit(2)
+            }
+            if day == nil && !task.details.isEmpty {
+                Text(task.details).font(.system(size: 13)).foregroundStyle(palette.secondary).lineLimit(1)
+            }
+        }.padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func moreActions(_ task: FocusTask) -> some View {
+        Button(state.text("taskEditAction")) { state.editingTask = task }
+        Button(state.text(state.taskFocusSeconds(task) > 0 ? "taskTimeEdit" : "taskTimeEntry")) { timeTask = task }
+            .disabled(state.hasOpenInterval && state.currentTaskID == task.id)
+        if !task.isCompleted && !state.hasOpenInterval {
+            let linked = state.goals.filter { $0.taskIDs.contains(task.id) }
+            if linked.count > 1 && state.inferredGoal(for: task) == nil {
+                Menu(state.text("focusNow")) {
+                    ForEach(linked) { goal in Button(goal.title) { state.startTask(task, goal: goal) } }
+                }
+            } else {
+                Button(state.text("focusNow")) { state.startTask(task) }
+            }
+        }
+        Divider()
+        Button(state.text("deleteTask"), role: .destructive) { pendingDeletion = task }
+    }
+}
+
+private struct TaskDetailsView: View {
+    @ObservedObject var state: AppState
+    let task: FocusTask
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @PlannerState<Bool> private var editing = false
+    @PlannerState<Bool> private var recording = false
+    @PlannerState<Bool> private var confirmingDeletion = false
+
+    private var palette: FocusPalette {
+        FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
+    }
+
+    private var isCurrent: Bool {
+        state.hasOpenInterval && state.currentTaskID == task.id && state.timer.phase == .focus
+    }
+
+    var body: some View {
+        if editing {
+            TaskEditorView(state: state, task: task)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(task.title).font(.system(size: 24, weight: .medium))
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if let date = LocalDay.date(task.plannedDay) {
+                    Text(date.formatted(.dateTime.locale(state.locale).day().month(.wide)))
+                        .foregroundStyle(palette.secondary)
+                }
+                let goals = state.goals.filter { $0.taskIDs.contains(task.id) }.map(\.title)
+                if !goals.isEmpty {
+                    LabeledContent(state.text("goals"), value: goals.formatted(.list(type: .and).locale(state.locale)))
+                }
+                let elapsed = state.taskFocusSeconds(task)
+                if elapsed > 0 {
+                    LabeledContent(state.text("desktopTaskTrackedTime"), value: state.elapsed(elapsed))
+                }
+                if !task.details.isEmpty {
+                    ScrollView {
+                        Text(task.details).frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }.frame(maxHeight: 140)
+                }
+                Divider()
+                if isCurrent || (!task.isCompleted && !state.hasOpenInterval) {
+                    Button(state.text(isCurrent ? "openFocusSession" : "desktopTaskOpenTimer")) {
+                        state.chooseTask(task, forFocus: true)
+                        dismiss()
+                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!state.storageReady)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { detailActions }.fixedSize()
+                    VStack(alignment: .leading, spacing: 8) { detailActions }
+                }
+            }.padding(24).frame(idealWidth: 440, maxWidth: 440, alignment: .leading)
+                .tint(palette.accent)
+                .sheet(isPresented: $recording) { TaskTimeEditor(state: state, task: task) }
+                .alert(state.text("deleteTask"), isPresented: $confirmingDeletion) {
+                    Button(state.text("deleteTask"), role: .destructive) {
+                        state.deleteTask(task)
+                        if state.storageError == nil { dismiss() }
+                    }
+                    Button(state.text("cancel"), role: .cancel) {}
+                } message: { Text(state.text("deleteTaskDetail")) }
+        }
+    }
+
+    @ViewBuilder private var detailActions: some View {
+        Button(state.text("editItem")) { editing = true }
+            .buttonStyle(.bordered).disabled(!state.storageReady)
+        Menu(state.text("actionsLabel")) {
+            Button(state.text(state.taskFocusSeconds(task) > 0 ? "taskTimeEdit" : "taskTimeEntry")) { recording = true }
+                .disabled(state.hasOpenInterval && state.currentTaskID == task.id)
+            Divider()
+            Button(state.text("deleteTask"), role: .destructive) { confirmingDeletion = true }
+        }.disabled(!state.storageReady)
+        Button(state.text("doneAction")) { dismiss() }
+            .buttonStyle(.bordered).keyboardShortcut(.cancelAction)
     }
 }
 
@@ -79,22 +248,52 @@ struct TaskEditorView: View {
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     @PlannerState<FocusTask> private var draft: FocusTask
+    @PlannerState<Set<String>> private var goalIDs: Set<String>
+    @FocusState private var titleFocused: Bool
     init(state: AppState, task: FocusTask) {
         self.state = state
         _draft = PlannerState(initialValue: task)
+        let existing = state.goals.filter { $0.taskIDs.contains(task.id) }.map(\.id)
+        _goalIDs = PlannerState(initialValue: Set(existing))
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(state.text(state.tasks.contains { $0.id == draft.id } ? "editTask" : "newTask"))
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
-            Text(state.text("taskTitle")).font(.caption).foregroundStyle(.secondary)
-            TextField(state.text("taskTitle"), text: $draft.title).textFieldStyle(.roundedBorder)
-            Text(state.text("taskDescription")).font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 24, weight: .medium)).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(state.text("taskTitle")).font(.system(size: 13, weight: .medium))
+                TextField(state.text("taskTitle"), text: $draft.title, prompt: Text(state.text("taskExample")))
+                    .textFieldStyle(.roundedBorder)
+                    .focused($titleFocused)
+            }
+            DatePicker(state.text("taskDay"), selection: Binding(
+                get: { LocalDay.date(draft.plannedDay) ?? state.selectedDate },
+                set: { draft.plannedDay = LocalDay.string($0) }
+            ), displayedComponents: .date).datePickerStyle(.field)
+            if !state.goals.isEmpty {
+                HStack {
+                    Text(state.text("goals")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Menu {
+                        ForEach(state.goals) { goal in
+                            Toggle(goal.title, isOn: Binding(get: { goalIDs.contains(goal.id) }, set: { selected in
+                                if selected { goalIDs.insert(goal.id) } else { goalIDs.remove(goal.id) }
+                            }))
+                        }
+                    } label: {
+                        Text(goalIDs.isEmpty ? state.text("workspaceNoGoal") : state.goals.filter { goalIDs.contains($0.id) }.map(\.title).joined(separator: ", "))
+                            .lineLimit(1)
+                    }.menuStyle(.borderlessButton).frame(maxWidth: 280)
+                        .accessibilityLabel(state.text("goals"))
+                        .accessibilityValue(state.goals.filter { goalIDs.contains($0.id) }.map(\.title).joined(separator: ", "))
+                }
+            }
+            Text(state.text("taskNotes")).font(.system(size: 13, weight: .medium))
             TextEditor(text: $draft.details).font(.body).scrollContentBackground(.hidden)
-                .padding(10).frame(height: 140)
+                .padding(12).frame(height: 112)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: palette.radius(12)))
                 .overlay(RoundedRectangle(cornerRadius: palette.radius(12)).strokeBorder(Color.primary.opacity(0.08)))
-                .accessibilityLabel(state.text("taskDescription"))
+                .accessibilityLabel(state.text("taskNotes"))
             if let error = state.storageError {
                 Text(error).font(.caption).foregroundStyle(.red)
                 Button(state.text("retryStorage")) { state.retryStorage() }
@@ -103,11 +302,12 @@ struct TaskEditorView: View {
                 Spacer()
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(state.text("saveTask")) {
-                    if state.saveTask(draft) { dismiss() }
+                    if state.saveTask(draft, goalIDs: goalIDs) { dismiss() }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
-        }.padding(28).frame(width: 440)
+        }.padding(24).frame(idealWidth: 440, maxWidth: 440)
+            .onAppear { titleFocused = draft.title.isEmpty }
             .background(palette.background)
             .tint(palette.accent)
             .preferredColorScheme(state.theme.scheme).environment(\.locale, state.locale)
@@ -116,69 +316,65 @@ struct TaskEditorView: View {
 
 struct StatisticsView: View {
     @ObservedObject var state: AppState
-    @PlannerState<Int> private var range = 7
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
-    private var insights: FocusInsights { FocusInsights(sessions: state.sessions, endingAt: state.selectedDate, count: range) }
+    private var insights: FocusInsights { state.reportInsights }
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                PlannerDatePicker(state: state)
-                Spacer()
-                FocusSegments(selection: $range, options: [(7, state.text("sevenDays")), (30, state.text("thirtyDays"))], palette: palette)
-                    .frame(width: 174)
-            }
-            HStack(spacing: 12) {
-                metric("timer", title: "focusTime", value: duration(insights.totalSeconds))
-                metric("checkmark.circle", title: "completedSessions", value: "\(insights.completedCount)")
-                metric("calendar", title: "activeDays", value: "\(insights.activeDays) / \(range)")
-            }
-            VStack(alignment: .leading, spacing: 18) {
-                Text(state.text("focusByDay")).font(.system(size: 17, weight: .semibold))
-                Chart(insights.days) { day in
-                    BarMark(x: .value("Day", day.date, unit: .day), y: .value(state.text("minutes"), day.completedSeconds / 60))
-                        .foregroundStyle(by: .value("Status", state.text("completedSessions")))
-                        .cornerRadius(3)
-                    BarMark(x: .value("Day", day.date, unit: .day), y: .value(state.text("minutes"), day.interruptedSeconds / 60))
-                        .foregroundStyle(by: .value("Status", state.text("interruptedSessions")))
-                        .cornerRadius(3)
+        VStack(alignment: .leading, spacing: 24) {
+            if insights.sessions.isEmpty {
+                Text(state.text("focusNoSessions")).font(.system(size: 14)).foregroundStyle(.secondary)
+                Button(state.text("openFocusSession")) { state.screen = .focus }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+            } else {
+                HStack(spacing: 12) {
+                    metric(title: "focusTime", value: duration(insights.totalSeconds))
+                    metric(title: "completedSessions", value: "\(insights.completedCount)")
+                    metric(title: "activeDays", value: "\(insights.activeDays) / \(state.reportRange.count)")
                 }
-                .chartForegroundStyleScale([state.text("completedSessions"): palette.accent,
-                                            state.text("interruptedSessions"): palette.accent.opacity(0.30)])
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .day, count: range == 7 ? 1 : 7)) {
-                        AxisValueLabel(format: .dateTime.locale(state.locale).day().month(.abbreviated))
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(state.text("focusByDay")).font(.system(size: 17, weight: .semibold))
+                    Chart(insights.days) { day in
+                        BarMark(x: .value("Day", day.date, unit: .day), y: .value(state.text("minutes"), day.completedSeconds / 60))
+                            .foregroundStyle(by: .value("Status", state.text("completedSessions")))
+                            .cornerRadius(3)
+                        BarMark(x: .value("Day", day.date, unit: .day), y: .value(state.text("minutes"), day.interruptedSeconds / 60))
+                            .foregroundStyle(by: .value("Status", state.text("interruptedSessions")))
+                            .cornerRadius(3)
                     }
-                }
-                .chartYAxis { AxisMarks(position: .leading) }
-                .chartYScale(domain: 0...max(10, (insights.days.map(\.totalSeconds).max() ?? 0) / 60 * 1.15))
-                .frame(height: 200)
-                if insights.sessions.isEmpty {
-                    Text(state.text("noInsights")).font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Text(state.text("insightsMethod")).font(.system(size: 11)).foregroundStyle(.secondary)
-            }.padding(22).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
-                .overlay(RoundedRectangle(cornerRadius: palette.radius(20)).strokeBorder(palette.border))
-            if !insights.tasks.isEmpty {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(state.text("timeByTask")).font(.system(size: 17, weight: .semibold))
-                    ForEach(Array(insights.tasks.prefix(5))) { task in
-                        VStack(spacing: 8) {
-                            HStack {
-                                Text(task.title ?? state.text("withoutTask")).lineLimit(1)
-                                Spacer()
-                                Text(duration(task.seconds)).monospacedDigit().foregroundStyle(.secondary)
-                            }.font(.system(size: 12))
-                            GeometryReader { geometry in
-                                Capsule().fill(palette.accent.opacity(0.08))
-                                Capsule().fill(palette.accent.opacity(0.7))
-                                    .frame(width: geometry.size.width * (insights.totalSeconds > 0 ? task.seconds / insights.totalSeconds : 0))
-                            }.frame(height: 5)
+                    .chartForegroundStyleScale([state.text("completedSessions"): palette.accent,
+                                                state.text("interruptedSessions"): palette.accent.opacity(0.30)])
+                    .chartXAxis {
+                        AxisMarks(values: .stride(by: .day, count: state.reportRange.count <= 7 ? 1 : max(1, state.reportRange.count / 6))) {
+                            AxisValueLabel(format: .dateTime.locale(state.locale).day().month(.abbreviated))
                         }
                     }
-                }.padding(22).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
+                    .chartYAxis { AxisMarks(position: .leading) }
+                    .chartYScale(domain: 0...max(10, (insights.days.map(\.totalSeconds).max() ?? 0) / 60 * 1.15))
+                    .frame(height: 200)
+                    Text(state.text("insightsMethod")).font(.system(size: 12)).foregroundStyle(.secondary)
+                }.padding(20).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
+                    .overlay(RoundedRectangle(cornerRadius: palette.radius(20)).strokeBorder(palette.border))
+                if !insights.tasks.isEmpty {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(state.text("desktopPlannerFocusBreakdown")).font(.system(size: 17, weight: .semibold))
+                        ForEach(Array(insights.tasks.prefix(5))) { task in
+                            VStack(spacing: 8) {
+                                HStack {
+                                    Text(task.title ?? state.text("workspaceFreeFocus")).lineLimit(1)
+                                    Spacer()
+                                    Text(duration(task.seconds)).monospacedDigit().foregroundStyle(.secondary)
+                                }.font(.system(size: 12))
+                                GeometryReader { geometry in
+                                    Capsule().fill(palette.accent.opacity(0.08))
+                                    Capsule().fill(palette.accent.opacity(0.7))
+                                        .frame(width: geometry.size.width * (insights.totalSeconds > 0 ? task.seconds / insights.totalSeconds : 0))
+                                }.frame(height: 5)
+                            }
+                        }
+                    }.padding(20).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
+                }
+                SessionHistoryView(state: state)
             }
-            SessionHistoryView(state: state)
         }
     }
     private func duration(_ seconds: Double) -> String {
@@ -186,28 +382,29 @@ struct StatisticsView: View {
         if seconds > 0 && minutes == 0 { return "< 1 " + state.text("minutes") }
         return minutes >= 60 ? "\(minutes / 60) \(state.text("hoursShort")) \(minutes % 60) \(state.text("minutes"))" : "\(minutes) \(state.text("minutes"))"
     }
-    private func metric(_ icon: String, title: String, value: String) -> some View {
+    private func metric(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(state.text(title), systemImage: icon).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(state.text(title)).font(.system(size: 12)).foregroundStyle(.secondary)
                 .lineLimit(2).frame(height: 28, alignment: .topLeading)
-            Text(value).font(.system(size: 22, weight: .medium, design: .rounded)).monospacedDigit()
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(14)))
+            Text(value).font(.system(size: 22, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 struct SessionHistoryView: View {
     @ObservedObject var state: AppState
-    private var sessions: [FocusSession] { state.sessions.filter { $0.localDay == state.selectedDay }.reversed() }
+    private var sessions: [FocusSession] { state.periodSessions.reversed() }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(state.text("sessionHistory")).font(.title2)
             if sessions.isEmpty { Text(state.text("noSessions")).foregroundStyle(.secondary) }
             ForEach(sessions) { session in
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(session.taskTitle ?? state.text("withoutTask")).font(.headline)
+                    Text(session.taskTitle ?? session.goalTitle ?? state.text("workspaceFreeFocus")).font(.headline)
+                    Text(session.startedAt.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).hour().minute()))
+                        .font(.caption).foregroundStyle(.secondary)
                     HStack {
-                        Text(state.text(session.status == "completed" ? "completed" : "interrupted"))
+                        Text(state.text(session.isManual ? "taskTimeManual" : (session.status == "completed" ? "completed" : "interrupted")))
                         Spacer()
                         Text(String(format: "%.1f", session.focusSeconds / 60) + " " + state.text("minutes"))
                             .monospacedDigit()
@@ -222,165 +419,878 @@ struct SessionHistoryView: View {
 // Explicit wrapper alias keeps the Command Line Tools build independent of SDK macros.
 private typealias PlannerState<Value> = SwiftUI.State<Value>
 
-struct PlannerCalendarView: View {
+struct GoalsView: View {
     @ObservedObject var state: AppState
+    @ObservedObject private var tracker: ActivityTracker
+    private let summary: GoalPlanSummary?
+    init(state: AppState, summary: GoalPlanSummary? = nil) {
+        self.state = state
+        self.tracker = state.activity
+        self.summary = summary
+    }
+    @PlannerState<PersonalGoal?> private var editing = nil
+    @PlannerState<PersonalGoal?> private var deleting = nil
+    @PlannerState<PersonalGoal?> private var recordingTime = nil
     @Environment(\.colorScheme) private var scheme
-    private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
-    private var focusMinutes: Int {
-        Int(state.sessions.filter { $0.localDay == state.selectedDay }.reduce(0) { $0 + $1.focusSeconds } / 60)
+    private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Text(state.text("goals")).font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Button { editing = PersonalGoal(title: "") } label: {
+                    Label(state.text("newGoal"), systemImage: "plus")
+                }.buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+            }
+            if state.goals.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(state.text("workspaceGoalPrompt")).font(.system(size: 15, weight: .medium))
+                    Text(state.text("workspaceGoalDetail")).font(.callout).foregroundStyle(.secondary)
+                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                VStack(spacing: 16) {
+                    let highlighted = state.goals.first { $0.id == state.highlightedGoalID }
+                    if let highlighted {
+                        goalRow(highlighted, now: context.date)
+                    }
+                    ForEach(state.goals.filter { $0.id != highlighted?.id }) { goal in goalRow(goal, now: context.date) }
+                }
+            }
+        }
+        .sheet(item: $editing) { GoalEditorView(state: state, goal: $0) }
+        .sheet(item: $recordingTime) { GoalTimeEditor(state: state, goal: $0) }
+        .confirmationDialog(state.text("deleteGoal"), isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible) {
+            if let goal = deleting {
+                Button(state.text("deleteGoal"), role: .destructive) { state.deleteGoal(goal); deleting = nil }
+            }
+            Button(state.text("cancel"), role: .cancel) { deleting = nil }
+        } message: { Text(state.text("deleteGoalDetail")) }
+    }
+
+    private func goalRow(_ goal: PersonalGoal, now: Date) -> some View {
+        let progress = GoalProgress(goal: goal, tasks: state.tasks, sessions: state.goalProgressSessions, activity: state.goalActivity, now: now, reporting: state.reportRange)
+        let saved = summary?.byGoal[goal.id] ?? []
+        let historical = !saved.isEmpty && state.reportPeriod != .today
+        let actual = historical ? saved.reduce(0) { $0 + $1.seconds } : progress.seconds
+        let savedDay = historical && state.reportRange.count == 1 ? saved.first : nil
+        let running = state.currentGoalID == goal.id && state.timer.phase == .focus && state.timer.isRunning
+        return VStack(alignment: .leading, spacing: 12) {
+            let title = Text(goal.title).font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title.fixedSize()
+                    Spacer(minLength: 8)
+                    time(actual, goal: goal)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    title.fixedSize(horizontal: false, vertical: true)
+                    time(actual, goal: goal)
+                }
+            }
+            if let savedDay {
+                Text(state.text("desktopPlanDay") + " · " + state.actualActivityTime(savedDay.targetSeconds))
+                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+                ProgressView(value: savedDay.ratio).accessibilityLabel(goal.title)
+            } else if state.reportPeriod != .today || goal.period != .day {
+                period(goal)
+            }
+            if state.reportPeriod == .today && goal.period == .day {
+                ProgressView(value: min(progress.seconds, Double(goal.targetMinutes) * 60), total: Double(goal.targetMinutes) * 60)
+                    .accessibilityLabel(goal.title)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { goalActions(goal, running: running) }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { goalActions(goal, running: running) }
+            }
+            let linked = state.pastimes.filter { state.day.goalAssignments?[$0.id] == goal.id }
+            if !linked.isEmpty {
+                Text(state.text("desktopPlannerLinkedActivities") + " · " + linked.map { state.title($0) }.formatted(.list(type: .and).locale(state.locale)))
+                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+            }
+            if progress.manualGoalSeconds > 0 {
+                Label(state.text("desktopGoalTimeManual") + " · " + state.actualActivityTime(progress.manualGoalSeconds), systemImage: "pencil")
+                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+            }
+            if !goal.applicationIDs.isEmpty {
+                Text(state.text(tracker.enabled && !tracker.error && !goal.applicationIDs.subtracting(tracker.ledger.excluded).isEmpty ? "goalAutoOn" : "goalAutoPaused"))
+                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+            }
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .workspacePanel(palette, radius: 16)
+            .overlay {
+                if goal.id == state.highlightedGoalID {
+                    RoundedRectangle(cornerRadius: palette.isClassic ? 20 : 16, style: .continuous)
+                        .strokeBorder(palette.daySelection, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
+            .contextMenu {
+                Button(state.text("editItem")) { editing = goal }.disabled(!state.storageReady)
+                Button(state.text("deleteGoal"), role: .destructive) { deleting = goal }.disabled(!state.storageReady)
+            }
+    }
+
+    @ViewBuilder private func goalActions(_ goal: PersonalGoal, running: Bool) -> some View {
+        Button { recordingTime = goal } label: { Label(state.text("desktopGoalTimeAdd"), systemImage: "clock.badge.plus") }
+            .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+        if state.hasOpenInterval {
+            if state.currentGoalID == goal.id {
+                Button(state.text("openFocusSession")) { state.screen = .focus }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: running))
+            }
+        } else {
+            Button(state.text("goalFocusAction")) { state.startGoal(goal) }
+                .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+        }
+        Button(state.text("editItem")) { editing = goal }
+            .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+    }
+
+    private func period(_ goal: PersonalGoal) -> some View {
+        Text(String(format: state.text(goal.period == .day ? "rangeGoalDailyRate" : "rangeGoalWeeklyRate"), locale: state.locale, goal.targetMinutes))
+            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
+    }
+    private func time(_ seconds: Double, goal: PersonalGoal) -> some View {
+        let actual = state.actualActivityTime(seconds)
+        let display = state.reportPeriod == .today && goal.period == .day
+            ? actual + " / " + state.minutes(goal.targetMinutes) : actual
+        return Text(display).font(.system(size: 17, weight: .semibold)).monospacedDigit().fixedSize()
+    }
+}
+
+struct GoalTimeEditor: View {
+    @ObservedObject var state: AppState
+    let goal: PersonalGoal
+    @Environment(\.dismiss) private var dismiss
+    @PlannerState<String> private var entryID = FocusSession.newGoalTimeID()
+    @PlannerState<Date> private var date: Date
+    init(state: AppState, goal: PersonalGoal) {
+        self.state = state
+        self.goal = goal
+        let range = state.reportRange
+        _date = PlannerState(initialValue: range.count == 1 ? min(range.start, .now) : .now)
+    }
+    @PlannerState<String> private var minutes = ""
+    @PlannerState<String?> private var error: String?
+    @PlannerState<FocusSession?> private var pendingRemoval: FocusSession?
+    @FocusState private var inputFocused: Bool
+
+    private var entries: [FocusSession] {
+        state.goalSessions.filter { $0.isManualGoalTime && $0.goalID == goal.id }.reversed()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            PlannerDatePicker(state: state)
-            HStack(spacing: 12) {
-                metric("checklist", title: "tasks", value: "\(state.dayTasks.count)")
-                metric("checkmark.circle", title: "completedTasks", value: "\(state.dayTasks.filter(\.isCompleted).count)")
-                metric("timer", title: "focus", value: "\(focusMinutes) \(state.text("minutes"))")
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(state.text(entries.contains(where: { $0.id == entryID }) ? "desktopGoalTimeEdit" : "desktopGoalTimeAdd"))
+                    .font(.system(size: 22, weight: .medium)).accessibilityAddTraits(.isHeader)
+                Text(goal.title).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(state.text("dayPlan")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        Text(state.selectedDate.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
-                            .font(.system(size: 20, weight: .medium, design: .rounded))
+            DatePicker(state.text("desktopGoalTimeDate"), selection: $date, in: ...Date.now, displayedComponents: .date)
+                .datePickerStyle(.field)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(state.text("desktopGoalTimeMinutes")).font(.system(size: 13, weight: .medium))
+                TextField(state.text("desktopGoalTimeMinutes"), text: $minutes, prompt: Text("30"))
+                    .textFieldStyle(.roundedBorder).focused($inputFocused)
+            }
+            if let error {
+                Text(error).font(.callout).foregroundStyle(.red)
+            }
+            if !entries.isEmpty {
+                Divider()
+                Text(state.text("desktopGoalTimeHistory")).font(.headline).accessibilityAddTraits(.isHeader)
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(entries) { entry in
+                            HStack {
+                                Text((LocalDay.date(entry.localDay) ?? entry.startedAt).formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year()))
+                                Spacer(minLength: 4)
+                                Text(state.elapsed(entry.focusSeconds)).monospacedDigit()
+                                Menu {
+                                    Button(state.text("editItem")) { select(entry) }
+                                    Button(state.text("desktopGoalTimeDelete"), role: .destructive) { pendingRemoval = entry }
+                                } label: { Image(systemName: "ellipsis").frame(width: 26, height: 28) }
+                                    .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                                    .accessibilityLabel(state.text("actionsLabel") + " · " + entry.startedAt.formatted(date: .abbreviated, time: .omitted))
+                            }.font(.callout).padding(.vertical, 2)
+                        }
                     }
-                    Spacer()
-                    Button { state.newTask() } label: {
-                        Label(state.text("newTask"), systemImage: "plus").font(.system(size: 12, weight: .medium))
-                    }.buttonStyle(.bordered).disabled(!state.storageReady)
+                }.frame(maxHeight: 140)
+            }
+            HStack {
+                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(state.text("saveTask"), action: save)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
+            }
+        }.padding(20).frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
+            .onAppear { inputFocused = true }
+            .alert(state.text("desktopGoalTimeDelete"), isPresented: Binding(
+                get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
+            ), presenting: pendingRemoval) { entry in
+                Button(state.text("desktopGoalTimeDelete"), role: .destructive) {
+                    error = state.deleteGoalTime(entry, for: goal)
+                    if error == nil && entry.id == entryID {
+                        entryID = FocusSession.newGoalTimeID()
+                        date = .now
+                        minutes = ""
+                    }
                 }
-                HStack(spacing: 12) {
-                    Image(systemName: "plus").foregroundStyle(palette.accent)
-                    TextField(state.text("taskTitle"), text: $state.taskDraft).textFieldStyle(.plain).onSubmit(addTask)
-                    Button(state.text("addTask"), action: addTask)
-                        .buttonStyle(.bordered)
-                        .disabled(state.taskDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
-                }.padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(12)))
+                Button(state.text("cancel"), role: .cancel) {}
+            } message: { _ in
+                Text(state.text("desktopGoalTimeDeleteDetail"))
+            }
+    }
+
+    private func select(_ entry: FocusSession) {
+        entryID = entry.id
+        date = LocalDay.date(entry.localDay) ?? entry.startedAt
+        minutes = Int(entry.focusSeconds / 60).formatted(.number.grouping(.never).locale(state.locale))
+        error = nil
+        inputFocused = true
+    }
+
+    private func save() {
+        let value = minutes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let count = Int(value), (1...1440).contains(count) else {
+            error = state.text("desktopGoalTimeInvalid")
+            return
+        }
+        error = state.recordGoalTime(id: entryID, goal: goal, minutes: count, date: date)
+        if error == nil { dismiss() }
+    }
+}
+
+struct HomeView: View {
+    private enum Area: String, CaseIterable {
+        case tasks = "workspaceTasks"
+        case goals = "goals"
+    }
+
+    @ObservedObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    @PlannerState<Area> private var area = .tasks
+
+    var body: some View {
+        let palette = FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
+        VStack(alignment: .leading, spacing: 20) {
+            SectionTabs(selection: $area, options: Area.allCases.map { ($0, state.text($0.rawValue)) }, palette: palette)
+                .frame(maxWidth: 280)
+            if area == .goals {
+                SharedRangePicker(state: state)
+                GoalsView(state: state)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack { SharedRangePicker(state: state).fixedSize(); Spacer(minLength: 12); addButton(palette).fixedSize() }
+                    VStack(alignment: .leading, spacing: 8) { SharedRangePicker(state: state); addButton(palette) }
+                }
                 TaskRows(state: state)
             }
-            .padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
-            .overlay(RoundedRectangle(cornerRadius: palette.radius(20)).strokeBorder(palette.border))
         }
     }
 
-    private func metric(_ icon: String, title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(state.text(title), systemImage: icon).font(.system(size: 11)).foregroundStyle(.secondary)
-                .lineLimit(2).frame(height: 28, alignment: .topLeading)
-            Text(value).font(.system(size: 20, weight: .medium, design: .rounded)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.7)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(14)))
-            .overlay(RoundedRectangle(cornerRadius: palette.radius(14)).strokeBorder(palette.border))
-    }
-
-    private func addTask() {
-        state.addTask(title: state.taskDraft)
-        if state.storageError == nil { state.taskDraft = "" }
+    private func addButton(_ palette: FocusPalette) -> some View {
+        Button { state.newTask() } label: {
+            Label(state.text("taskNewAction"), systemImage: "plus")
+        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(!state.storageReady)
     }
 }
 
-struct MonthCalendarView: View {
+struct ReviewView: View {
     @ObservedObject var state: AppState
-    var small = false
-    @PlannerState<Date> private var month = Date()
+    let contentWidth: CGFloat
+    private var compact: Bool { contentWidth < 440 }
+    private var available: CGFloat { contentWidth - (compact ? 32 : 64) }
     @Environment(\.colorScheme) private var scheme
-    private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
-    private var calendar: Calendar { Calendar(identifier: .gregorian) }
-    private var dates: [Date] { CalendarMonth.days(containing: month, calendar: calendar) }
-    private var weekdayNames: [String] {
-        let formatter = DateFormatter()
-        formatter.locale = state.locale
-        let names = formatter.shortStandaloneWeekdaySymbols ?? []
-        return Array(names.dropFirst()) + Array(names.prefix(1))
+
+    private var current: ProgressSection {
+        state.progressSection ?? .goals
     }
 
     var body: some View {
-        VStack(spacing: small ? 16 : 24) {
-            HStack(spacing: 10) {
-                Text(month.formatted(.dateTime.locale(state.locale).month(.wide).year()))
-                    .font(.system(size: small ? 17 : 25, weight: .medium, design: .rounded))
-                Spacer(minLength: 4)
-                Button(state.text("today")) {
-                    state.selectedDate = Date()
-                    month = state.selectedDate
-                }.buttonStyle(.plain).font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(palette.accent.opacity(0.10), in: Capsule())
-                monthButton(-1, icon: "chevron.left", label: "previousMonth")
-                monthButton(1, icon: "chevron.right", label: "nextMonth")
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: small ? 4 : 8) {
-                ForEach(Array(weekdayNames.enumerated()), id: \.offset) { _, name in
-                    Text(name.uppercased()).font(.system(size: 10, weight: .semibold))
-                        .tracking(0.5).foregroundStyle(.tertiary).padding(.bottom, 8)
-                }
-                ForEach(dates, id: \.self) { date in dayButton(date) }
-            }
-        }
-        .padding(small ? 18 : 24)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
-        .overlay(RoundedRectangle(cornerRadius: palette.radius(20)).strokeBorder(palette.border))
-        .onAppear { month = state.selectedDate }
-        .onChange(of: state.selectedDate) { _, date in month = date }
-    }
-
-    private func monthButton(_ delta: Int, icon: String, label: String) -> some View {
-        Button {
-            if let next = calendar.date(byAdding: .month, value: delta, to: calendar.dateInterval(of: .month, for: month)!.start) { month = next }
-        } label: {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                .frame(width: 28, height: 28).background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(FocusPressStyle()).help(state.text(label)).accessibilityLabel(state.text(label))
-    }
-
-    private func dayButton(_ date: Date) -> some View {
-        let selected = calendar.isDate(date, inSameDayAs: state.selectedDate)
-        let today = calendar.isDateInToday(date)
-        let inMonth = calendar.isDate(date, equalTo: month, toGranularity: .month)
-        let count = state.tasks.filter { $0.plannedDay == LocalDay.string(date) }.count
-        return Button { state.selectedDate = date } label: {
-            VStack(spacing: small ? 3 : 7) {
-                Text("\(calendar.component(.day, from: date))")
-                    .font(.system(size: small ? 12 : 15, weight: selected || today ? .semibold : .regular)).monospacedDigit()
-                    .foregroundStyle(selected ? palette.accent : Color.primary.opacity(inMonth ? 0.85 : 0.25))
-                HStack(spacing: 3) {
-                    ForEach(0..<min(count, 3), id: \.self) { _ in
-                        Circle().fill(palette.accent.opacity(inMonth ? 0.85 : 0.3)).frame(width: 3, height: 3)
+        let selection = Binding(get: { current }, set: { state.progressSection = $0 })
+        let options = [ProgressSection.goals, .activities, .focus, .apps].map { ($0, state.text($0.rawValue)) }
+        let palette = FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
+        VStack(alignment: .leading, spacing: 20) {
+            if compact {
+                Picker(state.text("progressTitle"), selection: selection) {
+                    ForEach(options, id: \.0) { option in Text(option.1).tag(option.0) }
+                }.labelsHidden().controlSize(.large).accessibilityLabel(state.text("progressTitle"))
+                SharedRangePicker(state: state)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) {
+                        SectionTabs(selection: selection, options: options, palette: palette).fixedSize()
+                        Spacer(minLength: 0)
+                        SharedRangePicker(state: state).fixedSize()
                     }
-                }.frame(height: 3)
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionTabs(selection: selection, options: options, palette: palette)
+                        SharedRangePicker(state: state)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity).frame(height: small ? 32 : 48)
-            .background(selected ? palette.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: small ? 8 : 12))
-            .overlay(RoundedRectangle(cornerRadius: small ? 8 : 12)
-                .strokeBorder(palette.accent.opacity(selected ? 0.35 : (today ? 0.22 : 0))))
-            .contentShape(Rectangle())
+            switch current {
+            case .focus:
+                StatisticsView(state: state)
+            case .activities:
+                DayHistory(state: state)
+            case .apps:
+                ActivityView(state: state, tracker: state.activity)
+            case .goals:
+                let summary = GoalPlanSummary(plans: state.dailyGoalPlans, range: state.reportRange)
+                if !state.goals.isEmpty || !state.dailyGoalPlans.isEmpty {
+                    GoalPlanView(state: state, palette: palette, width: available, summary: summary)
+                }
+                GoalsView(state: state, summary: summary)
+            }
         }
-        .buttonStyle(FocusPressStyle())
-        .accessibilityLabel(date.formatted(.dateTime.locale(state.locale).day().month(.wide).year()) + ", \(state.text("tasks")): \(count)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-struct PlannerDatePicker: View {
+struct GoalEditorView: View {
     @ObservedObject var state: AppState
-    @PlannerState<Bool> private var presented = false
+    @ObservedObject private var tracker: ActivityTracker
+    @PlannerState<Bool> private var choosingApps = false
+    @PlannerState<String> private var siteDraft = ""
+    @PlannerState<Bool> private var confirmingDeletion = false
+    @PlannerState<String?> private var siteError = nil
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @PlannerState<PersonalGoal> private var draft: PersonalGoal
+
+    init(state: AppState, goal: PersonalGoal) {
+        self.state = state
+        self.tracker = state.activity
+        _draft = PlannerState(initialValue: goal)
+    }
+
     var body: some View {
-        Button { presented.toggle() } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "calendar")
-                Text(state.selectedDate.formatted(.dateTime.locale(state.locale).day().month(.wide).year()))
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-            }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 9)
+        ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.text(state.goals.contains { $0.id == draft.id } ? "editGoal" : "newGoal"))
+                .font(.system(size: 24, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Text(state.text("goalTitle")).font(.caption).foregroundStyle(.secondary)
+            TextField(state.text("goalTitle"), text: $draft.title).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(state.text("goalTitle"))
+            Picker(state.text("goalPeriod"), selection: $draft.period) {
+                Text(state.text("goalDaily")).tag(PersonalGoal.Period.day)
+                Text(state.text("goalWeekly")).tag(PersonalGoal.Period.week)
+            }.pickerStyle(.segmented)
+            HStack {
+                Text(state.text("goalTarget"))
+                TextField("", value: $draft.targetMinutes, format: .number.grouping(.never))
+                    .textFieldStyle(.roundedBorder).frame(width: 80)
+                    .accessibilityLabel(state.text("goalTarget"))
+                Text(state.text("minutes")).foregroundStyle(.secondary)
+            }
+            Text(state.text("goalTargetRange")).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(state.text("goalAutomatic")).font(.headline)
+                    Spacer()
+                    Button(state.text("goalSelectApps")) { choosingApps = true }
+                        .popover(isPresented: $choosingApps) {
+                            GoalApplicationPicker(state: state, goalID: draft.id, selection: $draft.applicationIDs)
+                        }
+                }
+                Text(state.text("goalAutomaticDetail")).font(.caption).foregroundStyle(.secondary)
+                if !draft.applicationIDs.isEmpty {
+                    Text(draft.applicationIDs.sorted().map(ActivityView.name).joined(separator: ", "))
+                        .font(.callout).lineLimit(2)
+                    if !tracker.enabled {
+                        Button(state.text("goalEnableTracking")) { tracker.setTrackingEnabled(true) }
+                        Text(state.text("goalTrackingConsent")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(state.text("goalSites")).font(.headline)
+                HStack {
+                    TextField(state.text("goalSites"), text: $siteDraft, prompt: Text("example.com"))
+                        .textFieldStyle(.roundedBorder).onSubmit(addSite)
+                    Button(state.text("addTask"), action: addSite).disabled(siteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                ForEach(draft.siteHosts.sorted(), id: \.self) { host in
+                    HStack {
+                        Text(host).font(.callout)
+                        Spacer()
+                        Button { draft.siteHosts.remove(host) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain)
+                            .accessibilityLabel(state.text("remove") + " · " + host)
+                    }
+                }
+                if let siteError { Text(siteError).font(.caption).foregroundStyle(.red) }
+                Text(state.text("goalSitesDetail")).font(.caption).foregroundStyle(.secondary)
+                if !draft.siteHosts.isEmpty {
+                    BrowserSetupView(browser: state.browser, state: state, compact: true)
+                }
+            }
+            if let error = state.storageError { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(state.text("saveTask")) { if state.saveGoal(draft) { dismiss() } }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(!state.storageReady || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || !(1...10080).contains(draft.targetMinutes))
+            }
+            if state.goals.contains(where: { $0.id == draft.id }) {
+                Divider()
+                Button(state.text("deleteGoal"), role: .destructive) { confirmingDeletion = true }
+                    .disabled(!state.storageReady)
+            }
+        }.padding(24)
+        }.frame(width: 440).frame(maxHeight: 740)
+            .background(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).background)
+            .tint(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).accent)
+            .preferredColorScheme(state.theme.scheme).environment(\.locale, state.locale)
+            .confirmationDialog(state.text("deleteGoal"), isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                Button(state.text("deleteGoal"), role: .destructive) {
+                    state.deleteGoal(draft)
+                    if state.storageError == nil { dismiss() }
+                }
+                Button(state.text("cancel"), role: .cancel) {}
+            } message: { Text(state.text("deleteGoalDetail")) }
+    }
+    private func addSite() {
+        guard let host = WebsiteHost.normalize(siteDraft) else { siteError = state.text("goalSiteInvalid"); return }
+        if let owner = state.goals.first(where: { $0.id != draft.id && $0.siteHosts.contains(host) }) {
+            siteError = String(format: state.text("goalSiteOwned"), locale: state.locale, owner.title); return
         }
-        .buttonStyle(.plain)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-        .help(state.text("planDate"))
-        .popover(isPresented: $presented) {
-            MonthCalendarView(state: state, small: true).frame(width: 340).padding(10)
-                .onChange(of: state.selectedDate) { _, _ in presented = false }
+        draft.siteHosts.insert(host); siteDraft = ""; siteError = nil
+    }
+
+}
+
+
+struct GoalApplicationPicker: View {
+    @ObservedObject var state: AppState
+    var goalID: String
+    @Binding var selection: Set<String>
+    @PlannerState<String> private var search = ""
+    @PlannerState<[String]> private var apps: [String] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(state.text("goalSelectApps")).font(.headline)
+                Spacer()
+                Button(state.text("done")) { dismiss() }
+            }
+            TextField(state.text("goalSearchApps"), text: $search).textFieldStyle(.roundedBorder)
+            Text(state.text("goalOneAppOneGoal")).font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(apps.filter { search.isEmpty || ActivityView.name($0).localizedCaseInsensitiveContains(search) }, id: \.self) { id in
+                        let owner = state.goals.first { $0.id != goalID && $0.applicationIDs.contains(id) }
+                        let excluded = state.activity.ledger.excluded.contains(id)
+                        Toggle(isOn: Binding(get: { selection.contains(id) }, set: { value in
+                            if value { selection.insert(id) } else { selection.remove(id) }
+                        })) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(ActivityView.name(id))
+                                if let owner { Text(owner.title).font(.caption).foregroundStyle(.secondary) }
+                                if excluded { Text(state.text("goalAppExcluded")).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }.toggleStyle(.checkbox).disabled(owner != nil || (excluded && !selection.contains(id)))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            }
+        }.padding(18).frame(width: 340, height: 420)
+            .onAppear { apps = installedApps() }
+    }
+
+    private func installedApps() -> [String] {
+        var ids = selection.union(state.activity.ledger.days.values.flatMap { $0.applications.keys })
+        for path in ["/Applications", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"] {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            for url in urls where url.pathExtension == "app" {
+                if let id = Bundle(url: url)?.bundleIdentifier { ids.insert(id) }
+            }
+        }
+        return ids.subtracting(ActivityLedger.ignoredAppIDs).sorted { ActivityView.name($0).localizedCaseInsensitiveCompare(ActivityView.name($1)) == .orderedAscending }
+    }
+}
+
+struct SharedRangePicker: View {
+    @ObservedObject var state: AppState
+    @PlannerState<Bool> private var customOpen = false
+    @PlannerState<Date> private var start = Date()
+    @PlannerState<Date> private var end = Date()
+    @Environment(\.colorScheme) private var scheme
+    private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                rangeMenu.fixedSize()
+                rangeDetail
+            }.fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                rangeMenu
+                rangeDetail
+            }
+        }
+        .popover(isPresented: $customOpen) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(state.text("rangeCustomTitle")).font(.headline).accessibilityAddTraits(.isHeader)
+                DatePicker(state.text("rangeFrom"), selection: $start, displayedComponents: .date)
+                DatePicker(state.text("rangeTo"), selection: $end, displayedComponents: .date)
+                if end < start { Text(state.text("rangeInvalid")).font(.caption).foregroundStyle(.red) }
+                HStack {
+                    Button(state.text("cancel")) { customOpen = false }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button(state.text("rangeApply")) {
+                        state.selectReportRange(start: start, end: end); customOpen = false
+                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(end < start)
+                }
+            }.datePickerStyle(.field).padding(20).frame(width: 300).environment(\.locale, state.locale)
+        }
+    }
+
+    @ViewBuilder private var rangeDetail: some View {
+        if state.reportPeriod == .custom && state.reportRange.count == 1 {
+            Button(state.text("todayTitle")) { state.selectReportPeriod(.today) }
+                .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
+        } else {
+            Text(rangeTitle).font(.system(size: 13)).foregroundStyle(palette.secondary)
+        }
+    }
+
+    private var rangeMenu: some View {
+        Menu {
+            ForEach(ReportPeriod.allCases, id: \.self) { period in
+                Button {
+                    if period == .custom {
+                        start = state.reportRange.start
+                        end = state.reportRange.end
+                        customOpen = true
+                    } else { state.selectReportPeriod(period) }
+                } label: {
+                    if state.reportPeriod == period {
+                        Label(state.text(period.textKey), systemImage: "checkmark")
+                    } else {
+                        Text(state.text(period.textKey))
+                    }
+                }
+            }
+        } label: {
+            Text(state.reportPeriod == .custom && state.reportRange.count == 1
+                 ? rangeTitle : state.text(state.reportPeriod.textKey)).font(.system(size: 14, weight: .medium))
+        }.controlSize(.large).accessibilityLabel(state.text("periodLabel"))
+            .accessibilityValue(state.text(state.reportPeriod.textKey))
+    }
+
+    private var rangeTitle: String {
+        let format = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(state.locale)
+        let range = state.reportRange
+        if range.count == 1 { return range.start.formatted(format) }
+        return range.start.formatted(format) + " – " + range.end.formatted(format)
+    }
+}
+
+
+struct TaskTimeEditor: View {
+    @ObservedObject var state: AppState
+    let task: FocusTask
+    @Environment(\.dismiss) private var dismiss
+    @PlannerState<String> private var minutes = ""
+    @PlannerState<String?> private var error = nil
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.text("taskTimeDialog")).font(.system(size: 22, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Text(task.title).font(.system(size: 15)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(state.text("taskTimeTotalLabel")).font(.system(size: 13, weight: .medium))
+                TextField(state.text("taskTimeTotalLabel"), text: $minutes)
+                    .textFieldStyle(.roundedBorder).monospacedDigit().focused($inputFocused)
+                Text(state.text("taskTimeHintShort")).font(.system(size: 13)).foregroundStyle(.secondary)
+                if let error { Text(error).font(.system(size: 13)).foregroundStyle(.red) }
+            }
+            HStack {
+                Spacer()
+                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("saveTask")) { save() }.buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
+            }
+        }.padding(24).frame(idealWidth: 360, maxWidth: 380)
+            .onAppear {
+                let elapsed = state.taskFocusSeconds(task)
+                if elapsed > 0 { minutes = Int(ceil(elapsed / 60)).formatted(.number.grouping(.never).locale(state.locale)) }
+                inputFocused = true
+            }
+    }
+
+    private func save() {
+        let value = minutes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = try? FloatingPointFormatStyle<Double>.number.locale(state.locale).parseStrategy.parse(value)
+        guard let total = parsed ?? Double(value.replacingOccurrences(of: ",", with: ".")) else {
+            error = state.text("taskTimeInvalid")
+            return
+        }
+        error = state.recordTaskTime(task, totalMinutes: total, complete: false)
+        if error == nil { dismiss() }
+    }
+}
+
+struct FocusTodaySummary: View {
+    @ObservedObject var state: AppState
+    @PlannerState<Bool> private var expanded = false
+    private var sessions: [FocusSession] { state.focusTimelineSessions.filter { $0.localDay == LocalDay.string(Date()) } }
+    var body: some View {
+        let entries = sessions
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(state.text("focusToday")).font(.headline)
+                Spacer()
+                Text(state.actualActivityTime(entries.reduce(0) { $0 + $1.focusSeconds }))
+                    .font(.headline).monospacedDigit()
+            }
+            ForEach(Array(entries.reversed().prefix(expanded ? entries.count : 4))) { session in
+                HStack(spacing: 12) {
+                    Image(systemName: session.isManual ? "pencil" : "timer").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.taskTitle ?? session.goalTitle ?? state.text("workspaceFreeFocus")).font(.callout).lineLimit(1)
+                        Text(state.text(session.isManual ? "taskTimeManual" : "focus")).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Text(state.elapsed(session.focusSeconds)).font(.caption).monospacedDigit()
+                }
+            }
+            if entries.count > 4 {
+                Button(expanded ? state.text("desktopActivityShowLess") :
+                        state.text("desktopMoreCount") + " " + String(entries.count - 4)) {
+                    expanded.toggle()
+                }.controlSize(.large)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct GoalPlanView: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let width: CGFloat
+    let summary: GoalPlanSummary
+    @PlannerState<Bool> private var explaining = false
+    private var calendar: Calendar { .current }
+    private var days: [GoalPlanDay] {
+        let today = calendar.startOfDay(for: Date())
+        let weekday = (calendar.component(.weekday, from: today) + 5) % 7
+        let first = calendar.date(byAdding: .day, value: -84 - weekday, to: today)!
+        let grouped = Dictionary(grouping: state.dailyGoalPlans, by: \.day)
+        return (0..<91).map { offset in
+            let date = calendar.date(byAdding: .day, value: offset, to: first)!
+            return GoalPlanDay(date: date, plans: grouped[LocalDay.string(date)] ?? [])
+        }
+    }
+
+    var body: some View {
+        let range = state.reportRange
+        let cells = days
+        let split = width >= 540
+        let layout = split ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
+        layout {
+            overview(summary, range: range)
+                .frame(width: split ? min(300, width * 0.37) : nil, alignment: .leading)
+            GoalPlanHistory(cells: cells, range: range, state: state, palette: palette)
+        }
+        .padding(width < 400 ? 16 : 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .workspacePanel(palette, radius: 20)
+    }
+
+    private func overview(_ summary: GoalPlanSummary, range: ReportRange) -> some View {
+        let single = range.count == 1
+        let today = single && calendar.isDateInToday(range.start)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(state.text(single ? today ? "planToday" : "desktopPlanDay" : "desktopPlanRange"))
+                .font(.system(size: 20, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if let score = summary.score {
+                Text(planPercent(score)).font(.system(size: width < 400 ? 44 : 52, weight: .semibold))
+                    .monospacedDigit().foregroundStyle(palette.ink)
+                VStack(spacing: 8) {
+                    metric(single ? "desktopPlanGoals" : "desktopPlanDays", "\(summary.completed) / \(summary.count)")
+                    metric("desktopPlanTime", state.actualActivityTime(summary.seconds))
+                    if today && summary.remaining > 0 {
+                        metric("desktopPlanLeft", state.actualActivityTime(ceil(summary.remaining)))
+                    }
+                }
+            } else {
+                Text(state.text("planUnknown")).font(.system(size: 14)).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { explaining = true } label: {
+                Text(state.text("desktopPlanHow"))
+            }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
+                .popover(isPresented: $explaining, arrowEdge: .trailing) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(state.text("planMethodLink")).font(.headline)
+                        Text(state.text("desktopPlanNote"))
+                        Text(state.text("goalTimeHow")).font(.headline)
+                        Text(state.text("desktopPlanSources"))
+                    }.font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                        .padding(20).frame(width: 336)
+                }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metric(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(state.text(key)).foregroundStyle(palette.secondary)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit().fontWeight(.medium).fixedSize()
+        }.font(.system(size: 14))
+    }
+
+}
+
+private func planPercent(_ score: Double) -> String {
+    if score > 0 && score < 0.01 { return "<1%" }
+    return "\(Int(score * 100))%"
+}
+
+private struct GoalPlanHistory: View {
+    let cells: [GoalPlanDay]
+    let range: ReportRange
+    let state: AppState
+    let palette: FocusPalette
+    @PlannerState<Date?> private var hovered = nil
+    private var calendar: Calendar { .current }
+
+    var body: some View {
+        let today = calendar.startOfDay(for: Date())
+        let inspected = cells.first { $0.date == hovered }
+        let format = Date.FormatStyle.dateTime.locale(state.locale).day().month(.abbreviated)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(state.text("desktopPlanHistory")).fontWeight(.medium)
+                Spacer(minLength: 0)
+                Text(cells[0].date.formatted(format) + " – " + today.formatted(format))
+                    .foregroundStyle(palette.secondary)
+            }.font(.system(size: 13))
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { i in
+                        Text(i.isMultiple(of: 2) ? cells[i].date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)) : "")
+                            .font(.system(size: 12)).foregroundStyle(palette.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 24)
+                    }
+                }.frame(width: 32).accessibilityHidden(true)
+                GeometryReader { bounds in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(0..<13, id: \.self) { week in
+                                VStack(spacing: 0) {
+                                    ForEach(0..<7, id: \.self) { weekday in
+                                        let day = cells[week * 7 + weekday]
+                                        cell(day, future: day.date > today,
+                                             selected: range.count == 1 && calendar.isDate(day.date, inSameDayAs: range.start))
+                                    }
+                                }
+                            }
+                        }.frame(width: max(bounds.size.width, 13 * 22))
+                    }.defaultScrollAnchor(.trailing).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                }.frame(height: 168)
+            }
+            ZStack(alignment: .trailing) {
+                HStack(spacing: 6) {
+                    Text("0%")
+                    ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { value in
+                        Capsule().fill(fill(value)).frame(width: 16, height: 10)
+                    }
+                    Text("100%")
+                }.opacity(inspected == nil ? 1 : 0)
+                if let inspected {
+                    Text(label(inspected)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+                }
+            }.font(.system(size: 12)).foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, minHeight: 16, alignment: .trailing)
+        }
+    }
+
+    private func cell(_ day: GoalPlanDay, future: Bool, selected: Bool) -> some View {
+        let active = selected || hovered == day.date
+        let caption = label(day)
+        return Button {
+            if calendar.isDateInToday(day.date) { state.selectReportPeriod(.today) }
+            else { state.selectReportRange(start: day.date, end: day.date) }
+        } label: {
+            let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+            shape.fill(future ? Color.clear : fill(day.score))
+                .overlay {
+                    if active && palette.isClassic {
+                        shape.strokeBorder(palette.panel, lineWidth: 4)
+                    }
+                    shape.strokeBorder(active ? palette.daySelection : palette.ink.opacity(day.score == nil ? 0.09 : 0.16),
+                                       style: StrokeStyle(lineWidth: active ? 2 : 1,
+                                                          dash: future ? [3, 3] : []))
+                }
+                .padding(2).frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(future)
+            .onHover { inside in
+                if inside && !future { hovered = day.date }
+                else if hovered == day.date { hovered = nil }
+            }
+            .help(caption).accessibilityLabel(caption).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func fill(_ score: Double?) -> Color {
+        guard let score else { return palette.ink.opacity(0.025) }
+        return palette.accent.opacity(score == 0 ? 0.09 : 0.24 + 0.76 * score)
+    }
+
+    private func label(_ day: GoalPlanDay) -> String {
+        let date = day.date.formatted(.dateTime.locale(state.locale).day().month(.wide))
+        return date + " · " + (day.score.map { planPercent($0) + " · \(day.completed)/\(day.plans.count)" }
+                               ?? state.text("desktopPlanNoData"))
+    }
+}
+
+struct BrowserSetupView: View {
+    @ObservedObject var browser: BrowserActivity
+    @ObservedObject var state: AppState
+    var compact = false
+    @ViewBuilder private var connectionLinks: some View {
+        Button(state.text("browserShowFiles")) { browser.showExtensionFiles() }
+        Button(state.text("browserOpenExtensions")) { browser.openExtensions() }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(state.text("browserDefault") + ": " + browser.browserName).font(.callout)
+            if !compact {
+                SettingsPicker(title: state.text("browserChoice"), selection: $browser.selectedID) {
+                    Text(state.text("browserSystemDefault")).tag(String?.none)
+                    ForEach(BrowserActivity.browsers) { item in Text(item.name).tag(Optional(item.id)) }
+                }
+            }
+            if browser.browser != nil {
+                if compact {
+                    Toggle(state.text("browserTracking"), isOn: $browser.enabled)
+                } else {
+                    SettingsSwitch(title: state.text("browserTracking"), isOn: $browser.enabled)
+                }
+                Text(state.text("browserStatus_" + browser.status)).font(.caption).foregroundStyle(.secondary)
+                Button(state.text("browserInstallConnection")) { browser.installConnection() }
+                Text(state.text("browserSetupSteps")).font(.caption).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { connectionLinks }.fixedSize()
+                    VStack(alignment: .leading, spacing: 8) { connectionLinks }
+                }
+            } else {
+                Text(state.text("browserUnsupported")).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = browser.setupError { Text(error).font(.caption).foregroundStyle(.red) }
         }
     }
 }

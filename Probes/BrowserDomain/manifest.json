@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Focuselle Domain Probe",
+  "version": "0.0.1",
+  "description": "Локальная техническая проба домена активной вкладки. Выключена до согласия.",
+  "minimum_chrome_version": "102",
+  "permissions": ["storage"],
+  "optional_permissions": ["tabs"],
+  "incognito": "not_allowed",
+  "background": {"service_worker": "worker.mjs", "type": "module"},
+  "action": {"default_popup": "popup.html"}
+}

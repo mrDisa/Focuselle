@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Focuselle — проба домена</title>
+<style>
+  body { font: 14px system-ui; width: 330px; padding: 16px; color-scheme: light dark; }
+  h1 { font-size: 18px; } p { line-height: 1.5; } input { box-sizing: border-box; width: 100%; margin: 8px 0; }
+  button { padding: 8px; margin: 8px 4px 0 0; } output { display: block; margin: 16px 0; overflow-wrap: anywhere; }
+</style>
+<h1>Проба домена</h1>
+<p>После включения показывается только домен активной обычной вкладки.
+История не ведётся, данные остаются в памяти браузера. Приватные окна исключены.
+Chrome запросит доступ к сведениям о вкладках; проба не сохраняет URL и заголовки.</p>
+<label for="excluded">Исключить домены и их поддомены через запятую</label>
+<input id="excluded" placeholder="example.com, example.org" autocomplete="off" spellcheck="false">
+<button id="enable">Разрешить и включить</button>
+<button id="stop">Остановить и очистить</button>
+<output id="status" aria-live="polite">Проверяю состояние…</output>
+<p>Это техническая проба. Сайты не блокируются; связи с приложением Focuselle нет.
+После перезапуска браузера требуется новое включение.</p>
+<script type="module" src="popup.mjs"></script>
+</html>

@@ -40,6 +40,16 @@ struct StorageTests {
             try store.database.execute("DROP INDEX sessions_day")
             try store.database.execute("DROP INDEX blocks_day")
             try store.database.execute("ALTER TABLE tasks DROP COLUMN details")
+            try store.database.execute("DROP TABLE goal_sites")
+            try store.database.execute("DROP TABLE goal_day_plans")
+            try store.database.execute("DROP TABLE goal_apps")
+            try store.database.execute("DROP TABLE goal_activity")
+            try store.database.execute("ALTER TABLE sessions DROP COLUMN goal_id")
+            try store.database.execute("ALTER TABLE sessions DROP COLUMN goal_title")
+            try store.database.execute("ALTER TABLE sessions DROP COLUMN focus_spans")
+            try store.database.execute("ALTER TABLE sessions DROP COLUMN legacy_seconds")
+            try store.database.execute("DROP TABLE goal_tasks")
+            try store.database.execute("DROP TABLE goals")
             try store.database.execute("PRAGMA user_version = 1")
         }
         do {
@@ -48,9 +58,9 @@ struct StorageTests {
             try expect(upgraded.subtasks(taskID: task.id) == [subtask], "Migration lost subtasks")
             try expect(upgraded.timeBlocks(day: day) == [block], "Migration lost blocks")
             try expect(upgraded.presets().contains(custom), "Migration lost presets")
-            try expect(upgraded.database.rows("PRAGMA user_version").first?["user_version"]?.number == 3, "Migration not applied")
+            try expect(upgraded.database.rows("PRAGMA user_version").first?["user_version"]?.number == 6, "Migration not applied")
         }
-        print("PASS: records survive reopen, bound Unicode text, parent update, v1→v3 migration")
+        print("PASS: records survive reopen, bound Unicode text, parent update, v1→v6 migration")
 
         do {
             var described = task
