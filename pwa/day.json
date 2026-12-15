@@ -1,5 +1,125 @@
 {
   "labels": {
+    "welcomeSetup": {
+      "ru": "Настроить Focuselle",
+      "en": "Set up Focuselle"
+    },
+    "welcomeExit": {
+      "ru": "Выйти без сохранения",
+      "en": "Exit without saving"
+    },
+    "welcomeStart": {
+      "ru": "Что для тебя сейчас важно?",
+      "en": "What matters to you?"
+    },
+    "welcomeStartHint": {
+      "ru": "Выбери интересы. Подходящие занятия появятся выше в списке привычек и в фильтре «Подходят сейчас».",
+      "en": "Choose interests to prioritize activities here and in the Available now filter."
+    },
+    "welcomeRoutine": {
+      "ru": "Как проходит твой день?",
+      "en": "What does your day look like?"
+    },
+    "welcomeRoutineHint": {
+      "ru": "Конец дня задаёт границу для планирования. Укажи, сколько времени обычно есть на одно занятие.",
+      "en": "Your day ends at the time you set. Choose how much time you usually have for one activity."
+    },
+    "welcomeGoal": {
+      "ru": "Чего хочешь достичь?",
+      "en": "What’s your goal?"
+    },
+    "welcomeGoalHint": {
+      "ru": "Задай одну цель и дневную норму. На экране «Сегодня» появится прогресс.",
+      "en": "Set a goal and a daily target to see your progress on Today."
+    },
+    "welcomeGoalName": {
+      "ru": "Например, читать каждый день",
+      "en": "For example, read every day"
+    },
+    "welcomeDaily": {
+      "ru": "Минут в день",
+      "en": "Minutes per day"
+    },
+    "welcomeHabits": {
+      "ru": "Что хочешь делать каждый день?",
+      "en": "What would you like to do daily?"
+    },
+    "welcomeHabitsHint": {
+      "ru": "Отметь занятия, которые хочешь повторять. В план их можно добавить на следующем шаге.",
+      "en": "Choose activities to repeat. You can add them to today’s plan in the next step."
+    },
+    "welcomePreview": {
+      "ru": "Твой Focuselle готов",
+      "en": "Your Focuselle is ready"
+    },
+    "welcomePreviewHint": {
+      "ru": "Проверь, что появится на экране «Сегодня». В план попадут только отмеченные здесь занятия.",
+      "en": "Review your Today screen. Only activities you check here will be added to your plan."
+    },
+    "welcomeFinish": {
+      "ru": "Открыть «Сегодня»",
+      "en": "Open Today"
+    },
+    "welcomeLink": {
+      "ru": "Связать с целью",
+      "en": "Link to goal"
+    },
+    "welcomeNoHabits": {
+      "ru": "Привычки можно добавить позже на экране «Сегодня».",
+      "en": "You can add habits later on Today."
+    },
+    "welcomeNoGoal": {
+      "ru": "Цель можно добавить позже в разделе «Прогресс».",
+      "en": "You can add a goal later in Progress."
+    },
+    "welcomeLater": {
+      "ru": "Пропустить настройку",
+      "en": "Skip setup"
+    },
+    "welcomeError": {
+      "ru": "Не удалось сохранить настройки. Проверь хранилище и повтори попытку.",
+      "en": "Couldn’t save your setup. Check storage and try again."
+    },
+    "welcomeExisting": {
+      "ru": "Новая цель добавится к существующим. Их прогресс сохранится.",
+      "en": "The new goal will be added alongside your existing goals. Your progress will be preserved."
+    },
+    "welcomeNoResults": {
+      "ru": "Попробуй другой запрос.",
+      "en": "Try a different search."
+    },
+    "desktopHabits": {
+      "ru": "Привычки",
+      "en": "Habits"
+    },
+    "desktopHabitAdd": {
+      "ru": "Добавить привычку",
+      "en": "Add habit"
+    },
+    "desktopHabitRemove": {
+      "ru": "Убрать из привычек",
+      "en": "Remove from habits"
+    },
+    "desktopHabitNote": {
+      "ru": "Выберите занятия на каждый день. Завершённые занятия отмечаются автоматически. Галочка вручную не добавляет время к цели.",
+      "en": "Choose daily activities. Completed activities are checked off automatically. Manual checks add no time to goals."
+    },
+    "desktopHabitWeek": {
+      "ru": "За 7 дней",
+      "en": "Last 7 days"
+    },
+    "desktopHabitCheck": {
+      "ru": "Отметить за сегодня без записи времени",
+      "en": "Check off today without logging time"
+    },
+    "desktopHabitUndo": {
+      "ru": "Снять отметку за сегодня",
+      "en": "Undo today’s check"
+    },
+    "desktopDailyGoals": {
+      "ru": "Цели на сегодня",
+      "en": "Today’s goals"
+    },
     "todayTitle": {
       "ru": "Сегодня",
       "en": "Today"

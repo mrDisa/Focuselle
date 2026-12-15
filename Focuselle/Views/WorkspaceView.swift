@@ -51,10 +51,10 @@ struct WorkspaceView: View {
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 28) {
-                                if state.screen != .home { header }
+                                if state.screen != .home && state.screen != .focus { header }
                                 if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
                                 StorageStatusView(state: state)
-                                content(compact: geometry.size.height < 780, contentWidth: contentWidth, contentHeight: geometry.size.height)
+                                content(contentWidth: contentWidth, contentHeight: geometry.size.height)
                             }
                             .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
                             .frame(width: min(1120, contentWidth), alignment: .leading)
@@ -156,99 +156,99 @@ struct WorkspaceView: View {
         return state.text(state.phaseTitle)
     }
 
-    private var sessionCaption: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if state.hasOpenInterval {
-                Text(state.text(state.intervalStatus)).font(.system(size: 13)).foregroundStyle(palette.secondary)
+    private func sessionCaption(small: Bool) -> some View {
+        VStack(spacing: 5) {
+            Text(sessionSubject)
+                .font(.system(size: small ? 17 : 25, weight: .semibold, design: .rounded))
+                .lineLimit(2).accessibilityAddTraits(.isHeader)
+            if state.timer.phase == .focus, state.currentTaskTitle != nil, let goal = state.currentGoalTitle {
+                Text(goal).font(.system(size: 13)).foregroundStyle(palette.secondary).lineLimit(1)
             }
-            Text(sessionSubject).font(.system(size: 18, weight: .medium))
-                .lineLimit(2).multilineTextAlignment(.leading)
-            if state.timer.phase == .focus {
-                if state.currentTaskTitle != nil, let goal = state.currentGoalTitle {
-                    Text(goal).font(.system(size: 13)).foregroundStyle(palette.secondary).lineLimit(1)
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private func minimalFocus(size: CGSize) -> some View {
-        let diameter = max(124, min(200, size.width - 44, size.height - 208))
-        return focusStage(diameter: diameter, compact: true)
-            .frame(maxWidth: .infinity, maxHeight: .infinity).padding(16)
+        let diameter = max(124, min(224, size.width - 44, size.height - 192))
+        return ScrollView {
+            focusStage(diameter: diameter, small: true, wide: false)
+                .padding(16).frame(minHeight: size.height)
+        }.scrollBounceBehavior(.basedOnSize)
     }
 
-    @ViewBuilder private func content(compact: Bool, contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
+    @ViewBuilder private func content(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
         switch state.screen {
         case .home: TodayView(state: state, wide: contentWidth >= 860, contentHeight: contentHeight)
-        case .focus: modernFocus(compact: compact, contentWidth: contentWidth)
+        case .focus: modernFocus(contentWidth: contentWidth, contentHeight: contentHeight)
         case .activity: ReviewView(state: state, contentWidth: min(1120, contentWidth))
         case .settings, .planner: EmptyView()
         }
     }
 
-    private func modernFocus(compact: Bool, contentWidth: CGFloat) -> some View {
-        let wide = contentWidth >= 720
-        let diameter = max(176, min(wide ? 326 : 286, contentWidth - 64))
-        return VStack(alignment: .leading, spacing: 24) {
-            if wide {
-                HStack(spacing: 0) {
-                    focusClock(diameter: diameter)
-                        .padding(.vertical, 16)
-                        .frame(maxWidth: .infinity, minHeight: 338)
-                        .background(palette.isClassic ? Color.clear : palette.selected.opacity(0.52))
-                    VStack(alignment: .leading, spacing: 16) {
-                        sessionCaption
-                        Divider()
-                        focusCommands(stacked: palette.isClassic)
-                        savedSession
-                    }.padding(24).frame(width: 248, alignment: .leading)
-                }.workspacePanel(palette, radius: 16)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-            } else {
-                focusStage(diameter: diameter, compact: compact).padding(compact ? 16 : 24)
-                    .workspacePanel(palette, radius: 16)
-            }
+    private func modernFocus(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
+        let wide = contentWidth >= 540
+        let diameter = min(contentWidth - 64, max(290, min(392, contentHeight * 0.55)))
+        return VStack(spacing: 32) {
+            focusStage(diameter: diameter, small: false, wide: wide)
+                .padding(.top, max(0, (contentHeight - diameter - 268) / 2))
             if state.focusTimelineSessions.contains(where: { $0.localDay == LocalDay.string(Date()) }) {
-                FocusTodaySummary(state: state)
-                    .padding(16).workspacePanel(palette, radius: 12)
+                VStack(spacing: 18) {
+                    Divider()
+                    FocusTodaySummary(state: state)
+                }.frame(maxWidth: 560)
             }
-        }.frame(maxWidth: 800).frame(maxWidth: .infinity)
+        }.frame(maxWidth: 720).frame(maxWidth: .infinity)
     }
 
-    private func focusClock(diameter: CGFloat) -> some View {
-        FocusDial(state: state).scaleEffect(diameter / 326)
-            .frame(width: diameter, height: state.timerFace == .ring ? diameter : diameter * 0.76)
+    private func focusClock(diameter: CGFloat, wide: Bool) -> some View {
+        let wave = state.timerFace == .scale
+        let dialSize = wave ? diameter : diameter * (wide ? 326 / 338 * 0.88 : 0.82)
+        return FocusDial(state: state, diameter: dialSize)
+            .frame(width: wide ? nil : diameter, height: diameter)
+            .frame(maxWidth: wide ? diameter * 1.33 : diameter)
+            .background {
+                if !wave {
+                    FocusWave(color: palette.accent, wide: wide,
+                              paused: reduceMotion || (state.hasProgress && !state.timer.isRunning))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 
-    private func focusStage(diameter: CGFloat, compact: Bool) -> some View {
-        VStack(spacing: compact ? 12 : 16) {
-            sessionCaption
-            focusClock(diameter: diameter)
-            focusCommands(stacked: false)
+    private func focusStage(diameter: CGFloat, small: Bool, wide: Bool) -> some View {
+        VStack(spacing: small ? 12 : 22) {
+            sessionCaption(small: small)
+            focusClock(diameter: diameter, wide: wide)
+            if state.day.active != nil && !state.hasOpenInterval {
+                Button(state.text("desktopMVPOpenActivity")) { state.screen = .home }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: small ? 6 : 10) { focusCommands(small: small) }.fixedSize()
+                    VStack(spacing: 8) { focusCommands(small: small) }
+                }
+                if !state.hasOpenInterval && state.timer.phase != .focus { returnToFocus }
+            }
             savedSession
         }.frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder private func focusCommands(stacked: Bool) -> some View {
-        if state.day.active != nil && !state.hasOpenInterval {
-            Button(state.text("desktopMVPOpenActivity")) { state.screen = .home }
-                .buttonStyle(WorkspaceActionStyle(palette: palette))
-        } else {
-            TimerTransport(state: state, stacked: stacked)
-        }
-        if !state.hasOpenInterval && state.day.active == nil {
-            if state.timer.phase != .focus { returnToFocus }
-            editSessionButton(stacked: stacked)
-        }
+    @ViewBuilder private func focusCommands(small: Bool) -> some View {
+        TimerTransport(state: state, layout: small ? .compact : .focus)
+        editSessionButton
     }
 
-    @ViewBuilder private func editSessionButton(stacked: Bool) -> some View {
+    @ViewBuilder private var editSessionButton: some View {
         if !state.hasOpenInterval {
             Button { showSessionSetup = true } label: {
-                Label(state.text("desktopFocusParameters"), systemImage: "slider.horizontal.3")
-                    .frame(maxWidth: stacked ? .infinity : nil)
-            }.buttonStyle(WorkspaceActionStyle(palette: palette))
-                .accessibilityLabel(state.text("focusChangeSession"))
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 20)
+            }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 44, rounded: true))
+                .help(state.text("desktopFocusParameters"))
+                .accessibilityLabel(state.text("desktopFocusParameters"))
                 .disabled(!state.storageReady)
                 .popover(isPresented: $showSessionSetup, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -273,10 +273,9 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var savedSession: some View {
         if !state.hasOpenInterval, let entry = state.lastFinishedFocus {
-            Label(state.text("focusSessionSaved") + " · " + state.elapsed(entry.focusSeconds), systemImage: "checkmark")
-                .font(.system(size: 13)).foregroundStyle(palette.accent)
+            Label(state.text("focusSessionSaved") + " · " + state.elapsed(entry.focusSeconds).replacingOccurrences(of: " ", with: "\u{00A0}"), systemImage: "checkmark.circle")
+                .font(.system(size: 13)).foregroundStyle(palette.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
         }
     }
 

@@ -3,9 +3,9 @@ import SwiftUI
 private typealias DayState<Value> = SwiftUI.State<Value>
 
 private let levels = ["low", "medium", "high"]
-private let windows = [5, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480]
+let activityDurations = [5, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480]
 private let resources = ["paper", "phone", "book", "outside", "screen", "kitchen"]
-private let categories = ["rest", "move", "art", "learn", "social", "work", "home", "new", "fun"]
+let activityCategories = ["rest", "move", "art", "learn", "social", "work", "home", "new", "fun"]
 
 extension AppState {
     var pastimes: [Pastime] { day.own + catalog.items }
@@ -74,7 +74,7 @@ extension AppState {
     }
 }
 
-private func categorySymbol(_ key: String) -> String {
+func categorySymbol(_ key: String) -> String {
     switch key {
     case "rest": "moon"
     case "move": "figure.walk"
@@ -157,7 +157,7 @@ extension Pastime {
     }
 }
 
-private struct ActivityIcon: View {
+struct ActivityIcon: View {
     let item: Pastime
     let palette: FocusPalette
     var size: CGFloat = 32
@@ -186,6 +186,10 @@ struct ProfileView: View {
     let palette: FocusPalette
 
     var body: some View {
+        Button { state.showsOnboarding = true } label: {
+            Label(state.text("welcomeSetup"), systemImage: "sparkles")
+        }.buttonStyle(WorkspaceActionStyle(palette: palette))
+            .disabled(state.dayError || !state.storageReady)
         SettingsSection(title: state.text("dayPreferences"), palette: palette) {
             HStack {
                 Text(state.text("desktopDayEnd"))
@@ -196,12 +200,12 @@ struct ProfileView: View {
             }.frame(minHeight: 44)
             Divider()
             SettingsPicker(title: state.text("recommendationTime"), selection: $state.day.window) {
-                ForEach(windows, id: \.self) { minutes in Text(state.minutes(minutes)).tag(minutes) }
+                ForEach(activityDurations, id: \.self) { minutes in Text(state.minutes(minutes)).tag(minutes) }
             }
         }
         Text(state.text("desktopRoutineHint")).font(.callout).foregroundStyle(palette.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        options("interests", keys: categories, selected: $state.day.interests)
+        options("interests", keys: activityCategories, selected: $state.day.interests)
         options("resources", keys: resources, selected: $state.day.resources)
         if !state.day.hidden.isEmpty {
             Button(state.text("resetHidden")) { state.day.hidden.removeAll() }
@@ -263,8 +267,217 @@ private struct ContextBar: View {
         Picker(state.text("available"), selection: Binding(get: { state.day.window }, set: {
             state.day.setWindow($0, now: Date())
         })) {
-            ForEach(windows, id: \.self) { Text(state.minutes($0)) }
+            ForEach(activityDurations, id: \.self) { Text(state.minutes($0)) }
         }.fixedSize()
+    }
+}
+
+private struct TodayRing: View {
+    let palette: FocusPalette
+    let label: String
+    let value: String
+    let fraction: Double
+    let compact: Bool
+    let paused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let size: CGFloat = compact ? 64 : 168
+        ZStack {
+            FocusWave(color: palette.accent, wide: false, paused: paused || reduceMotion,
+                      cycle: 18, lineWidth: compact ? 2 : 1.4)
+                .mask {
+                    WaveProgressMask(fraction: fraction, dimOpacity: 0.38)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
+                }
+            VStack(spacing: 2) {
+                Text(value)
+                    .font(.system(size: compact ? 13 : 32, weight: compact ? .regular : .light, design: .rounded))
+                    .monospacedDigit().foregroundStyle(palette.ink)
+                if !compact { Text(label).font(.system(size: 13)).foregroundStyle(palette.secondary) }
+            }.lineLimit(1).minimumScaleFactor(0.68).frame(width: size * 0.61)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label).accessibilityValue(value)
+        .help(label + " · " + value)
+    }
+}
+
+private struct TodayGoalsAndHabits: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let now: Date
+    let agenda: DayAgenda
+    let wide: Bool
+    @DayState private var choosing = false
+    @DayState private var expanded = false
+
+    var body: some View {
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 32))
+                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        layout {
+            goals
+            habits
+        }
+        .sheet(isPresented: $choosing) { HabitPicker(state: state, palette: palette) }
+    }
+
+    private var goals: some View {
+        let key = LocalDay.string(now)
+        let saved = state.dailyGoalPlans.filter { $0.day == key }
+        let plans = saved.isEmpty && !state.goals.isEmpty ? state.goalPlansForToday(now: now) : saved
+        let day = GoalPlanDay(date: now, plans: plans)
+        return Button {
+            state.selectReportPeriod(.today)
+            state.progressSection = .goals
+            state.highlightedGoalID = nil
+            state.screen = .activity
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(state.text("desktopDailyGoals")).font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    if let score = day.score {
+                        Text(planPercent(score)).font(.system(size: 21, weight: .medium, design: .rounded)).monospacedDigit()
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.secondary)
+                }.frame(minHeight: 32)
+                if let score = day.score {
+                    ProgressView(value: score).progressViewStyle(.linear).tint(palette.accent)
+                    HStack {
+                        Text(state.text("desktopPlanGoals"))
+                        Spacer()
+                        Text("\(day.completed)/\(plans.count)").monospacedDigit()
+                    }.foregroundStyle(palette.secondary)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .help(state.text("desktopPlanNote"))
+    }
+
+    private var habits: some View {
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now))!
+        let keys = (0..<7).map { LocalDay.string(calendar.date(byAdding: .day, value: $0, to: start)!) }
+        let days = state.day.habitDays(since: start)
+        let items = state.pastimes
+        let habits = (state.day.habitIDs ?? []).compactMap { id in items.first { $0.id == id } }
+        let today = LocalDay.string(now)
+        let done = habits.filter { days[$0.id]?.contains(today) == true }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(state.text("desktopHabits")).font(.system(size: 17, weight: .semibold))
+                if !habits.isEmpty {
+                    Text("\(done)/\(habits.count)").monospacedDigit().foregroundStyle(palette.secondary)
+                }
+                Spacer()
+                Button { choosing = true } label: {
+                    Image(systemName: "plus").frame(width: 32, height: 32)
+                        .background(palette.panel, in: Circle()).contentShape(Circle())
+                }.buttonStyle(.plain).help(state.text("desktopHabitAdd"))
+                    .accessibilityLabel(state.text("desktopHabitAdd")).disabled(state.dayError)
+            }
+            ForEach(Array(habits.prefix(expanded ? habits.count : 3))) { item in
+                habitRow(item, keys: keys, days: days[item.id] ?? [])
+            }
+            if habits.count > 3 {
+                Button(expanded ? state.text("desktopActivityShowLess") : state.text("desktopMoreCount") + " \(habits.count - 3)") {
+                    expanded.toggle()
+                }.buttonStyle(.plain).foregroundStyle(palette.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func habitRow(_ item: Pastime, keys: [String], days: Set<String>) -> some View {
+        let checked = days.contains(LocalDay.string(now))
+        let recorded = checked && state.day.history.contains {
+            $0.item.id == item.id && Calendar.current.isDate($0.start, inSameDayAs: now)
+        }
+        let title = state.title(item)
+        let action = state.text(recorded ? "dayDone" : checked ? "desktopHabitUndo" : "desktopHabitCheck")
+        let week = state.text("desktopHabitWeek") + " · \(keys.filter(days.contains).count)/7"
+        return HStack(spacing: 8) {
+            Button { state.day.toggleHabitCheck(item.id, on: Date()) } label: {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 19)).foregroundStyle(checked ? palette.accent : palette.secondary)
+                    .frame(width: 28, height: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(recorded || state.dayError)
+                .help(action).accessibilityLabel(title + " · " + action)
+            Text(title).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(title)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                ForEach(keys, id: \.self) { key in
+                    Circle().fill(days.contains(key) ? palette.accent : palette.ink.opacity(0.13))
+                        .frame(width: 6, height: 6)
+                }
+            }.accessibilityElement(children: .ignore).accessibilityLabel(week).help(week)
+            Menu {
+                let current = agenda.current.flatMap { $0.item.id == item.id ? $0 : nil }
+                let plan = current ?? agenda.flexible.first { $0.item.id == item.id }
+                let end = current.flatMap { due in due.startMinute.map { min(agenda.end, $0 + due.item.minutes) } }
+                let duration = end.map { $0 - agenda.start } ?? plan?.item.minutes ?? item.minutes
+                Button(state.text("activityStartAction") + " · " + state.minutes(duration)) {
+                    state.launch(item, from: plan, until: end)
+                }.disabled(state.day.active != nil || state.hasOpenInterval || (current == nil && duration > agenda.freeNow))
+                Button(state.text("desktopHabitRemove")) { state.day.setHabit(item.id, enabled: false) }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 24, height: 28)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(title).disabled(state.dayError)
+        }
+    }
+}
+
+private struct HabitPicker: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    @Environment(\.dismiss) private var dismiss
+    @DayState private var query = ""
+    @DayState private var creating = false
+
+    var body: some View {
+        let selected = Set(state.day.habitIDs ?? [])
+        let options = state.pastimes.filter {
+            (!state.day.hidden.contains($0.id) || selected.contains($0.id)) &&
+            (query.isEmpty || state.title($0).localizedStandardContains(query))
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            Text(state.text("desktopHabits")).font(.title2.bold())
+            Text(state.text("desktopHabitNote")).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField(state.text("search"), text: $query).textFieldStyle(.roundedBorder)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if options.isEmpty {
+                        Text(state.text("desktopTodayNoActivity")).foregroundStyle(palette.secondary)
+                    }
+                    ForEach(options) { item in
+                        Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: {
+                            state.day.setHabit(item.id, enabled: $0)
+                        })) {
+                            HStack {
+                                ActivityIcon(item: item, palette: palette, size: 28)
+                                Text(state.title(item)).lineLimit(2)
+                                Spacer()
+                                Text(state.minutes(item.minutes)).foregroundStyle(palette.secondary)
+                            }
+                        }.toggleStyle(.checkbox)
+                    }
+                }.padding(4)
+            }.frame(minHeight: 96, idealHeight: 240, maxHeight: 280)
+            HStack {
+                Button(state.text("desktopCatalogNew")) { creating = true }
+                Spacer()
+                Button(state.text("doneAction")) { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(18).frame(minWidth: 300, idealWidth: 440, maxWidth: 440).tint(palette.accent)
+        .sheet(isPresented: $creating) {
+            PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 15,
+                                                       energy: 1, resource: "none")) { item in
+                state.day.setHabit(item.id, enabled: true)
+                query = ""
+            }
+        }
     }
 }
 
@@ -282,8 +495,8 @@ struct TodayView: View {
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { tick in
-            let now = tick.date
+        TimelineView(.periodic(from: Calendar.current.startOfDay(for: .now), by: 30)) { tick in
+            let now = Date()
             let agenda = DayAgenda(state.day, date: now, now: now)
             let busy = state.day.active != nil || state.hasOpenInterval
             let records = state.day.history.filter { Calendar.current.isDate($0.start, inSameDayAs: now) }
@@ -292,17 +505,24 @@ struct TodayView: View {
             let later = agenda.flexible.filter { $0.id != choice?.id }
             let timed = agenda.pending.filter { $0.startMinute != nil && $0.id != choice?.id }
             VStack(alignment: .leading, spacing: 24) {
-                todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
-                nextAction(agenda, choice: choice)
+                HStack(spacing: 10) {
+                    if !wide && agenda.plans.isEmpty { dayRing(agenda, now: now) }
+                    todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
+                }
+                HStack(spacing: 20) {
+                    nextAction(agenda, choice: choice)
+                    if wide { dayRing(agenda, now: now) }
+                }.padding(wide ? 24 : 16).workspacePanel(palette, radius: 20)
                 if let entry = state.lastActivityResult, !busy { activityReceipt(entry) }
-                if !agenda.plans.isEmpty || focus > 0 || !records.isEmpty {
+                if (!wide && !agenda.plans.isEmpty) || agenda.remaining < 0 || focus > 0 || !records.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        summaryLine(agenda, records: records, focus: focus)
+                        summaryLine(agenda, records: records, focus: focus, now: now)
                         if showingRecords && !records.isEmpty {
                             TodayRecords(state: state, records: records, now: now)
                         }
                     }
                 }
+                TodayGoalsAndHabits(state: state, palette: palette, now: now, agenda: agenda, wide: wide)
                 let layout = wide && !timed.isEmpty && !later.isEmpty
                     ? AnyLayout(HStackLayout(alignment: .top, spacing: 32))
                     : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
@@ -393,8 +613,7 @@ struct TodayView: View {
                     }
                 }
             }
-        }.padding(wide ? 24 : 16).frame(maxWidth: .infinity, alignment: .leading)
-            .workspacePanel(palette, radius: 20)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func suggestedRow(_ plan: ActivityPlan) -> some View {
@@ -519,15 +738,24 @@ struct TodayView: View {
             .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
     }
 
-    private func summaryLine(_ agenda: DayAgenda, records: [DayEntry], focus: Double) -> some View {
+    private func dayRing(_ agenda: DayAgenda, now: Date) -> some View {
+        let count = agenda.plans.count
         let done = agenda.plans.filter { $0.completedAt != nil }.count
+        let minute = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
+        return TodayRing(palette: palette,
+                         label: state.text(count == 0 ? "now" : "dayDone"),
+                         value: count == 0 ? plannedTime(minute) : "\(done)/\(count)",
+                         fraction: count == 0 ? Double(minute) / 1440 : Double(done) / Double(count),
+                         compact: !wide, paused: state.hasOpenInterval && !state.timer.isRunning)
+    }
+
+    private func summaryLine(_ agenda: DayAgenda, records: [DayEntry], focus: Double, now: Date) -> some View {
         let actual = records.reduce(0.0) { $0 + $1.duration }
         let items = Group {
-            if !agenda.plans.isEmpty {
+            if !wide && !agenda.plans.isEmpty {
                 HStack(spacing: 8) {
-                    ProgressView(value: Double(done), total: Double(agenda.plans.count))
-                        .progressViewStyle(.linear).tint(palette.ink).frame(width: 56)
-                    Text(state.text("dayDone") + " \(done)/\(agenda.plans.count)")
+                    dayRing(agenda, now: now)
+                    Text(state.text("dayDone")).accessibilityHidden(true)
                 }
             }
             if !records.isEmpty {
@@ -1890,7 +2118,7 @@ struct LibraryView: View {
                         ForEach(["all", "match", "saved", "mine"], id: \.self) { Text(state.text($0 == "all" ? "allActivities" : $0)) }
                     }
                     Picker(state.text("category"), selection: $category) {
-                        ForEach(["all"] + categories, id: \.self) { Text(state.text($0)) }
+                        ForEach(["all"] + activityCategories, id: \.self) { Text(state.text($0)) }
                     }
                     if filter == "match" { ContextBar(state: state) }
                     Button(state.text("doneAction")) { showsFilters = false }.keyboardShortcut(.defaultAction)
@@ -1973,10 +2201,10 @@ private struct PastimeEditor: View {
             TextField(state.text("name"), text: Binding(get: { draft.name ?? "" }, set: { draft.name = $0 }))
             TextField(state.text("details"), text: Binding(get: { draft.detail ?? "" }, set: { draft.detail = $0 }))
             Picker(state.text("category"), selection: $draft.category) {
-                ForEach(categories, id: \.self) { Text(state.text($0)) }
+                ForEach(activityCategories, id: \.self) { Text(state.text($0)) }
             }
             Picker(state.text("duration"), selection: $draft.minutes) {
-                ForEach(windows, id: \.self) { Text(state.minutes($0)) }
+                ForEach(activityDurations, id: \.self) { Text(state.minutes($0)) }
             }
             DisclosureGroup(state.text("desktopMVPActivityDetails")) {
                 Picker(state.text("energy"), selection: $draft.energy) {

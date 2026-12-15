@@ -165,8 +165,82 @@ struct FocusPressStyle: ButtonStyle {
     }
 }
 
+// Sweep clockwise from twelve o'clock, keeping the unfilled wave visible.
+struct WaveProgressMask: View, Animatable {
+    var fraction: Double
+    let dimOpacity: Double
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    var body: some View {
+        let dim = Color.white.opacity(dimOpacity)
+        AngularGradient(stops: [
+            .init(color: .white, location: 0),
+            .init(color: .white, location: fraction),
+            .init(color: dim, location: fraction),
+            .init(color: dim, location: 1)
+        ], center: .center, startAngle: .degrees(-90), endAngle: .degrees(270))
+    }
+}
+
+// Keep the wave moving before Start, independently of the timer's checkpoints.
+struct FocusWave: View {
+    private typealias WaveState<Value> = SwiftUI.State<Value>
+    let color: Color
+    let wide: Bool
+    let paused: Bool
+    var cycle: TimeInterval = 8
+    var lineWidth: CGFloat = 0.8
+    @WaveState<Date> private var origin = Date()
+    @WaveState<TimeInterval> private var frozenTime: TimeInterval = 0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { tick in
+            contours(at: paused ? frozenTime : tick.date.timeIntervalSince(origin))
+        }
+        .onChange(of: paused) { _, stopped in
+            if stopped {
+                frozenTime = Date().timeIntervalSince(origin)
+            } else {
+                origin = Date().addingTimeInterval(-frozenTime)
+            }
+        }
+    }
+
+    private func contours(at time: TimeInterval) -> some View {
+        Canvas { context, size in
+            let phase = time * 2 * .pi / cycle
+            let unit = size.height / (wide ? 338 : 326)
+            let extraWidth = max(0, (size.width - size.height) / (2 * unit))
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: unit, y: unit)
+            for layer in 0...23 {
+                let t = Double(layer) / 23
+                var contour = Path()
+                for step in 0..<180 {
+                    let angle = Double(step) * .pi / 90
+                    let twist = angle * 3 + phase + t * 3.8
+                    let ripple = 9 * sin(twist) + 3 * cos(5 * angle - phase + t * 2)
+                    let radius = (wide ? 150.0 : 143.0) + ripple + 12 * (t - 0.5)
+                    let stretch = extraWidth * (0.42 + 0.54 * t)
+                    let point = CGPoint(x: (radius + stretch) * cos(angle), y: radius * sin(angle))
+                    if step == 0 { contour.move(to: point) } else { contour.addLine(to: point) }
+                }
+                contour.closeSubpath()
+                context.stroke(contour, with: .color(color.opacity(0.13 + 0.22 * t)), lineWidth: lineWidth)
+            }
+        }
+    }
+}
+
 struct FocusDial: View {
     @ObservedObject var state: AppState
+    let diameter: CGFloat
+    // Size the glyphs at layout time instead of scaling a rendered text layer.
+    private var scale: CGFloat { diameter / 326 }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
@@ -174,14 +248,15 @@ struct FocusDial: View {
         ZStack {
             switch state.timerFace {
             case .ring: classicFace.transition(.opacity)
-            case .scale: editorialFace.transition(.opacity)
+            case .scale: waveFace.transition(.opacity)
             case .minimal: minimalFace.transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .focuselle(0.26), value: state.timerFace)
-        .frame(width: 326, height: 326)
+        .frame(width: diameter, height: diameter)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.text(state.phaseTitle))
+        .accessibilityHint(state.hasOpenInterval ? state.text(state.intervalStatus) : "")
         .accessibilityValue(Text(Duration.seconds(Int(state.timer.remaining.rounded(.up))).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))
     }
 
@@ -197,67 +272,37 @@ struct FocusDial: View {
                     Circle().fill(palette.accent).frame(width: 5, height: 5)
                 }
 
-                Text(state.text(
-                    state.timer.remaining == 0
-                    ? "completed" : state.phaseTitle
-                ))
-                .font(.system(size: 15, weight: .medium))
+                Text(state.text(state.hasOpenInterval ? state.intervalStatus : state.phaseTitle))
+                .font(.system(size: (15 * scale).rounded(), weight: .medium))
             }
             .foregroundStyle(palette.secondary)
-            .position(x: 163, y: state.timerFace == .scale ? 119 : 96)
+            .position(x: diameter / 2, y: (state.timerFace == .scale ? 108 : 96) * scale)
 
             Text(state.digits)
-                .font(.system(size: state.timerFace == .minimal ? 86 : 70,
-                              weight: .medium,
-                              design: .rounded))
+                .font(state.timerFace == .scale
+                      ? .system(size: (76 * scale).rounded(), weight: .light, design: .rounded)
+                      : .system(size: ((state.timerFace == .ring ? 70 : 86) * scale).rounded(), weight: .medium, design: .rounded))
                 .monospacedDigit()
-                .tracking(-2)
+                .tracking((state.timerFace == .scale ? -1 : -2) * scale)
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                .frame(width: state.timerFace == .minimal ? 266 : 218, height: 102)
+                .frame(width: (state.timerFace == .minimal ? 266 : (state.timerFace == .scale ? 230 : 218)) * scale, height: 102 * scale)
                 .contentTransition(.identity)
-                .position(x: 163, y: state.timerFace == .scale ? 180 : 163)
+                .position(x: diameter / 2, y: (state.timerFace == .scale ? 169 : 163) * scale)
 
 
         }
-        .frame(width: 326, height: 326)
+        .frame(width: diameter, height: diameter)
     }
 
-    private var editorialFace: some View {
+    private var waveFace: some View {
         ZStack {
-            // The scale reads from zero at the left to the full interval at the right.
-            Canvas { context, _ in
-                let center = CGPoint(x: 163, y: 185)
-                let radius: CGFloat = 135
-                let count = 60
-                func point(_ fraction: CGFloat, _ distance: CGFloat) -> CGPoint {
-                    let radians = (150 + fraction * 240) * .pi / 180
-                    return CGPoint(x: center.x + cos(radians) * distance, y: center.y + sin(radians) * distance)
-                }
-                for index in 0...count {
-                    let fraction = CGFloat(index) / CGFloat(count)
-                    let major = index.isMultiple(of: 5)
-                    let filled = fraction <= progressValue && progressValue > 0
-                    var tick = Path()
-                    tick.move(to: point(fraction, radius - (major ? 18 : 10)))
-                    tick.addLine(to: point(fraction, radius))
-                    context.stroke(tick, with: .color(filled ? palette.accent.opacity(major ? 1 : 0.62) : palette.ink.opacity(0.16)),
-                                   style: StrokeStyle(lineWidth: major ? 3 : 2, lineCap: .round))
-                }
-                let marker = point(progressValue, radius + 10)
-                let pointer = Path(ellipseIn: CGRect(x: marker.x - 4, y: marker.y - 4, width: 8, height: 8))
-                context.stroke(pointer, with: .color(palette.accent), lineWidth: 2.5)
-            }
+            FocusWave(color: palette.accent, wide: false,
+                      paused: reduceMotion || (state.hasProgress && !state.timer.isRunning))
+                .mask { WaveProgressMask(fraction: progressValue, dimOpacity: 0.18) }
             sharedFace
-            HStack {
-                Text("0")
-                Spacer()
-                Text(state.minutes(Int(state.timer.duration / 60)))
-            }
-            .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(palette.secondary)
-            .frame(width: 232).position(x: 163, y: 273)
-        }
+        }.frame(width: diameter, height: diameter)
     }
 
     private var minimalFace: some View {
@@ -270,10 +315,10 @@ struct FocusDial: View {
 
                 Capsule()
                     .fill(palette.accent)
-                    .frame(width: 132 * progressValue)
+                    .frame(width: 132 * scale * progressValue)
             }
-            .frame(width: 132, height: 3)
-            .position(x: 163, y: 266)
+            .frame(width: 132 * scale, height: 3 * scale)
+            .position(x: diameter / 2, y: 266 * scale)
         }
     }
 
@@ -286,34 +331,34 @@ struct FocusDial: View {
                         Color.white.opacity(0.06)
                     )
                 )
-                .padding(12)
+                .padding(12 * scale)
 
             Circle()
                 .stroke(
                     palette.accent.opacity(0.10),
-                    lineWidth: 6
+                    lineWidth: 6 * scale
                 )
-                .padding(25)
+                .padding(25 * scale)
 
             Circle()
                 .trim(from: 0, to: progressValue)
                 .stroke(
                     palette.accent,
                     style: StrokeStyle(
-                        lineWidth: 6,
+                        lineWidth: 6 * scale,
                         lineCap: .round
                     )
                 )
                 .rotationEffect(.degrees(-90))
-                .padding(25)
+                .padding(25 * scale)
 
-            Circle().fill(palette.panel).frame(width: 14, height: 14)
-                .overlay(Circle().strokeBorder(palette.accent, lineWidth: 3))
-                .offset(y: -138).rotationEffect(.degrees(360 * progressValue))
+            Circle().fill(palette.panel).frame(width: 14 * scale, height: 14 * scale)
+                .overlay(Circle().strokeBorder(palette.accent, lineWidth: 3 * scale))
+                .offset(y: -138 * scale).rotationEffect(.degrees(360 * progressValue))
             sharedFace
             Text(state.minutes(Int(state.timer.duration / 60)))
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(palette.secondary)
-                .monospacedDigit().position(x: 163, y: 230)
+                .font(.system(size: (15 * scale).rounded(), weight: .medium)).foregroundStyle(palette.secondary)
+                .monospacedDigit().position(x: diameter / 2, y: 230 * scale)
         }
     }
 }
@@ -322,10 +367,18 @@ struct TimerTransport: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
-    var stacked = false
+    enum Layout { case standard, focus, compact }
+    var layout: Layout = .standard
+
+    private func transportStyle(emphasized: Bool) -> WorkspaceActionStyle {
+        WorkspaceActionStyle(palette: palette, emphasized: emphasized,
+                             minimumHeight: layout == .standard ? 40 : 44,
+                             rounded: layout != .standard, compact: layout == .compact)
+    }
+
     var body: some View {
-        if stacked {
-            VStack(spacing: 8) { actions }
+        if layout != .standard {
+            actions
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { actions }.fixedSize()
@@ -334,18 +387,27 @@ struct TimerTransport: View {
         }
     }
 
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        HStack(spacing: 7) {
+            if layout != .standard {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+            }
+            Text(title).fixedSize()
+        }.frame(minWidth: layout == .standard ? nil : (layout == .compact ? 94 : 116))
+    }
+
     @ViewBuilder private var actions: some View {
         let done = state.timer.remaining == 0
         if !done || state.autoAdvance {
             Button { state.toggleTimer() } label: {
-                Text(state.text(state.transportTitle)).fixedSize().frame(maxWidth: stacked ? .infinity : nil)
-            }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, minimumHeight: 40))
+                actionLabel(state.text(state.transportTitle), icon: state.timer.isRunning ? "pause.fill" : "play.fill")
+            }.buttonStyle(transportStyle(emphasized: true))
                 .disabled(!state.storageReady)
         }
         if state.hasOpenInterval {
             Button { state.finishInterval() } label: {
-                Text(state.text(done ? "doneAction" : "finishFocusShort")).fixedSize().frame(maxWidth: stacked ? .infinity : nil)
-            }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: done && !state.autoAdvance, minimumHeight: 40))
+                actionLabel(state.text(done ? "doneAction" : "finishFocusShort"), icon: done ? "checkmark" : "stop.fill")
+            }.buttonStyle(transportStyle(emphasized: done && !state.autoAdvance))
                 .disabled(!state.storageReady)
                 .help(state.text(state.timer.phase == .focus ? "focusEndHelp" : "finishBreak"))
                 .accessibilityLabel(state.text(done ? "doneAction" : state.timer.phase == .focus ? "finishFocusSession" : "finishBreak"))
@@ -359,7 +421,7 @@ struct MiniTimerView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
         VStack(spacing: 17) {
-            Text(state.text(state.timer.remaining == 0 ? "completed" : state.phaseTitle))
+            Text(state.text(state.timer.remaining == 0 ? "completed" : (state.hasOpenInterval ? state.intervalStatus : state.phaseTitle)))
                 .font(.caption).foregroundStyle(.secondary)
             Text(state.digits).font(.system(size: 43, weight: .medium, design: .monospaced)).monospacedDigit()
             TimerTransport(state: state)

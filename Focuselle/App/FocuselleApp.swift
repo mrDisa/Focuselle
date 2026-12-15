@@ -52,7 +52,7 @@ struct FocuselleApp: App {
 
     var body: some Scene {
         Window("Focuselle", id: "main") {
-            WorkspaceView(state: state, showMini: { delegate.showMini(state: state) })
+            FocuselleRoot(state: state, showMini: { delegate.showMini(state: state) })
                 .preferredColorScheme(state.theme.scheme)
                 .environment(\.locale, state.locale)
                 .onAppear {
@@ -77,27 +77,30 @@ struct FocuselleApp: App {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
             }
             CommandMenu(state.text("navigation")) {
-                ForEach(Screen.navigation) { screen in
-                    Button(state.text(screen.titleKey)) {
-                        if screen == .planner { state.openPlanner() }
-                        else { state.screen = screen }
-                        revealMainWindow()
-                    }
+                if !state.showsOnboarding {
+                    ForEach(Screen.navigation) { screen in
+                        Button(state.text(screen.titleKey)) {
+                            if screen == .planner { state.openPlanner() }
+                            else { state.screen = screen }
+                            revealMainWindow()
+                        }
                         .keyboardShortcut(KeyEquivalent(screen.shortcutKey), modifiers: .command)
+                    }
+                    Button(state.text("desktopCatalogSearch")) { state.openPlanner(catalog: true); revealMainWindow() }
+                        .keyboardShortcut("5", modifiers: .command)
+                    Divider()
+                    Button(state.text("desktopPlannerOpen")) { state.openPlanner(); revealMainWindow() }
+                        .keyboardShortcut("p", modifiers: [.command, .shift])
+                    Button(state.text(state.transportTitle)) { state.toggleTimer() }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
                 }
-                Button(state.text("desktopCatalogSearch")) { state.openPlanner(catalog: true); revealMainWindow() }
-                    .keyboardShortcut("5", modifiers: .command)
-                Divider()
-                Button(state.text("desktopPlannerOpen")) { state.openPlanner(); revealMainWindow() }
-                    .keyboardShortcut("p", modifiers: [.command, .shift])
-                Button(state.text(state.transportTitle)) { state.toggleTimer() }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .appSettings) {
                 Button(state.text("settings") + "…") {
                     state.screen = .settings
                     revealMainWindow()
                 }.keyboardShortcut(KeyEquivalent(Screen.settings.shortcutKey), modifiers: .command)
+                    .disabled(state.showsOnboarding)
             }
         }
 

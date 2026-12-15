@@ -18,6 +18,7 @@ struct AppearanceTests {
         defaults.set("dark", forKey: "theme")
         defaults.set("ru", forKey: "language")
         let bundle = Bundle(path: ProcessInfo.processInfo.environment["FOCUS_BUILD_APP"] ?? root.appendingPathComponent(".build/Focuselle.app").path)!
+        try testWelcome(bundle: bundle, temporary: temporary)
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
         precondition(Screen.navigation == [.home, .planner, .focus, .activity])
         precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
@@ -84,6 +85,22 @@ struct AppearanceTests {
         limits = try JSONDecoder().decode(DayBook.self, from: legacy)
         let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: date)!
         precondition(limits.dayEnd(date) == nextDay)
+        var habits = limits
+        let reading = state.catalog.items[0]
+        habits.setHabit(reading.id, enabled: true)
+        habits.setHabit(reading.id, enabled: true)
+        habits.toggleHabitCheck(reading.id, on: date)
+        habits = try JSONDecoder().decode(DayBook.self, from: JSONEncoder().encode(habits))
+        precondition(habits.habitIDs == [reading.id] && habits.history.isEmpty && habits.plans(on: date).isEmpty)
+        precondition(habits.habitDays(since: date)[reading.id] == [LocalDay.string(date)])
+        habits.toggleHabitCheck(reading.id, on: date)
+        precondition(habits.habitDays(since: date)[reading.id]?.isEmpty == true)
+        let habitPlan = ActivityPlan(item: reading, day: LocalDay.string(date))
+        precondition(habits.savePlan(habitPlan) && habits.recordPlan(habitPlan.id, minutes: 15, goalID: "reading", now: date))
+        precondition(habits.habitDays(since: date)[reading.id] == [LocalDay.string(date)])
+        precondition(habits.habitDays(since: nextDay)[reading.id]?.isEmpty != false)
+        habits.setHabit(reading.id, enabled: false)
+        precondition(habits.habitIDs == [] && habits.history.count == 1 && habits.history.first?.planID == habitPlan.id)
         limits.dayEndMinutes = 0
         precondition(limits.dayEnd(date) == nextDay && limits.dayEndMinutes == 1440)
         var lastSlot = ActivityPlan(item: state.catalog.items[0], day: LocalDay.string(date), startMinute: 1430)
@@ -160,6 +177,57 @@ struct AppearanceTests {
         precondition(state.text("start") == "Start", "English fallback")
         print("Appearance/localization: saved preferences, locale matching and \(entries.count) strings × \(AppLanguage.allCases.count) languages passed")
     }
+    @MainActor static func testWelcome(bundle: Bundle, temporary: URL) throws {
+        let suite = "dev.focuselle.welcome." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = temporary.appendingPathComponent("welcome.sqlite")
+        func open() -> AppState { AppState(defaults: defaults, storageURL: url, resourceBundle: bundle) }
+        let first = open()
+        precondition(first.showsOnboarding && !first.activity.enabled)
+        let state = open()
+        precondition(state.showsOnboarding, "Interrupted setup must survive day-book migration")
+        var skipped = WelcomeDraft(day: state.day)
+        skipped.interests = ["work"]
+        skipped.window = 5
+        skipped.goal.title = "Discard"
+        skipped.habits = ["move1"]
+        for _ in 0..<4 { skipped.skip(day: state.day) }
+        precondition(skipped.step == .preview && skipped.interests.isEmpty && skipped.window == state.day.window)
+        precondition(skipped.goalTitle.isEmpty && skipped.habits.isEmpty)
+        state.closeOnboarding()
+        precondition(!open().showsOnboarding && state.goals.isEmpty && state.day.habitIDs == nil)
+        var draft = WelcomeDraft(day: state.day)
+        draft.interests = ["move"]
+        draft.endMinutes = 1320
+        draft.window = 15
+        draft.goal.title = " Walk "
+        draft.toggleHabit("move1")
+        draft.toggleHabit("learn1")
+        draft.planned.insert("move1")
+        draft.linked.insert("move1")
+        precondition(draft.suggestions(state.pastimes).first?.category == "move")
+        precondition(!state.finishOnboarding(draft) && state.day.plans(on: .now).isEmpty)
+        draft.step = .preview
+        precondition(state.finishOnboarding(draft))
+        let saved = open()
+        precondition(!saved.showsOnboarding && saved.day.configured && saved.day.interests == ["move"])
+        precondition(saved.day.dayEndMinutes == 1320 && saved.day.window == 15)
+        precondition(saved.day.habitIDs == ["move1", "learn1"] && saved.day.history.isEmpty)
+        precondition(saved.goals.count == 1 && saved.goals.first?.title == "Walk")
+        precondition(saved.day.goalAssignments == ["move1": draft.goal.id])
+        precondition(saved.day.plans(on: .now).map { $0.item.id } == ["move1"])
+        var repeatSetup = WelcomeDraft(day: saved.day)
+        repeatSetup.step = .preview
+        repeatSetup.planned.insert("move1")
+        precondition(saved.finishOnboarding(repeatSetup) && saved.day.plans(on: .now).count == 1)
+        defaults.removeObject(forKey: "onboardingPending")
+        precondition(!open().showsOnboarding)
+        defaults.set(try JSONEncoder().encode(DayBook()), forKey: "dayBook.v1")
+        let old = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("old.sqlite"), resourceBundle: bundle)
+        precondition(!old.showsOnboarding, "Existing profiles must not see setup on update")
+    }
+
     @MainActor static func contrast(_ first: Color, _ second: Color) -> Double {
         func luminance(_ color: Color) -> Double {
             let rgb = NSColor(color).usingColorSpace(.sRGB)!

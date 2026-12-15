@@ -54,7 +54,7 @@ enum TimerFace: String, CaseIterable {
     var title: String {
         switch self {
         case .ring: "Ring"
-        case .scale: "Scale"
+        case .scale: "Wave"
         case .minimal: "Minimal"
         }
     }
@@ -62,7 +62,7 @@ enum TimerFace: String, CaseIterable {
         guard language == "ru" else { return title }
         switch self {
         case .ring: return "Кольцо"
-        case .scale: return "Шкала"
+        case .scale: return "Волна"
         case .minimal: return "Минимал"
         }
     }
@@ -101,6 +101,13 @@ final class AppState: ObservableObject {
     let browser: BrowserActivity
     let updates = UpdateController()
     let catalog: DayCatalog
+    @Published var showsOnboarding = false
+
+    func closeOnboarding() {
+        defaults.set(false, forKey: "onboardingPending")
+        showsOnboarding = false
+    }
+
     @Published var dayError = false
     @Published var day: DayBook {
         didSet {
@@ -200,7 +207,17 @@ final class AppState: ObservableObject {
                                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.commandHeld = false }
         }
+        // Migration writes a day book even on first launch. Remember an unfinished
+        // setup separately, without treating existing installations as new.
+        let url = storageURL ?? (try? FocusStore.defaultURL())
+        let fresh = saved == nil && url.map { !FileManager.default.fileExists(atPath: $0.path) } == true
+        let pending = defaults.object(forKey: "onboardingPending") as? Bool ?? fresh
         openStorage()
+        if pending && storageReady && !dayError && !day.configured && goals.isEmpty &&
+            tasks.isEmpty && sessions.isEmpty && day.active == nil && !hasOpenInterval {
+            defaults.set(true, forKey: "onboardingPending")
+            showsOnboarding = true
+        }
         browser.setActivityEnabled(activity.enabled)
         activity.browserSnapshot = { [weak self] id, date in self?.browser.snapshot(for: id, at: date) }
         activity.trackingChanged = { [weak self] value in self?.browser.setActivityEnabled(value) }
@@ -673,14 +690,20 @@ final class AppState: ObservableObject {
         try refreshDailyGoalPlans()
     }
 
-    private func refreshDailyGoalPlans(now: Date = Date()) throws {
+    func goalPlansForToday(now: Date) -> [DailyGoalPlan] {
         let key = LocalDay.string(now)
         let range = ReportRange.make(period: .today, now: now, customStart: now, customEnd: now)
-        let plans = goals.map { goal in
-            let progress = GoalProgress(goal: goal, tasks: tasks, sessions: goalProgressSessions, activity: goalActivity, now: now, reporting: range)
+        let entries = goalProgressSessions
+        return goals.map { goal in
+            let progress = GoalProgress(goal: goal, tasks: tasks, sessions: entries, activity: goalActivity, now: now, reporting: range)
             return DailyGoalPlan(day: key, goalID: goal.id, title: goal.title,
                                  targetSeconds: Double(goal.targetMinutes) * 60 / (goal.period == .day ? 1 : 7), seconds: progress.seconds)
         }.sorted { $0.goalID < $1.goalID }
+    }
+
+    private func refreshDailyGoalPlans(now: Date = Date()) throws {
+        let key = LocalDay.string(now)
+        let plans = goalPlansForToday(now: now)
         if plans != dailyGoalPlans.filter({ $0.day == key }).sorted(by: { $0.goalID < $1.goalID }) {
             try store?.saveDailyGoalPlans(plans, day: key)
             dailyGoalPlans = dailyGoalPlans.filter { $0.day != key } + plans

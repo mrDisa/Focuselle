@@ -77,6 +77,38 @@ struct DayBook: Codable {
     var activityPlans: [ActivityPlan]?
     var goalAssignments: [String: String]?
     var migratedActivityPlanner: Bool?
+    // Optional for day books saved before habits were introduced.
+    var habitIDs: [String]?
+    var habitChecks: [String: Set<String>]?
+
+    mutating func setHabit(_ id: String, enabled: Bool) {
+        var ids = habitIDs ?? []
+        if enabled {
+            if !ids.contains(id) { ids.append(id) }
+        } else {
+            ids.removeAll { $0 == id }
+        }
+        habitIDs = ids
+    }
+
+    mutating func toggleHabitCheck(_ id: String, on date: Date) {
+        guard habitIDs?.contains(id) == true else { return }
+        let key = LocalDay.string(date)
+        var checks = habitChecks ?? [:]
+        if checks[id]?.remove(key) == nil { checks[id, default: []].insert(key) }
+        habitChecks = checks
+    }
+
+    // A check records consistency only. Activity time still comes from history.
+    func habitDays(since start: Date) -> [String: Set<String>] {
+        let ids = Set(habitIDs ?? [])
+        guard !ids.isEmpty else { return [:] }
+        var days = habitChecks ?? [:]
+        for entry in history where entry.start >= start && ids.contains(entry.item.id) {
+            days[entry.item.id, default: []].insert(LocalDay.string(entry.start))
+        }
+        return days
+    }
 
     func plans(on date: Date) -> [ActivityPlan] {
         let day = LocalDay.string(date)

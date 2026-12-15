@@ -312,15 +312,18 @@ struct WorkspaceActionStyle: ButtonStyle {
     let palette: FocusPalette
     var emphasized = false
     var minimumHeight: CGFloat = 36
+    var rounded = false
+    var compact = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14, weight: emphasized && palette.isClassic ? .semibold : .medium))
-            .padding(.horizontal, emphasized && palette.isClassic ? 20 : 12)
+            .font(.system(size: compact ? 13 : 14, weight: emphasized && palette.isClassic ? .semibold : .medium))
+            .padding(.horizontal, compact ? 8 : (!rounded && emphasized && palette.isClassic ? 20 : 12))
             .frame(minHeight: minimumHeight).contentShape(Rectangle())
             .foregroundStyle(emphasized ? palette.buttonInk : palette.ink)
-            .background(emphasized ? palette.accent : palette.elevated, in: palette.actionShape)
+            .background(emphasized ? palette.accent : (rounded ? palette.panel : palette.elevated),
+                        in: rounded ? FocusControlShape(softRectangle: false) : palette.actionShape)
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.48)
     }
 }

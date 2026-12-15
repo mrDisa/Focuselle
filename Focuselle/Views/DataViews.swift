@@ -1154,7 +1154,7 @@ struct GoalPlanView: View {
 
 }
 
-private func planPercent(_ score: Double) -> String {
+func planPercent(_ score: Double) -> String {
     if score > 0 && score < 0.01 { return "<1%" }
     return "\(Int(score * 100))%"
 }
