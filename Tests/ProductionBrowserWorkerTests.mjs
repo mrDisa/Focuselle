@@ -30,7 +30,7 @@ test('production extension stays off until consent, projects only hostnames, cle
  assert.ok(sent.some(value=>value.domain==='docs.example.com'));
  assert.ok(sent.every(value=>!JSON.stringify(value).includes('secret')&&!JSON.stringify(value).includes('private title')));
  assert.deepEqual(Object.keys(savedSession).sort(),['bridgeError','connected','status']);
- assert.equal(savedSession.bridgeError,null);
+ assert.equal(savedSession.bridgeError,null,'Successful handshake clears diagnostics without storing tab data');
  const before=reads;
  window={...window,incognito:true}; await refresh();
  assert.equal(reads,before,'Private windows must not even query tabs');

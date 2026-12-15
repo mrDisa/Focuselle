@@ -84,7 +84,23 @@ struct WebsitePlanRestrictionTests {
         tracker.pauseRestrictions(false)
         tracker.setRestriction(minutes: nil, window: day, for: app)
         try check(tracker.isLimited(app, at: at(20, 0)) && !tracker.isLimited(app, at: at(10, 0)), "Schedule enforces independently of a daily budget")
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
+        let blocked = Calendar.current.date(bySettingHour: 20, minute: 0, second: 0, of: tomorrow)!
+        tracker.allowTemporarily(true, for: app, at: blocked)
+        try check(tracker.restrictionState(for: app, at: blocked).reason == .temporaryException, "Tracker exposes the same exception decision as enforcement")
+        try check(!tracker.isLimited(app, at: blocked.addingTimeInterval(599)) && tracker.isLimited(app, at: blocked.addingTimeInterval(600)), "Tracker respects the exact exception boundary")
         tracker.shutdown()
+        let restarted = ActivityTracker(defaults: defaults, url: activityURL, source: { ActivitySample(date: now, uptime: 0, status: "active", bundleID: app) }, systemEvents: false)
+        restarted.start()
+        try check(restarted.restrictionState(for: app, at: blocked).reason == .temporaryException, "App exception survives a tracker restart")
+        restarted.allowTemporarily(false, for: app)
+        try check(restarted.isLimited(app, at: blocked), "Ending an exception restores the saved schedule")
+        restarted.allowTemporarily(true, for: "com.apple.systempreferences")
+        try check(restarted.ledger.restrictionExceptions["com.apple.systempreferences"] == nil, "Protected applications cannot acquire an exception rule")
+        restarted.allowTemporarily(true, for: app, at: blocked)
+        restarted.setRestriction(minutes: nil, window: nil, for: app)
+        try check(restarted.ledger.restrictionExceptions[app] == nil && !restarted.isLimited(app, at: blocked), "Removing all rules also removes the exception")
+        restarted.shutdown()
         print("PASS: website privacy/freshness, browser selection, rule conflicts, historical plans, theme scores, allowed hours and non-destructive restriction pause")
     }
 }

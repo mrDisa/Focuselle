@@ -1,20 +1,12 @@
-name: Build Focuselle and deploy landing
+name: Verify signed Focuselle release and deploy landing
 
+# Release archives are built and signed on the owner's Mac. The local publisher
+# dispatches this workflow only after the immutable GitHub assets exist.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Focuselle/**'
-      - 'scripts/**'
-      - 'Tests/**'
-      - 'landing/dist/**'
-      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: github-pages
@@ -22,8 +14,6 @@ concurrency:
 
 jobs:
   build:
-    permissions:
-      contents: write
     runs-on: macos-15
     steps:
       - name: Check out source
@@ -34,24 +24,15 @@ jobs:
         run: ./scripts/test.sh
       - name: Download verified official Sparkle SDK
         run: ./scripts/prepare-sparkle.sh --refresh
-      - name: Build installer
-        run: ./scripts/package-dmg.sh
-      - name: Prepare release signing
+      - name: Build source for validation only
+        run: ./scripts/build.sh
+      - name: Download immutable locally signed release
         env:
           GH_TOKEN: ${{ github.token }}
-          FOCUS_UPDATE_SIGNING_KEY_B64: ${{ secrets.FOCUS_UPDATE_SIGNING_KEY_B64 }}
-        run: ./scripts/prepare-ci-signing.sh
-      - name: Build signed in-app update and appcast
-        run: ./scripts/package-update.sh
-      - name: Remove temporary signing keys
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/focuselle-signing-$GITHUB_RUN_ID"
-      - name: Verify packaged app, signed update and download metadata
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/download-signed-release.sh
+      - name: Verify installer, public update signature and download metadata
         run: ./scripts/verify-release.sh
-      - name: Publish immutable update assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/publish-github-release.sh
       - name: Upload landing and verified installer
         uses: actions/upload-pages-artifact@v3
         with:
@@ -61,6 +42,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

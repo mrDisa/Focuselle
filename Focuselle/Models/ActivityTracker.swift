@@ -127,7 +127,7 @@ final class ActivityTracker: ObservableObject {
         do {
             if FileManager.default.fileExists(atPath: url.path) {
                 ledger = try JSONDecoder().decode(ActivityLedger.self, from: Data(contentsOf: url))
-                guard ledger.version == 3 else { throw CocoaError(.fileReadUnknown) }
+                guard ledger.version == 4 else { throw CocoaError(.fileReadUnknown) }
                 let previousCount = ledger.days.count
                 ledger.retainRecentDays(now: Date())
                 pruned = ledger.removeSelfFromHistory() || ledger.days.count != previousCount
@@ -274,27 +274,38 @@ final class ActivityTracker: ObservableObject {
         if value.uptime - lastSave >= 60 { save(); lastSave = value.uptime }
     }
 
-    func isLimited(_ id: String, at date: Date) -> Bool {
-        guard enabled, !error, !Self.protectedAppIDs.contains(id), !ledger.excluded.contains(id) else { return false }
-        if let until = ledger.restrictionsPausedUntil, date < until { return false }
-        if let window = ledger.allowedWindows[id], !window.contains(date) { return true }
-        guard let minutes = ledger.dailyLimits[id] else { return false }
-        return (ledger.days[ActivityLedger.key(date)]?.applications[id] ?? 0) >= Double(minutes) * 60
+    func restrictionState(for id: String, at date: Date) -> AppRestrictionState {
+        guard enabled, !error else { return .init(reason: .inactive) }
+        guard !Self.protectedAppIDs.contains(id) else { return .init(reason: .available) }
+        return ledger.restrictionState(for: id, at: date)
     }
+
+    func isLimited(_ id: String, at date: Date) -> Bool { restrictionState(for: id, at: date).isBlocked }
 
     func setRestriction(minutes: Int?, window: AppAllowedWindow?, for id: String) {
         guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
         refresh(reminders: false)
         ledger.dailyLimits[id] = minutes.map { min(1440, max(1, $0)) }
         ledger.allowedWindows[id] = window.flatMap { $0.valid ? $0 : nil }
+        if ledger.dailyLimits[id] == nil && ledger.allowedWindows[id] == nil { ledger.restrictionExceptions.removeValue(forKey: id) }
         if blockedAppID == id { releaseShield() }
         clearReminder(); save()
         refresh(reminders: false)
     }
 
-    func pauseRestrictions(_ pause: Bool) {
-        ledger.restrictionsPausedUntil = pause ? Date().addingTimeInterval(600) : nil
-        releaseShield(); save()
+    func allowTemporarily(_ allow: Bool, for id: String, at date: Date = Date()) {
+        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id),
+              ledger.dailyLimits[id] != nil || ledger.allowedWindows[id] != nil else { return }
+        refresh(reminders: false)
+        ledger.restrictionExceptions[id] = allow ? date.addingTimeInterval(600) : nil
+        if blockedAppID == id { releaseShield() }
+        clearReminder(); save(wait: true)
+        refresh()
+    }
+
+    func pauseRestrictions(_ pause: Bool, at date: Date = Date()) {
+        ledger.restrictionsPausedUntil = pause ? date.addingTimeInterval(600) : nil
+        releaseShield(); save(wait: true)
         refresh()
     }
 
