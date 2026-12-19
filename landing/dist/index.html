@@ -1,39 +1,103 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" id="top">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Focuselle — время для главного</title>
-<meta name="description" content="Планировщик, цели и Pomodoro для Mac. Планируй день, сохраняй время фокуса и смотри свой прогресс. Локально, без аккаунта.">
-<meta name="theme-color" content="#f6f6f2"><link rel="icon" href="assets/app-icon.png"><link rel="stylesheet" href="style.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focuselle — планировщик и таймер фокуса для Mac</title>
+<meta name="description" content="Focuselle для Mac: план дня, таймер фокуса и история занятий. Попробуй таймер прямо на сайте. Приложение работает локально, без аккаунта.">
+<meta name="theme-color" content="#eae8df"><link rel="icon" href="assets/app-icon.png"><link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
 </head>
 <body>
-<header class="topbar wrap">
-<a class="brand" href="#" aria-label="Focuselle — главная"><img src="assets/app-icon.png" width="30" height="30" alt="">FOCUSELLE</a>
-<nav aria-label="Основная навигация"><a href="#rhythm">Твой ритм</a><a href="#inside">Внутри Focuselle</a><a href="#questions">Вопросы</a></nav>
-<a class="nav-download" href="#download">Скачать для Mac</a>
+<a class="skip" href="#main">К содержанию</a>
+<header class="wrap topbar">
+<a class="brand" href="#top"><img src="assets/app-icon.png" width="36" height="36" alt="">Focuselle</a>
+<nav aria-label="Разделы"><a href="#rhythm">Таймер</a><a href="#inside">Интерфейс</a><a href="#questions">Вопросы</a></nav>
+<div class="topbar-actions"><a class="header-web" href="./mobile/">Веб-версия</a><a class="header-download" href="#download">Для Mac <span aria-hidden="true">↘</span></a></div>
 </header>
-<main>
+<main id="main">
 <section class="hero wrap" aria-labelledby="hero-title">
-<div class="eyebrow"><span>СОЗДАНО ДЛЯ MAC.</span><span>ОСТАЛЬНОЕ МОЖЕТ ПОДОЖДАТЬ.</span></div>
-<h1 id="hero-title">ВРЕМЯ<br>ДЛЯ <span class="outline-word">ГЛАВНОГО.</span></h1>
-<div class="hero-sculpture"><img src="assets/f-sculpture.png" alt="Объёмная серебристая буква F — символ Focuselle" width="1024" height="1024" fetchpriority="high"></div>
-<div class="hero-bottom"><p>Составь план на день.<br>Выбери занятие и начни.<br>Вечером посмотри, куда ушло время.</p><div class="hero-action"><a class="button dark" href="downloads/Focuselle-1.1.0-arm64.dmg" download>Скачать Focuselle <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg></a><span class="download-caption">Бесплатно · macOS 14+ · Apple Silicon</span></div><p class="hero-note">Меньше переключений.<br>Больше присутствия.</p></div>
+<div class="intro">
+<p class="index"><i></i> Таймер и планировщик</p>
+<h1 id="hero-title">Выбери одно дело.<br>Начни.</h1>
+<p class="lede">Составь план дня, запусти фокус на выбранном занятии и вечером посмотри, куда ушло время. Без аккаунта.</p>
+<div class="hero-actions"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать для Mac <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><a class="inline" href="#rhythm" aria-label="Попробовать таймер">Попробовать <span aria-hidden="true">↘</span></a></div>
+<p class="requirements">Бесплатно · macOS 14+ · Apple Silicon</p>
+</div>
+<figure class="instrument" id="rhythm" aria-label="Интерактивная демонстрация таймера">
+<div class="instrument-body">
+<div class="instrument-top"><span><span class="live-dot" aria-hidden="true"></span> Focuselle</span><span class="readout-label">Демо таймера</span></div>
+<div class="stage" data-phase="work" data-state="ready">
+<div class="readout"><strong id="clock" role="timer" aria-live="off">25:00</strong><span id="phase" role="status">Фокус · готово к старту</span></div>
+<div class="model-scene" aria-hidden="true">
+<svg class="model-static" viewBox="0 0 310 280" aria-hidden="true">
+<defs>
+<linearGradient id="case-light" x2=".95" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#b3bfbe"/><stop offset=".42" stop-color="#647173"/><stop offset=".69" stop-color="#354041"/><stop offset="1" stop-color="#718182"/></linearGradient>
+<linearGradient id="rim-light" x2="1" y2=".9" gradientUnits="objectBoundingBox"><stop stop-color="#d8e0de"/><stop offset=".55" stop-color="#83908f"/><stop offset="1" stop-color="#b0bdbb"/></linearGradient>
+<linearGradient id="dial-dark" x2=".9" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#2a3835"/><stop offset="1" stop-color="#121918"/></linearGradient>
+<radialGradient id="shadow-ground"><stop stop-color="#000" stop-opacity=".85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="149" cy="229" rx="129" ry="27" fill="url(#shadow-ground)"/>
+<g transform="translate(145 134) rotate(-17)">
+<path d="M-104 41C-135 18-118-40-71-75C-17-115 55-107 93-83L116-49C148-13 104 54 59 81C3 113-59 106-84 74Z" fill="url(#case-light)"/>
+<path d="M-105 43C-74 74-13 80 46 49C86 28 116-5 116-45" fill="none" stroke="#1b2627" stroke-width="4" opacity=".8"/>
+<ellipse cx="-8" cy="-12" rx="114" ry="86" transform="rotate(-14)" fill="url(#rim-light)" stroke="#d7dddb"/>
+<ellipse cx="-8" cy="-12" rx="101" ry="77" transform="rotate(-14)" fill="#4d5b5b" stroke="#263332"/>
+<ellipse cx="-8" cy="-12" rx="94" ry="71" transform="rotate(-14)" fill="url(#dial-dark)" stroke="#102020"/>
+<ellipse cx="-8" cy="-12" rx="83" ry="61" transform="rotate(-14)" fill="none" stroke="#a8b7b0" stroke-width="3.3" stroke-dasharray=".9 6.6"/>
+<ellipse cx="-8" cy="-12" rx="65" ry="48" transform="rotate(-14)" fill="none" stroke="#53675e" stroke-width="2.2"/>
+<circle cx="-24" cy="-57" r="3" fill="var(--model-detail,#9ccec0)"/>
+<ellipse cx="-8" cy="-12" rx="34" ry="24" transform="rotate(-14)" fill="#263330" stroke="#54665f"/>
+<path d="M-18-27H1V-22H-12V-15H-2V-10H-12V3H-18Z" fill="#c8d2ca" transform="translate(-1 0) rotate(-9)"/>
+</g></svg>
+<canvas id="timer-model" aria-hidden="true"></canvas>
+</div>
+<button type="button" class="model-view" id="model-view" aria-label="Разбор 3D-модели" aria-pressed="false" title="Разобрать 3D-модель" hidden><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9l8-4.5Z M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>3D</span></button>
+<div class="stage-progress" id="stage-progress" aria-hidden="true"></div>
+</div>
+<div class="instrument-controls" hidden>
+<div class="presets" role="group" aria-label="Режим: минуты фокуса и перерыва">
+<button type="button" data-work="25" data-rest="5" aria-pressed="true" aria-label="25 минут фокуса, 5 минут отдыха">25 / 5</button>
+<button type="button" data-work="50" data-rest="10" aria-pressed="false" aria-label="50 минут фокуса, 10 минут отдыха">50 / 10</button>
+<button type="button" data-work="90" data-rest="10" aria-pressed="false" aria-label="90 минут фокуса, 10 минут отдыха">90 / 10</button>
+</div>
+<div class="transport">
+<button type="button" class="demo-primary" id="toggle"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path id="toggle-glyph" d="M9 5l11 7-11 7z"/></svg><span id="toggle-label">Начать</span></button>
+<button type="button" class="demo-reset" id="reset" aria-label="Сбросить таймер" title="Сбросить таймер"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button>
+</div>
+</div>
+</div>
+<figcaption><span>Демо · 3D-модель таймера</span><span>Не сохраняет сессии</span></figcaption>
+</figure>
 </section>
-<div class="ticker" aria-hidden="true"><span>ОДНА ЗАДАЧА</span><i>✳</i><span>ОДИН ИНТЕРВАЛ</span><i>✳</i><span>ТВОЁ ВНИМАНИЕ</span><i>✳</i><span>ОДНА ЗАДАЧА</span><i>✳</i><span>ОДИН ИНТЕРВАЛ</span></div>
-<section class="rhythm wrap" id="rhythm">
-<div class="section-intro"><span class="eyebrow">БЕЗ ГОНКИ. В СВОЁМ ТЕМПЕ.</span><h2>Большие дела<br>начинаются<br>с тихого «начать».</h2><p>Открой проект. Закрой лишнюю вкладку.<br>Остальное Focuselle возьмёт на себя: отсчитает время, напомнит об отдыхе и вернёт к работе.</p></div>
-<div class="rhythm-demo"><div class="demo-top"><span>ВЫБЕРИ СВОЙ РИТМ</span><span>ФОКУС / ОТДЫХ</span></div><div class="rhythm-tabs" role="group" aria-label="Демонстрация режимов таймера"><button class="active" data-work="25" data-rest="5" aria-pressed="true">25 / 5</button><button data-work="50" data-rest="10" aria-pressed="false">50 / 10</button><button data-work="90" data-rest="10" aria-pressed="false">90 / 10</button></div><div class="demo-clock"><span class="demo-phase">ВРЕМЯ СОСРЕДОТОЧИТЬСЯ</span><strong id="demo-time">25:00</strong><span class="demo-copy" id="demo-copy">25 минут на главное. 5 минут на себя.</span></div><div class="demo-bottom"><span>СОХРАНЯЙ И НАСТРАИВАЙ СВОИ ИНТЕРВАЛЫ.</span><span>ЭТО ДЕМОНСТРАЦИЯ РЕЖИМОВ</span></div></div>
+<section class="inside wrap" id="inside" aria-labelledby="inside-title">
+<header class="section-title"><p class="index"><i></i> Как это работает</p><h2 id="inside-title">План, фокус, итоги.</h2><p>Три шага в одном приложении. Выбери занятие, выдели на него время и посмотри результат.</p></header>
+<div class="proof">
+<figure class="workspace"><img src="assets/workspace.png" alt="Реальный интерфейс Focuselle для Mac: календарь, план дня и каталог занятий" width="936" height="740" loading="lazy" decoding="async"><figcaption>Focuselle для Mac · пример плана на демонстрационных данных</figcaption></figure>
+<ol class="steps">
+<li><span>01</span><div><h3>Составь план</h3><p>Добавь своё занятие или выбери готовое. Укажи время начала или оставь дело без привязки к часу.</p></div></li>
+<li><span>02</span><div><h3>Включи фокус</h3><p>Запусти интервал из плана или отдельно. Мини-таймер остаётся на виду, пока ты работаешь в другом окне.</p></div></li>
+<li><span>03</span><div><h3>Посмотри прогресс</h3><p>Сравни дни, проверь цели и узнай, сколько времени ушло на занятия по плану и вне его.</p></div></li>
+</ol>
+</div>
+<div class="mobile-entry"><div><h3>Открыть на телефоне</h3><p>Focuselle можно открыть в браузере и добавить на главный экран.</p></div><a class="button mobile-entry-link" href="./mobile/">Открыть веб-приложение <span aria-hidden="true">↗</span></a></div>
+<aside class="local-note"><div><p class="index"><i></i> По твоему выбору</p><h3>Данные остаются на Mac.</h3></div><p>Регистрация не нужна. Фокус, план и история работают локально. Учёт времени в приложениях можно включить отдельно, поставить на паузу или очистить.</p></aside>
 </section>
-<section class="inside wrap" id="inside">
-<div class="section-heading"><div><span class="eyebrow">ЗНАКОМЫЙ MAC. НОВЫЙ ФОКУС.</span><h2>Ничего лишнего.<br>Всё на своём месте.</h2></div><p>Добавляй занятия в план.<br>Назначай время или оставляй его свободным.<br>Следи за прогрессом по целям.</p></div>
-<div class="app-stage"><div class="stage-caption"><span>FOCUSELLE / MACOS</span><span>CLASSIC · ПЛАНИРОВЩИК</span></div><img src="assets/workspace.png" alt="Планировщик Focuselle с расписанием и открытым каталогом занятий" width="936" height="740" loading="lazy"><div class="stage-note">Реальный интерфейс приложения. Пример плана дня на демонстрационных данных.</div></div>
-<div class="feature-rows"><article><span class="feature-symbol" aria-hidden="true">◷</span><h3>Твой ритм для важной цели</h3><p>25/5, 50/10, 90/10 или свои интервалы. Запускай таймер отдельно или привяжи сессию к цели.</p></article><article><span class="feature-symbol" aria-hidden="true">▦</span><h3>План, который рядом</h3><p>Добавь сразу несколько занятий. На экране «Сегодня» видно, что успеешь до следующего события.</p></article><article><span class="feature-symbol" aria-hidden="true">▥</span><h3>Прогресс за твой период</h3><p>Сегодня, семь дней, месяц или свои даты. Смотри историю фокуса и движение к дневным и недельным целям.</p></article></div>
-<div class="activity-note"><div><span class="eyebrow">АКТИВНОСТЬ — ПО ТВОЕМУ ВЫБОРУ.</span><h3>Понять, куда уходит время.</h3></div><p>Добровольный учёт приложений показывает время по приложениям и категориям. Его можно поставить на паузу, исключить приложение, выгрузить или удалить историю. Данные остаются на Mac.</p></div>
+<section class="faq wrap" id="questions" aria-labelledby="faq-title">
+<header class="section-title"><p class="index"><i></i> Перед установкой</p><h2 id="faq-title">Частые вопросы.</h2></header>
+<div class="faq-list">
+<details><summary>Подойдёт ли моему Mac?<span aria-hidden="true"></span></summary><p>Сборка работает на Mac с Apple Silicon (M1 и новее) и macOS 14 или новее. Версии для Intel пока нет.</p></details>
+<details><summary>Это бесплатно?<span aria-hidden="true"></span></summary><p>Да, текущую версию можно использовать бесплатно. Исходный код открыт на <a href="https://github.com/mrDisa/Focuselle">GitHub</a>.</p></details>
+<details><summary>Нужен ли интернет?<span aria-hidden="true"></span></summary><p>Интернет нужен для скачивания и проверки обновлений. Таймер, план, цели и история работают локально. В этой версии нет облачной синхронизации.</p></details>
+<details id="install"><summary>Как установить Focuselle?<span aria-hidden="true"></span></summary><p>Открой .dmg и перенеси Focuselle в папку «Программы». Это ранняя сборка с локальной подписью, без нотариального заверения Apple: macOS может не разрешить её запуск. Подпись встроенного обновления не заменяет нотариальное заверение Apple.</p></details>
+<details><summary>Focuselle блокирует сайты?<span aria-hidden="true"></span></summary><p>В этой версии нет блокировки сайтов. Таймер, план и учёт времени в приложениях не требуют доступа к вкладкам браузера.</p></details>
+<details><summary>Что будет с таймером, если закрыть окно?<span aria-hidden="true"></span></summary><p>Пока приложение работает, таймер остаётся в строке меню. Во время сна Mac интервал ставится на паузу. После перезапуска приложения сохранённый интервал можно продолжить вручную.</p></details>
+</div>
 </section>
-<section class="quiet wrap"><span class="eyebrow">ПРОСТРАНСТВО ДЛЯ ТВОИХ МЫСЛЕЙ.</span><h2>Внимание —<br>тоже забота<br><em>о себе.</em></h2><div class="quiet-details"><p>Без регистрации.<br>Без обязательств.<br>Твои планы остаются на твоём Mac.</p><p>Мини-таймер поверх окон.<br>Пауза во время сна Mac.<br>Продолжение, когда ты готов.</p></div></section>
-<section class="faq wrap" id="questions"><div class="faq-title"><span class="eyebrow">НЕСКОЛЬКО ОТВЕТОВ.</span><h2>До первого<br>«начать».</h2></div><div class="faq-list"><details open><summary>Подойдёт ли моему Mac?<span>+</span></summary><p>Эта сборка — для Mac с Apple Silicon (M1 и новее) и macOS 14 или новее. Сборки для Intel пока нет.</p></details><details><summary>Это бесплатно?<span>+</span></summary><p>Да. Текущую версию можно использовать бесплатно. Исходный код открыт на <a href="https://github.com/mrDisa/Focuselle" target="_blank" rel="noopener">GitHub</a>.</p></details><details><summary>Нужен ли аккаунт или интернет?<span>+</span></summary><p>Аккаунт не нужен. Цели, занятия, таймер и история работают локально. Для скачивания и проверки обновлений нужен интернет. Облачной синхронизации в этой версии нет.</p></details><details><summary>Как установить приложение?<span>+</span></summary><p>Открой .dmg и перенеси Focuselle в папку Applications. Это ранняя сборка с локальной подписью, без нотариального заверения Apple: macOS может не разрешить запуск загруженной копии. Архивы встроенных обновлений подписываются отдельно для проверки подлинности; это не заменяет нотариальное заверение Apple.</p></details><details><summary>Focuselle блокирует сайты?<span>+</span></summary><p>В этой версии нет блокировки сайтов. Не нужно предоставлять доступ к вкладкам браузера, чтобы пользоваться таймером, целями, занятиями и учётом приложений.</p></details><details><summary>А если я закрою окно?<span>+</span></summary><p>Таймер продолжит работать в строке меню. Во время сна Mac он ставится на паузу. После перезапуска приложения сохранённый интервал можно продолжить вручную.</p></details></div></section>
-<section class="download wrap" id="download"><div class="download-meta"><span class="eyebrow">ТВОЁ СЛЕДУЮЩЕЕ ДЕЛО — БЛИЖЕ, ЧЕМ КАЖЕТСЯ.</span><span>V1.1.0 / EARLY ACCESS</span></div><h2>ПРОСТО<br>НАЧНИ.</h2><div class="download-bottom"><img src="assets/app-icon.png" alt="Иконка Focuselle" width="68" height="68"><div><a class="button dark" href="downloads/Focuselle-1.1.0-arm64.dmg" download>Скачать для Mac <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg></a><span class="download-caption">.dmg · Apple Silicon · macOS 14+</span></div><p>Один спокойный интервал.<br>Уже хорошее начало.</p></div><p class="release-note">Ранняя сборка без нотариального заверения Apple. <a href="#questions">Подробнее об установке</a>.</p></section>
+<section class="download wrap" id="download" aria-labelledby="download-title">
+<div class="download-card"><div><div class="download-brand"><img src="assets/app-icon.png" width="44" height="44" alt=""><span>Focuselle<br><small>V1.1.1 / EARLY ACCESS</small></span></div><h2 id="download-title">Готов к фокусу.</h2><p>Для Mac с Apple Silicon и macOS 14 или новее.</p></div><div class="download-side"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать Focuselle <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><p>Ранняя сборка без нотариального заверения Apple. <a href="#install" id="install-link">Об установке</a>.</p></div></div>
+</section>
 </main>
-<footer class="wrap"><a class="brand" href="#">FOCUSELLE</a><span>Время для главного. © 2026</span><a href="https://github.com/mrDisa/Focuselle" target="_blank" rel="noopener">Открытый код на GitHub</a></footer>
-<script src="app.js"></script>
-</body></html>
+<footer class="wrap footer"><a class="brand" href="#top"><img src="assets/app-icon.png" width="28" height="28" alt="">Focuselle</a><span>© 2026</span><a href="https://github.com/mrDisa/Focuselle">Исходный код на GitHub</a></footer>
+</body>
+</html>
+

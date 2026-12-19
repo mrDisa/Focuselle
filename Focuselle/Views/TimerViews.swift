@@ -417,6 +417,7 @@ struct TimerTransport: View {
 
 struct MiniTimerView: View {
     @ObservedObject var state: AppState
+    var drawsBackground = true
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
@@ -431,7 +432,7 @@ struct MiniTimerView: View {
             }
         }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                palette.background
+                if drawsBackground { palette.background }
             }
             .tint(palette.accent)
             .preferredColorScheme(state.theme.scheme)
@@ -447,7 +448,7 @@ struct MenuContent: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("Focuselle").font(.headline)
-            MiniTimerView(state: state).frame(height: 190)
+            MiniTimerView(state: state, drawsBackground: false).frame(height: 190)
             Divider()
             Button(state.text("openFocuselle")) {
                 openWindow(id: "main")
