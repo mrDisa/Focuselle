@@ -44,7 +44,7 @@ class UpdatePackagingTests(unittest.TestCase):
         links = re.findall(r'href="(downloads/[^\"]+\.dmg)"', html)
         self.assertGreaterEqual(len(links), 2)
         self.assertEqual(set(links), {'downloads/Focuselle-' + version + '-arm64.dmg'})
-        self.assertIn('V' + version + ' / EARLY ACCESS', html)
+        self.assertIn(f'<small>Версия {version}</small>', html)
 
     def test_signed_feed_metadata_and_history(self):
         archive = self.archive()
