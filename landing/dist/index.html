@@ -2,88 +2,141 @@
 <html lang="ru" id="top">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Focuselle — планировщик и таймер фокуса для Mac</title>
-<meta name="description" content="Focuselle для Mac: план дня, таймер фокуса и история занятий. Попробуй таймер прямо на сайте. Приложение работает локально, без аккаунта.">
-<meta name="theme-color" content="#eae8df"><link rel="icon" href="assets/app-icon.png"><link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<title>Focuselle — планировщик и таймер для Mac и мобильное веб-приложение</title>
+<meta name="description" content="Планируй день, запускай фокус и смотри, куда ушло время. Планировщик и таймер для Mac и мобильное веб-приложение.">
+<meta name="theme-color" content="#000000"><link rel="icon" href="assets/app-icon.png"><link rel="stylesheet" href="style.css?v=bee40c03e900">
+<script src="app.js?v=1c0c367d4d35" defer></script><script src="workspace.js?v=9a06edb9272a" defer></script><script src="overview.js?v=eacd886e9b5f" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">К содержанию</a>
+<a href="#main" class="skip">К содержанию</a>
 <header class="wrap topbar">
-<a class="brand" href="#top"><img src="assets/app-icon.png" width="36" height="36" alt="">Focuselle</a>
-<nav aria-label="Разделы"><a href="#rhythm">Таймер</a><a href="#inside">Интерфейс</a><a href="#questions">Вопросы</a></nav>
-<div class="topbar-actions"><a class="header-web" href="./mobile/">Веб-версия</a><a class="header-download" href="#download">Для Mac <span aria-hidden="true">↘</span></a></div>
+<a class="brand" href="#top"><img src="assets/app-icon.png" width="32" height="32" alt="">Focuselle</a>
+<nav aria-label="Разделы"><a href="#inside">Интерфейс</a><a href="#rhythm">Таймер</a><a href="#questions">Вопросы</a></nav>
+<a class="header-web" href="./mobile/">Веб-версия <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
 </header>
 <main id="main">
 <section class="hero wrap" aria-labelledby="hero-title">
-<div class="intro">
-<p class="index"><i></i> Таймер и планировщик</p>
-<h1 id="hero-title">Выбери одно дело.<br>Начни.</h1>
-<p class="lede">Составь план дня, запусти фокус на выбранном занятии и вечером посмотри, куда ушло время. Без аккаунта.</p>
-<div class="hero-actions"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать для Mac <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><a class="inline" href="#rhythm" aria-label="Попробовать таймер">Попробовать <span aria-hidden="true">↘</span></a></div>
-<p class="requirements">Бесплатно · macOS 14+ · Apple Silicon</p>
+<p class="intro-label">Планировщик и таймер для Mac и мобильное веб-приложение</p>
+<h1 id="hero-title">Фокус на том, <br>что важно.</h1>
+<p>Планируй день, берись за одно занятие и вечером смотри, куда ушло время.</p>
+<div class="hero-actions"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать для Mac <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><a class="button secondary" href="./mobile/">Открыть в браузере</a></div>
+<p class="requirements">Apple Silicon · macOS 14 или новее</p>
+</section>
+<section class="workspace wrap" id="inside" aria-label="Экраны Focuselle для Mac">
+<nav class="screen-tabs" aria-label="Экраны приложения"><a href="#view-today" id="tab-today" data-view="today"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m16 8-2.6 5.4L8 16l2.6-5.4z"/></svg><span>Сегодня</span></a><a href="#view-plan" id="tab-plan" data-view="plan"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3V7M16 3V7M4 10H20"/></svg><span>План</span></a><a href="#view-focus" id="tab-focus" data-view="focus"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 13V9m-3-7h6"/></svg><span>Фокус</span></a><a href="#view-progress" id="tab-progress" data-view="progress"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7m7 7V4m7 16V9" stroke-width="2.2"/></svg><span>Прогресс</span></a><a href="#view-habits" id="tab-habits" data-view="habits"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8 12 3 3 5-6"/></svg><span>Привычки</span></a></nav>
+<article id="view-today" class="screen-panel" data-view-panel="today">
+<figure><div class="screen-image"><picture><source media="(max-width:620px)" srcset="assets/native-today-compact.png"><img src="assets/cinema-today.png" width="940" height="760" fetchpriority="high" decoding="async" alt="Focuselle для Mac: сегодня на демо-данных"></picture></div>
+<figcaption><div><h2>Сегодня</h2><p>Свободное время, ближайшее занятие и план на сегодня.</p><small>Focuselle для Mac · демо-данные</small></div><a href="assets/cinema-today.png">Открыть скриншот крупнее ↗</a></figcaption></figure>
+</article>
+<article id="view-plan" class="screen-panel" data-view-panel="plan">
+<figure><div class="screen-image"><img src="assets/cinema-plan.png" width="1000" height="800" loading="lazy" decoding="async" alt="Focuselle для Mac: план на демо-данных"></div>
+<figcaption><div><h2>Планировщик</h2><p>Занятия с назначенным временем, дела без часа и то, что уже завершено.</p><small>Focuselle для Mac · демо-данные</small></div><a href="assets/cinema-plan.png">Открыть скриншот крупнее ↗</a></figcaption></figure>
+</article>
+<article id="view-focus" class="screen-panel" data-view-panel="focus">
+<figure><div class="screen-image"><img src="assets/cinema-focus.png" width="940" height="680" loading="lazy" decoding="async" alt="Focuselle для Mac: фокус на демо-данных"></div>
+<figcaption><div><h2>Фокус</h2><p>Таймер выбранного занятия. Можно поставить на паузу и вернуться позже.</p><small>Focuselle для Mac · демо-данные</small></div><a href="assets/cinema-focus.png">Открыть скриншот крупнее ↗</a></figcaption></figure>
+</article>
+<article id="view-progress" class="screen-panel" data-view-panel="progress">
+<figure><div class="screen-image"><picture><source media="(max-width:620px)" srcset="assets/native-progress-compact.png"><img src="assets/cinema-goals.png" width="980" height="760" loading="lazy" decoding="async" alt="Focuselle для Mac: прогресс на демо-данных"></picture></div>
+<figcaption><div><h2>Прогресс</h2><p>Время на цели и история выполнения по дням за 13 недель.</p><small>Focuselle для Mac · демо-данные</small></div><a href="assets/cinema-goals.png">Открыть скриншот крупнее ↗</a></figcaption></figure>
+</article>
+<article id="view-habits" class="screen-panel" data-view-panel="habits">
+<figure><div class="screen-image"><img src="assets/native-habits-wide.png" width="2160" height="1640" loading="lazy" decoding="async" alt="Focuselle для Mac: привычки на демо-данных"></div>
+<figcaption><div><h2>Привычки</h2><p>Отмечай выполненное и сверяй отметки за последние семь дней.</p><small>Focuselle для Mac · демо-данные</small></div><a href="assets/native-habits-wide.png">Открыть скриншот крупнее ↗</a></figcaption></figure>
+</article>
+</section>
+<section class="next-step wrap" aria-labelledby="overview-title">
+ <div class="next-intro">
+  <h2 id="overview-title">Не знаешь, с чего начать?</h2>
+  <p>Когда сил мало, не нужно планировать весь день. Focuselle подбирает занятие по силам и свободному времени.</p>
+ </div>
+ <div class="next-demo" data-next-demo>
+  <header class="next-meta"><span>Подбор занятия</span><span>Данные не сохраняются</span></header>
+  <div class="next-picker" data-next-start hidden>
+   <p class="next-overline">Есть 5 свободных минут</p>
+   <h3>Что сделать сейчас?</h3>
+   <button type="button" tabindex="0" class="button filled" data-next-action="low">У меня мало сил <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+  </div>
+  <div class="next-work" data-next-work hidden>
+   <div class="next-activity">
+    <p class="next-overline" tabindex="-1" data-next-status>Подбор · Силы: мало</p>
+    <h3 tabindex="-1" data-next-title>Посидеть в тишине</h3>
+    <p class="next-duration"><strong>5</strong> мин <span>Отдых</span></p>
+   </div>
+   <div class="next-detail" data-next-ready hidden>
+    <p>Хватит пяти минут, ничего готовить не нужно.</p>
+    <div class="next-actions"><button type="button" tabindex="0" class="button filled" data-next-action="begin">Начать</button><button type="button" tabindex="0" class="next-quiet" data-next-action="reset">Назад</button></div>
+   </div>
+   <div class="next-detail" data-next-running hidden>
+    <p>Ждать не нужно. Заверши занятие, чтобы увидеть, как эти 5 минут появятся в прогрессе.</p>
+    <div class="next-actions"><button type="button" tabindex="0" class="button filled" data-next-action="finish">Завершить занятие</button><button type="button" tabindex="0" class="next-quiet" data-next-action="cancel">Отменить</button></div>
+   </div>
+   <div class="next-detail next-result" data-next-result hidden>
+    <h4 tabindex="-1" data-next-progress>Прогресс за сегодня <span>20 мин</span></h4>
+    <div class="next-bar" aria-hidden="true"><span></span><i></i></div>
+    <p class="next-before">До этого: 15 мин</p>
+    <p class="next-entry"><span>Посидеть в тишине</span><strong>+5 мин</strong></p>
+    <div class="next-actions"><button type="button" tabindex="0" class="button secondary" data-next-action="reset">Попробовать снова</button><a href="./mobile/">Открыть веб-приложение</a></div>
+   </div>
+  </div>
+  <div class="next-static" data-next-fallback>
+   <p class="next-overline">Пример: есть 5 свободных минут, сил мало</p>
+   <h3>Посидеть в тишине</h3>
+   <p class="next-duration"><strong>5</strong> мин <span>Отдых</span></p>
+   <p>Когда занятие завершено, в «Прогрессе» за сегодня видно, куда ушли эти 5 минут.</p>
+   <a href="./mobile/">Открыть веб-приложение</a>
+  </div>
+ </div>
+</section>
+<section class="timer-section wrap native-timer" aria-labelledby="timer-title">
+<div class="section-copy"><h2 id="timer-title">Попробуй таймер.</h2><p>Тот же экран фокуса, что в Focuselle для Mac. Демо в браузере не сохраняет сессии.</p></div>
+<figure class="instrument native-focus" id="rhythm" aria-label="Интерактивное демо экрана фокуса Focuselle для Mac">
+<div class="native-workspace">
+<div class="native-focus-rail" aria-hidden="true">
+<span><svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3-7-2 2M7 17l-2 2m0-14 2 2m10 10 2 2"/></svg></span>
+<span><svg class="glyph" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-14 4h.1m3.9 0h.1m3.9 0h.1m-8.1 3h.1m3.9 0h.1m3.9 0h.1"/></svg></span>
+<span class="focus-current"><svg class="glyph" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-7.5 4M12 3v4m0 5-4-4"/></svg></span>
+<span><svg class="glyph" viewBox="0 0 24 24"><rect x="3" y="13" width="4" height="8" rx="1"/><rect x="10" y="9" width="4" height="12" rx="1"/><rect x="17" y="4" width="4" height="17" rx="1"/></svg></span>
+<span class="rail-settings"><svg class="glyph" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></span>
 </div>
-<figure class="instrument" id="rhythm" aria-label="Интерактивная демонстрация таймера">
-<div class="instrument-body">
-<div class="instrument-top"><span><span class="live-dot" aria-hidden="true"></span> Focuselle</span><span class="readout-label">Демо таймера</span></div>
-<div class="stage" data-phase="work" data-state="ready">
-<div class="readout"><strong id="clock" role="timer" aria-live="off">25:00</strong><span id="phase" role="status">Фокус · готово к старту</span></div>
-<div class="model-scene" aria-hidden="true">
-<svg class="model-static" viewBox="0 0 310 280" aria-hidden="true">
-<defs>
-<linearGradient id="case-light" x2=".95" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#b3bfbe"/><stop offset=".42" stop-color="#647173"/><stop offset=".69" stop-color="#354041"/><stop offset="1" stop-color="#718182"/></linearGradient>
-<linearGradient id="rim-light" x2="1" y2=".9" gradientUnits="objectBoundingBox"><stop stop-color="#d8e0de"/><stop offset=".55" stop-color="#83908f"/><stop offset="1" stop-color="#b0bdbb"/></linearGradient>
-<linearGradient id="dial-dark" x2=".9" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#2a3835"/><stop offset="1" stop-color="#121918"/></linearGradient>
-<radialGradient id="shadow-ground"><stop stop-color="#000" stop-opacity=".85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
-</defs>
-<ellipse cx="149" cy="229" rx="129" ry="27" fill="url(#shadow-ground)"/>
-<g transform="translate(145 134) rotate(-17)">
-<path d="M-104 41C-135 18-118-40-71-75C-17-115 55-107 93-83L116-49C148-13 104 54 59 81C3 113-59 106-84 74Z" fill="url(#case-light)"/>
-<path d="M-105 43C-74 74-13 80 46 49C86 28 116-5 116-45" fill="none" stroke="#1b2627" stroke-width="4" opacity=".8"/>
-<ellipse cx="-8" cy="-12" rx="114" ry="86" transform="rotate(-14)" fill="url(#rim-light)" stroke="#d7dddb"/>
-<ellipse cx="-8" cy="-12" rx="101" ry="77" transform="rotate(-14)" fill="#4d5b5b" stroke="#263332"/>
-<ellipse cx="-8" cy="-12" rx="94" ry="71" transform="rotate(-14)" fill="url(#dial-dark)" stroke="#102020"/>
-<ellipse cx="-8" cy="-12" rx="83" ry="61" transform="rotate(-14)" fill="none" stroke="#a8b7b0" stroke-width="3.3" stroke-dasharray=".9 6.6"/>
-<ellipse cx="-8" cy="-12" rx="65" ry="48" transform="rotate(-14)" fill="none" stroke="#53675e" stroke-width="2.2"/>
-<circle cx="-24" cy="-57" r="3" fill="var(--model-detail,#9ccec0)"/>
-<ellipse cx="-8" cy="-12" rx="34" ry="24" transform="rotate(-14)" fill="#263330" stroke="#54665f"/>
-<path d="M-18-27H1V-22H-12V-15H-2V-10H-12V3H-18Z" fill="#c8d2ca" transform="translate(-1 0) rotate(-9)"/>
-</g></svg>
-<canvas id="timer-model" aria-hidden="true"></canvas>
+<div class="native-focus-stage timer-stage" data-phase="focus" data-state="ready">
+<p class="native-subject" id="timer-subject">Свободный фокус</p>
+<div class="native-dial">
+<img class="native-wave-static" src="assets/native-focus-wave.svg" width="326" height="326" alt="" aria-hidden="true">
+<canvas class="native-wave" aria-hidden="true"></canvas>
+<span class="native-phase" id="phase" role="status">Фокус</span>
+<strong class="native-clock" id="clock" role="timer" aria-live="off">25:00</strong>
 </div>
-<button type="button" class="model-view" id="model-view" aria-label="Разбор 3D-модели" aria-pressed="false" title="Разобрать 3D-модель" hidden><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9l8-4.5Z M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>3D</span></button>
-<div class="stage-progress" id="stage-progress" aria-hidden="true"></div>
+<div class="instrument-controls native-transport" hidden>
+<button type="button" class="native-command demo-primary" id="toggle">
+<svg class="glyph native-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path id="toggle-glyph" d="M8 4.5a1 1 0 0 1 1.53-.84l11 7a1 1 0 0 1 0 1.68l-11 7A1 1 0 0 1 8 18.5z"/></svg><span id="toggle-label">Начать</span>
+</button>
+<button type="button" class="native-command native-end" id="reset" aria-label="Завершить сессию" hidden>
+<svg class="glyph native-action-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span>Завершить</span>
+</button>
+<details class="native-parameters">
+<summary aria-label="Параметры" title="Параметры"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></summary>
+<div class="native-popup" aria-labelledby="focus-settings-title">
+<h3 id="focus-settings-title">Настройки сессии</h3>
+<label for="focus-phase-settings">Режим<select id="focus-phase-settings"><option value="focus">Фокус</option><option value="shortBreak">Короткий отдых</option><option value="longBreak">Длинный отдых</option></select></label>
+<label for="focus-duration-settings">Длительность<select id="focus-duration-settings"><option value="0">25 мин фокус · 5 мин отдых</option><option value="1">50 мин фокус · 10 мин отдых</option><option value="2">90 мин фокус · 10 мин отдых</option></select></label>
+<button type="button" class="native-done">Готово</button>
 </div>
-<div class="instrument-controls" hidden>
-<div class="presets" role="group" aria-label="Режим: минуты фокуса и перерыва">
-<button type="button" data-work="25" data-rest="5" aria-pressed="true" aria-label="25 минут фокуса, 5 минут отдыха">25 / 5</button>
-<button type="button" data-work="50" data-rest="10" aria-pressed="false" aria-label="50 минут фокуса, 10 минут отдыха">50 / 10</button>
-<button type="button" data-work="90" data-rest="10" aria-pressed="false" aria-label="90 минут фокуса, 10 минут отдыха">90 / 10</button>
-</div>
-<div class="transport">
-<button type="button" class="demo-primary" id="toggle"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path id="toggle-glyph" d="M9 5l11 7-11 7z"/></svg><span id="toggle-label">Начать</span></button>
-<button type="button" class="demo-reset" id="reset" aria-label="Сбросить таймер" title="Сбросить таймер"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button>
+</details>
+<button type="button" class="native-back" hidden>Вернуться к фокусу</button>
 </div>
 </div>
 </div>
-<figcaption><span>Демо · 3D-модель таймера</span><span>Не сохраняет сессии</span></figcaption>
+<figcaption><span>Интерактивное демо Focuselle для Mac</span><span>Сессии не сохраняются</span></figcaption>
 </figure>
 </section>
-<section class="inside wrap" id="inside" aria-labelledby="inside-title">
-<header class="section-title"><p class="index"><i></i> Как это работает</p><h2 id="inside-title">План, фокус, итоги.</h2><p>Три шага в одном приложении. Выбери занятие, выдели на него время и посмотри результат.</p></header>
-<div class="proof">
-<figure class="workspace"><img src="assets/workspace.png" alt="Реальный интерфейс Focuselle для Mac: календарь, план дня и каталог занятий" width="936" height="740" loading="lazy" decoding="async"><figcaption>Focuselle для Mac · пример плана на демонстрационных данных</figcaption></figure>
-<ol class="steps">
-<li><span>01</span><div><h3>Составь план</h3><p>Добавь своё занятие или выбери готовое. Укажи время начала или оставь дело без привязки к часу.</p></div></li>
-<li><span>02</span><div><h3>Включи фокус</h3><p>Запусти интервал из плана или отдельно. Мини-таймер остаётся на виду, пока ты работаешь в другом окне.</p></div></li>
-<li><span>03</span><div><h3>Посмотри прогресс</h3><p>Сравни дни, проверь цели и узнай, сколько времени ушло на занятия по плану и вне его.</p></div></li>
-</ol>
-</div>
-<div class="mobile-entry"><div><h3>Открыть на телефоне</h3><p>Focuselle можно открыть в браузере и добавить на главный экран.</p></div><a class="button mobile-entry-link" href="./mobile/">Открыть веб-приложение <span aria-hidden="true">↗</span></a></div>
-<aside class="local-note"><div><p class="index"><i></i> По твоему выбору</p><h3>Данные остаются на Mac.</h3></div><p>Регистрация не нужна. Фокус, план и история работают локально. Учёт времени в приложениях можно включить отдельно, поставить на паузу или очистить.</p></aside>
+
+<section class="mobile-entry wrap" id="mobile" aria-labelledby="mobile-title">
+<div><h2 id="mobile-title">Не обязательно за Mac.</h2><p>Focuselle открывается на телефоне в браузере. Веб-версию можно добавить на главный экран.</p><a class="button filled" href="./mobile/">Открыть веб-приложение <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></div>
+<figure><img src="assets/cinema-mobile-today.png" width="390" height="844" loading="lazy" decoding="async" alt="Веб-версия Focuselle: экран «Сегодня»"><figcaption>Веб-версия · демо-данные</figcaption></figure>
 </section>
 <section class="faq wrap" id="questions" aria-labelledby="faq-title">
-<header class="section-title"><p class="index"><i></i> Перед установкой</p><h2 id="faq-title">Частые вопросы.</h2></header>
+<header class="section-title"><h2 id="faq-title">Частые вопросы.</h2></header>
 <div class="faq-list">
 <details><summary>Подойдёт ли моему Mac?<span aria-hidden="true"></span></summary><p>Сборка работает на Mac с Apple Silicon (M1 и новее) и macOS 14 или новее. Версии для Intel пока нет.</p></details>
 <details><summary>Это бесплатно?<span aria-hidden="true"></span></summary><p>Да, текущую версию можно использовать бесплатно. Исходный код открыт на <a href="https://github.com/mrDisa/Focuselle">GitHub</a>.</p></details>
@@ -94,10 +147,14 @@
 </div>
 </section>
 <section class="download wrap" id="download" aria-labelledby="download-title">
-<div class="download-card"><div><div class="download-brand"><img src="assets/app-icon.png" width="44" height="44" alt=""><span>Focuselle<br><small>V1.1.1 / EARLY ACCESS</small></span></div><h2 id="download-title">Готов к фокусу.</h2><p>Для Mac с Apple Silicon и macOS 14 или новее.</p></div><div class="download-side"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать Focuselle <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><p>Ранняя сборка без нотариального заверения Apple. <a href="#install" id="install-link">Об установке</a>.</p></div></div>
+<div class="download-card"><div><div class="download-brand"><img src="assets/app-icon.png" width="44" height="44" alt=""><span>Focuselle<br><small>Версия 1.1.1</small></span></div><h2 id="download-title">Focuselle для Mac.</h2><p>Для Mac с Apple Silicon и macOS 14 или новее.</p></div><div class="download-side"><a class="button filled" href="downloads/Focuselle-1.1.1-arm64.dmg" download>Скачать Focuselle <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg></a><p>Ранняя сборка без нотариального заверения Apple. <a href="#install" id="install-link">Об установке</a>.</p></div></div>
 </section>
 </main>
 <footer class="wrap footer"><a class="brand" href="#top"><img src="assets/app-icon.png" width="28" height="28" alt="">Focuselle</a><span>© 2026</span><a href="https://github.com/mrDisa/Focuselle">Исходный код на GitHub</a></footer>
 </body>
 </html>
+
+
+
+
 
