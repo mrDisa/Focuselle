@@ -8,15 +8,16 @@
 
 <p align="center">
   <a href="https://mrdisa.github.io/Focuselle/">Сайт</a> ·
-  <a href="https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.0-arm64.dmg">Скачать для Mac</a> ·
+  <a href="https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.1-arm64.dmg">Скачать для Mac</a> ·
+  <a href="https://mrdisa.github.io/Focuselle/mobile/">Открыть веб-приложение</a> ·
   <a href="#разработка">Собрать из исходников</a>
 </p>
 
 Focuselle помогает спланировать день, поработать над целью и сохранить фактическое время. Таймер, план дня и статистика локальной сборки работают без регистрации и подключения к серверу.
 
-**v1.1.0 · Early access · macOS 14+ · Apple Silicon (M1 и новее)**
+**v1.1.1 · Early access · macOS 14+ · Apple Silicon (M1 и новее)**
 
-## Focuselle 1.1.0 для Mac
+## Focuselle 1.1.1 для Mac
 
 При первом запуске выбери интересы, укажи конец дня и свободное время, создай цель и отметь привычки. Все шаги можно пропустить. В конце отдельно выбери, какие занятия добавить в план и какие связать с новой целью. Повторить настройку можно в «Настройки» → «Мой распорядок» → «Настроить Focuselle».
 
@@ -45,7 +46,7 @@ Focuselle помогает спланировать день, поработат
 
 [![Лендинг Focuselle с объёмной буквой F и кнопкой скачивания](media/screenshots/landing.png)](https://mrdisa.github.io/Focuselle/)
 
-[Открыть сайт](https://mrdisa.github.io/Focuselle/) · [Скачать .dmg](https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.0-arm64.dmg)
+[Открыть сайт](https://mrdisa.github.io/Focuselle/) · [Скачать .dmg](https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.1-arm64.dmg)
 
 ## Возможности
 
@@ -63,7 +64,7 @@ Focuselle помогает спланировать день, поработат
 
 ## Установка
 
-1. Скачай [Focuselle-1.1.0-arm64.dmg](https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.0-arm64.dmg).
+1. Скачай [Focuselle-1.1.1-arm64.dmg](https://mrdisa.github.io/Focuselle/downloads/Focuselle-1.1.1-arm64.dmg).
 2. Открой образ и перенеси **Focuselle.app** в **Applications**.
 3. Запусти приложение из папки Applications.
 
