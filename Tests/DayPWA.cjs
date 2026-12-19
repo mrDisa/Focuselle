@@ -84,13 +84,40 @@ function serve() {
         console.error(e.message);
       });
       p.setDefaultTimeout(4000);
-      const click = (a) =>
-        p
+      const click = async (a) => {
+        if (a === "newTask" && !(await p.isVisible('[data-action="newTask"]')))
+          await click("focusSetup");
+        if (["go:2", "go:4"].includes(a) && !(await p.isVisible('[data-action="' + a + '"]')))
+          await p.click("nav .quick-menu");
+        await p
           .locator('[data-action="' + a + '"]')
           .first()
           .click();
+        if (a === "return") await p.waitForSelector("nav:visible");
+        if (a === "go:2" || a === "cancel") await p.waitForSelector("dialog:not(#preferences)[open]", { state: "hidden" });
+      };
+      const focusPicker = async (key) => {
+        if (!(await p.isVisible('[data-picker="' + key + '"]'))) await click("focusSetup");
+        return p.locator('dialog[open] [data-picker="' + key + '"]').first();
+      };
       const pick = async (key, value, scope = "main") => {
+        if (key === "duration" && await p.isVisible(".native-focus")) {
+          await (await focusPicker(key)).click();
+          await p.fill("#custom-minutes", String(value));
+          await p.click(".custom-time .primary");
+          await p.waitForSelector("#choices", { state: "hidden" });
+          if (await p.isVisible(".native-focus-setup")) await click("cancel");
+          return;
+        }
+
         const trigger = p.locator(scope + ' [data-picker="' + key + '"]');
+        if (["duration", "minutes", "window"].includes(key)) {
+          await trigger.click();
+          await p.fill("#custom-minutes", value);
+          await p.click(".custom-time .primary");
+          await p.waitForSelector("#choices", { state: "hidden" });
+          return;
+        }
         const index = await trigger.evaluate(
           (el, v) =>
             [...el.nextElementSibling.options].findIndex((o) => o.value === v),
@@ -102,7 +129,7 @@ function serve() {
         await p.waitForSelector("#choices", { state: "hidden" });
       };
       const snap = async (name) => {
-        await p.waitForTimeout(270);
+        await p.waitForTimeout(410);
         return p.screenshot({
           path: ".build/" + engine + "-" + locale + "-" + name + ".png",
         });
@@ -134,30 +161,97 @@ function serve() {
         ".metrics small",
         ".chips span",
       ]);
-      await p.locator(".swap").focus();
+      assert.equal(await p.locator(".cells button").count(), 30);
+      await click("detailDay:29");
+      assert(await p.isVisible(".month output"));
+      assert.equal(await p.locator("nav button span").count(), 0);
+      assert((await p.locator("nav button").evaluateAll((buttons) => buttons.every((button) => !!button.getAttribute("aria-label")))));
+      assert.deepEqual(
+        await p.locator("nav button").evaluateAll((buttons) => buttons.map((button) => button.dataset.action)),
+        ["go:0", "go:1", "go:3", "actions"],
+      );
+      await click("go:2");
+      assert.equal(await p.locator('nav [aria-current="location"]').getAttribute("data-action"), "actions");
+      await p.locator("nav .quick-menu").focus();
+      await p.keyboard.press("Enter");
+      assert.equal(await p.locator('nav [aria-current="page"]').getAttribute("data-action"), "actions");
+      assert(await p.locator('main[data-page="more"] h1').isVisible());
+      assert.equal(await p.locator("dialog[open]").count(), 0);
+      assert(await p.locator("main .more-action-list button").count() === 3);
+      await click("addToday");
+      await click("cancel");
+      await p.waitForFunction(() => document.activeElement?.matches('.more-action-list [data-action="addToday"]'));
+      await click("go:4");
+      await click("return");
+      await p.waitForFunction(() => document.activeElement?.matches('.more-utility [data-action="go:4"]'));
+      assert.equal(await p.locator('nav [aria-current="page"]').getAttribute("data-action"), "actions");
+      await click("go:0");
+      await pick("window", "20");
+      await click("suggest");
+      assert(await p.locator('dialog [data-action^="begin:"]').count());
+      await click("cancel");
+      await click("go:2");
+      await pick("duration", "20");
+      assert.equal(await p.innerText(".timer"), "20:00");
+      await (await focusPicker("duration")).click();
+      await p.fill("#custom-minutes", "0");
+      await p.click(".custom-time .primary");
+      assert(await p.isVisible("#choices"));
+      await p.fill("#custom-minutes", "37");
+      await p.press("#custom-minutes", "Enter");
+      await p.waitForSelector("#choices", { state: "hidden" });
+      assert.equal(await p.innerText(".timer"), "37:00");
+      assert.equal(await p.inputValue("[name=duration]"), "37");
+      await pick("duration", "25");
+      await click("go:0");
+      await pick("window", "60");
+      await click("planToday");
+      await pick("category", "work");
+      await p.fill("[name=search]", "zzz-404");
+      await click("clearCatalogQuery");
+      assert.equal(await p.inputValue("[name=search]"), "");
+      assert.equal(await p.inputValue(".catalog select[name=category]"), "work");
+      assert(await p.locator("[name=search]").evaluate((input) => document.activeElement === input));
+      await p.fill("[name=search]", "zzz-404");
+      await click("clearSearch");
+      assert.equal(await p.inputValue("[name=search]"), "");
+      await click("back");
+      await click("go:0");
+      const horizontalLayout = () =>
+        p.evaluate(() =>
+          ["main", ".hero", "nav"].map((selector) => {
+            const rect = document
+              .querySelector(selector)
+              .getBoundingClientRect();
+            return [rect.left, rect.width];
+          }),
+        );
+      const initialLayout = await horizontalLayout();
+      await p.locator(".hero-options").focus();
       await p.keyboard.press("Enter");
       assert(await p.locator("dialog[open]").isVisible());
       await snap("choose");
+      assert.deepEqual(await horizontalLayout(), initialLayout);
+      assert.equal(await p.locator("dialog button.close").count(), 0);
       assert(
-        await p.locator("dialog button.close").evaluate((el) => {
-          const icon = el.querySelector("svg").getBoundingClientRect();
-          const rect = el.getBoundingClientRect();
-          return (
-            icon.width <= 24 &&
-            Math.abs(icon.x + icon.width / 2 - rect.x - rect.width / 2) < 1
-          );
-        }),
+        (await p.locator("dialog[open] .sheet-grip").boundingBox()).height >=
+          44,
       );
       await p.keyboard.press("Escape");
+      await p.waitForSelector("dialog[open]", { state: "hidden" });
+      assert.deepEqual(await horizontalLayout(), initialLayout);
       assert(
         await p
-          .locator(".swap")
+          .locator(".hero-options")
           .evaluate((el) => document.activeElement === el),
       );
       await click("go:4");
       assert(!(await p.isVisible("#update")));
       assert.equal(await p.innerText("#error"), "");
       await snap("settings");
+      await p.keyboard.press("Escape");
+      await p.waitForSelector("nav:visible");
+      await click("go:4");
       assert(!(await p.isVisible("nav")));
       for (const key of ["interests", "resources"]) {
         await click("list:" + key);
@@ -175,43 +269,68 @@ function serve() {
         await p.click("#personalize .primary");
       }
       await p.fill("[name=dayEnd]", "22:30");
-      await pick("window", "30");
+      await pick("window", "30", "#preferences");
       assert.equal(await p.inputValue("[name=dayEnd]"), "22:30");
       await p.fill("[name=dayEnd]", "23:00");
-      await pick("window", "60");
-      await pick("language", locale === "ru-RU" ? "en" : "ru");
+      await pick("window", "60", "#preferences");
+      await click("language:" + (locale === "ru-RU" ? "en" : "ru"));
       assert.equal(
         await p.getAttribute("html", "lang"),
         locale === "ru-RU" ? "en" : "ru",
       );
-      await pick("language", "auto");
+      await click("language:auto");
       await click("checkUpdate");
       await p.waitForSelector("[data-action=checkUpdate]:enabled");
       await click("routines");
       await snap("routines");
-      await click("scenario:easy");
-      assert.equal(await p.inputValue("[name=duration]"), "5");
+      await click("cycle:1");
+      assert.match(await p.innerText(".choose-routine"), /50 \/ 10/);
       await click("routines");
-      await click("scenario:life");
-      await pick("duration", "30");
-      assert.match(await p.innerText(".choose-routine"), /Свой режим|Custom/);
-      await pick("duration", "45");
-      assert.match(
-        await p.innerText(".choose-routine"),
-        /Концентрация|Deep focus|Concentration|Focus/i,
-      );
-      await pick("duration", "25");
-      await pick("appearance", "classic");
-      await p.locator("[name=tabLabels]").check();
+      await p.fill("#cycle-form [name=work]", "37");
+      await p.fill("#cycle-form [name=rest]", "8");
+      await p.click("#cycle-form .primary");
+      assert.match(await p.innerText(".choose-routine"), /37 \/ 8/);
+      await click("routines");
+      await click("editCycle:3");
+      await p.fill("#cycle-form [name=rest]", "12");
+      await p.click("#cycle-form .primary");
+      assert.match(await p.innerText(".choose-routine"), /37 \/ 12/);
+      await click("routines");
+      assert.equal(await p.locator(".cycle-row").count(), 4);
+      await click("removeCycle:3");
+      assert.match(await p.innerText(".choose-routine"), /25 \/ 5/);
+      await p.check("[name=accent]");
+      await snap("styles");
+      await p.uncheck("[name=accent]");
+      assert.equal(await p.getAttribute("html", "data-appearance"), "classic");
       await click("return");
-      assert(await p.locator("nav button span").first().isVisible());
+      assert.equal(await p.locator("nav button span").count(), 0);
+      assert((await p.locator("nav button").evaluateAll((buttons) => buttons.every((button) => !!button.getAttribute("aria-label")))));
       await snap("classic");
       await click("go:4");
-      await p.locator("[name=tabLabels]").uncheck();
-      await pick("appearance", "ios");
+      await p.check("[name=accent]");
       await click("return");
+      await click("go:0");
       await click("newGoal");
+      await snap("new-goal");
+      await p.click("#goal [data-step='5']");
+      assert.equal(await p.inputValue("#goal [name=target]"), "35");
+      await p.click("#goal [data-step='-5']");
+      await p.click("#goal [data-picker=activity]");
+      await snap("goal-activities");
+      await p.click("#choices [data-action=closeChoices]");
+      assert.equal(await p.inputValue("#goal [name=target]"), "30");
       await pick("activity", "rest1", "#goal");
+      await snap("selected-goal");
+      assert(
+        await p
+          .locator("#goal [data-picker]")
+          .evaluate(
+            (el) =>
+              document.activeElement === el &&
+              getComputedStyle(el).outlineStyle === "none",
+          ),
+      );
       await p.click("#goal .primary");
       await click("choose");
       await click("cancel");
@@ -220,6 +339,7 @@ function serve() {
       await contrast(p, [".weekstrip .primary"]);
       await click("date:5");
       await click("date:today");
+      await click("quickAdd");
       await click("catalog");
       await snap("library");
       await p.fill("[name=search]", "No results 123456");
@@ -234,10 +354,12 @@ function serve() {
       await p.click("#editor .primary");
       await p.locator('[data-action^="add:"]').first().click();
       await click("back");
+      await click("cancel");
       await p.click(".entry");
       await p.locator('[data-action^="schedule:"]').click();
       await p.fill("[name=time]", "10:30");
       await p.click("#schedule button");
+      await click("quickAdd");
       await click("catalog");
       await click("detail:rest1");
       await click("habit:rest1");
@@ -254,6 +376,7 @@ function serve() {
       await click("cancel");
       await click("add:rest1");
       await click("back");
+      await click("cancel");
       await click("go:0");
       await p.locator(".entry").last().click();
       await p.locator('[data-action^="remove:"]').click();
@@ -261,15 +384,17 @@ function serve() {
       assert.equal(await p.locator(".entry").count(), 2);
       await click("checkHabit:rest1");
       assert.match(await p.innerText(".goal strong"), /^0 /);
+      await click("choose");
       await click("outside");
       await click("begin:rest1");
+      await p.click('dialog [data-action^="watch:"]');
       await p.clock.fastForward(120000);
       await click("finish");
       assert.equal(await p.locator(".entry").count(), 2);
       await p.locator(".entry").last().click();
       await p.locator('[data-action^="log:"]').click();
       await p.fill("#log input", "12");
-      await p.click("#log button");
+      await p.click("#log .primary");
       assert.deepEqual(await p.locator(".metrics strong").allTextContents(), [
         "2",
         "0",
@@ -279,16 +404,18 @@ function serve() {
       await p.clock.fastForward(28 * 60000);
       await click("go:0");
       await p.click(".hero .primary");
+      await p.click('dialog [data-action^="watch:"]');
       await p.clock.fastForward(60000);
       await click("finish");
       await click("go:2");
       await snap("focus");
-      await p.click("[data-picker=duration]");
+      await (await focusPicker("duration")).click();
       await snap("durations");
-      assert.equal(await p.locator("#choices [data-index]").count(), 9);
-      await p.click('#choices [data-index="8"]');
+      assert.equal(await p.locator("#choices [data-index]").count(), 0);
+      await p.fill("#custom-minutes", "90");
+      await p.click(".custom-time .primary");
       assert.equal(await p.innerText(".timer"), "90:00");
-      assert(!(await p.isVisible("#choices")));
+      await p.waitForSelector("#choices", { state: "hidden" });
       await click("newTask");
       await snap("task-editor");
       await p.fill("#task input", "Reading");
@@ -296,10 +423,10 @@ function serve() {
       await click("newTask");
       await p.fill("#task input", "Editing");
       await p.click("#task button");
-      await p.click("[data-picker=taskId]");
+      await (await focusPicker("taskId")).click();
       await snap("tasks");
       await p.locator("#choices [data-index='1']").click();
-      assert.equal(await p.innerText("[data-picker=taskId]"), "Reading");
+      assert.equal(await p.innerText(".focus h2"), "Reading");
       assert(
         !(await p
           .locator("nav")
@@ -313,30 +440,63 @@ function serve() {
       await click("stop");
       await click("go:0");
       assert.deepEqual(await p.locator(".metrics strong").allTextContents(), [
-        "3",
+        "4",
         "1",
         "16",
       ]);
+      await click("go:3");
       await click("report:56");
       assert.equal(await p.locator(".chart div").count(), 56);
       await click("go:0");
       await click("report:30");
       await snap("progress");
+      const slider = p.locator("[name=inspectDay]");
+      await slider.press("Home");
+      assert.equal(await slider.inputValue(), "0");
+      assert.equal(
+        await p.innerText(".day-readout"),
+        await p.getAttribute(".chart div:first-child", "aria-label"),
+      );
+      await slider.tap({ position: { x: 120, y: 62 } });
+      assert(
+        Number(await slider.inputValue()) > 0 &&
+          Number(await slider.inputValue()) < 29,
+      );
+      await slider.press("End");
+      assert.equal(await slider.inputValue(), "29");
+      assert.equal(await p.locator("main > .history").count(), 0);
+      assert((await p.locator("#progress-day-detail .day-activities li").count()) > 0);
+      assert.equal(await slider.getAttribute("aria-controls"), "progress-day-detail");
+      const todayDetail = await p.innerText("#progress-day-detail");
+      await click("range:1");
+      assert(!(await slider.isVisible()));
+      assert.equal(await p.innerText("#progress-day-detail"), todayDetail);
+      await click("range:30");
+      assert.equal(await slider.inputValue(), "29");
+      await snap("day-selection");
+      await click("go:0");
       await click("go:4");
-      await pick("theme", "systemMode");
+      await click("theme:systemMode");
       await click("return");
       for (const colorScheme of ["dark", "light"]) {
         await p.emulateMedia({ colorScheme });
         for (const width of [320, 390, 430, 768, 1280]) {
           await p.setViewportSize({ width, height: 844 });
-          for (let i = 0; i < 5; i++) {
-            await click("go:" + i);
+          for (let i = 0; i < 6; i++) {
+            if (i === 4) await click("go:0");
+            await click(i === 5 ? "actions" : "go:" + i);
+            assert.equal(
+              await p.locator('header [data-action="go:4"]').count(),
+              0,
+            );
             assert(
               await p.evaluate(
                 () => document.documentElement.scrollWidth <= innerWidth,
               ),
               [engine, locale, width, i].join(" "),
             );
+            if ([320, 390, 1280].includes(width) && i === 5)
+              await snap(colorScheme + "-more-" + width);
             if ([320, 390, 1280].includes(width) && i === 4)
               await snap(colorScheme + "-prefs-" + width);
             if (width === 390 && i === 0)
@@ -358,6 +518,7 @@ function serve() {
       await p.evaluate(() => (document.documentElement.dir = "rtl"));
       const zoom = await p.addStyleTag({ content: "body {zoom:2}" });
       for (let page = 0; page < 5; page++) {
+        if (page === 4) await click("go:0");
         await click("go:" + page);
         assert(
           await p.evaluate(
@@ -471,7 +632,7 @@ function serve() {
                 ".hero .primary",
                 ".metrics",
                 ".month",
-                ".trends",
+                ".home-queue",
                 "nav",
               ].map((key) => {
                 const box = document.querySelector(key).getBoundingClientRect();
@@ -481,20 +642,25 @@ function serve() {
           ),
         );
         await click("go:4");
-        await pick("theme", "lightMode");
+        await click("theme:lightMode");
         await click("return");
+        await click("go:0");
         await snap("history-light");
         await contrast(p, [".gain"]);
         await click("go:4");
-        await pick("theme", "darkMode");
+        await click("theme:darkMode");
         await click("return");
+        await click("go:0");
         assert.equal(await p.locator(".cells .logged").count(), 1);
         assert.equal(await p.locator(".metrics .gain").count(), 3);
         await contrast(p, [".gain"]);
+        await click("go:3");
         await click("report:7");
         await snap("week");
-        await click("go:0");
         await p.setViewportSize({ width: 320, height: 660 });
+        await p
+          .locator(".trends")
+          .evaluate((el) => el.scrollIntoView({ block: "center" }));
         await snap("history-small");
         assert(
           await p.evaluate(
@@ -512,7 +678,7 @@ function serve() {
         await p.locator(".entry").last().click();
         await p.locator('[data-action^="log:"]').click();
         await p.fill("#log input", "0");
-        await p.click("#log button");
+        await p.click("#log .primary");
         await click("go:0");
         assert.deepEqual(await p.locator(".metrics strong").allTextContents(), [
           "4",
@@ -520,6 +686,7 @@ function serve() {
           "120",
         ]);
         await p.click(".hero .primary");
+        await p.click('dialog [data-action^="watch:"]');
         await p.clock.fastForward(60000);
         await click("finish");
         await p.reload();

@@ -33,7 +33,17 @@ jobs:
         run: ./scripts/download-signed-release.sh
       - name: Verify installer, public update signature and download metadata
         run: ./scripts/verify-release.sh
-      - name: Upload landing and verified installer
+      - name: Package mobile PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+          pwa_bundle="$(python3 scripts/package-pwa.py)"
+          (cd .build/mobile && shasum -a 256 -c Focuselle-PWA.zip.sha256)
+          mkdir -p landing/dist/mobile
+          for file in index.html app.js style.css day.json manifest.webmanifest icon192.png icon.png sw.js; do
+            install -m 0644 "$pwa_bundle/$file" "landing/dist/mobile/$file"
+          done
+      - name: Upload landing, verified installer and mobile PWA
         uses: actions/upload-pages-artifact@v3
         with:
           path: landing/dist

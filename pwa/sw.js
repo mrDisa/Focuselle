@@ -14,6 +14,7 @@ const assets = [
 ].map((path) => new URL(path, self.registration.scope).href);
 
 self.addEventListener("install", (event) => {
+  if (build === "development") event.waitUntil(self.skipWaiting());
   event.waitUntil(
     caches
       .open(version)
@@ -51,7 +52,11 @@ self.addEventListener("fetch", (event) => {
       const saved = await cache.match(url.href);
       if (saved && build !== "development") return saved;
       try {
-        const response = await fetch(event.request);
+        // Do not let the HTTP cache mask local changes while testing the PWA.
+        const response = await fetch(
+          event.request,
+          build === "development" ? { cache: "no-store" } : {},
+        );
         return response.ok || !saved ? response : saved;
       } catch {
         return saved || Response.error();

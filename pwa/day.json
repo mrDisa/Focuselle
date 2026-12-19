@@ -1,5 +1,29 @@
 {
   "labels": {
+    "planImport": {
+      "ru": "Импортировать план",
+      "en": "Import plan"
+    },
+    "planExport": {
+      "ru": "Экспортировать план",
+      "en": "Export plan"
+    },
+    "planTransferred": {
+      "ru": "Добавлено занятий",
+      "en": "Activities added"
+    },
+    "planSkipped": {
+      "ru": "Пропущено совпадений и пересечений",
+      "en": "Duplicates and conflicts skipped"
+    },
+    "planFileError": {
+      "ru": "Не удалось обработать файл плана Focuselle.",
+      "en": "Could not process the Focuselle plan file."
+    },
+    "planScope": {
+      "ru": "Только незавершённые занятия с сегодняшнего дня. Существующие записи сохраняются.",
+      "en": "Open activities from today onward. Existing entries are preserved."
+    },
     "welcomeSetup": {
       "ru": "Настроить Focuselle",
       "en": "Set up Focuselle"
