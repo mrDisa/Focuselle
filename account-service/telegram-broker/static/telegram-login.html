@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; connect-src https://PROJECT_REF.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Вход в Focuselle</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#181818;font-family:system-ui;min-height:100vh;display:grid;place-items:center;padding:18px}main{max-width:480px;background:#fff;border-radius:26px;padding:32px;text-align:center}p{line-height:1.55;color:#555}a{display:block;background:#111;color:white;border-radius:16px;padding:15px;text-decoration:none;font-weight:600}code{display:block;font:600 30px ui-monospace,monospace;letter-spacing:4px;margin:22px 0 12px;user-select:all}button{font:inherit;font-weight:600;background:transparent;color:inherit;border:0;border-radius:12px;padding:12px;margin:0 0 14px;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:3px}button:hover{background:#eee}a:active,button:active{transform:scale(.97)}@media(prefers-color-scheme:dark){body{background:#171717;color:#f5f5f5}main{background:#242424}p{color:#ccc}a{background:#f5f5f5;color:#111}button:hover{background:#393939}}[hidden]{display:none}</style>
+</head>
+<body><main><h1>Войти в Focuselle</h1><p id="status" role="status">Открываем окно входа…</p><section hidden id="pairing"><p id="instructions">Откройте Telegram, нажмите Start и отправьте <b>свои 8 цифр</b> из этого окна. Затем подтвердите вход.</p><code id="pin"></code><button id="copy" type="button">Скопировать код</button><a id="open" target="_blank" rel="noopener noreferrer">Открыть Telegram</a><p><small>Не сообщайте код другим людям. Подтверждайте только вход, начатый вами.</small></p></section></main>
+<script>
+(()=>{
+"use strict";
+const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,"",location.pathname);
+const status=document.getElementById("status"),pairing=document.getElementById("pairing");
+const keys=["browser","start","pin","csrf","api","bot"];
+const cap=/^[A-Za-z0-9_-]{43}$/;
+const expected="https://PROJECT_REF.supabase.co/functions/v1/telegram-broker";
+const pinField=document.getElementById("pin"),copy=document.getElementById("copy"),open=document.getElementById("open");
+const setupPairing=(pin,start,bot)=>{
+ pinField.textContent=pin;open.href="https://t.me/"+bot+"?start="+start;
+ copy.addEventListener("click",async()=>{if(!/^\d{8}$/.test(pinField.textContent))return;try{await navigator.clipboard.writeText(pinField.textContent);copy.textContent="Скопировано"}catch{const sel=getSelection(),range=document.createRange();range.selectNodeContents(pinField);sel.removeAllRanges();sel.addRange(range);copy.textContent="Нажмите ⌘C, чтобы скопировать"}});
+ pairing.hidden=false;
+};
+// Native Focuselle owns the browser capability and CSRF. This presentation-only
+// fragment intentionally contains neither; it cannot poll or complete a session.
+if(p.has("mode")){
+ const nativeKeys=["mode","start","pin","bot"];
+ const nativeValid=[...p.keys()].length===nativeKeys.length&&nativeKeys.every(k=>p.getAll(k).length===1)&&p.get("mode")==="native"&&cap.test(p.get("start"))&&/^[0-9]{8}$/.test(p.get("pin"))&&p.get("bot")==="focuselle_bot";
+ if(!nativeValid){status.textContent="Запрос недействителен. Начните вход в Focuselle заново.";return}
+ setupPairing(p.get("pin"),p.get("start"),p.get("bot"));
+ for(const k of nativeKeys)p.delete(k);
+ status.textContent="Подтвердите вход в Telegram";
+ document.getElementById("instructions").textContent="Отправьте 8 цифр в чат бота и подтвердите вход. Focuselle войдёт автоматически — возвращаться сюда не нужно.";
+ open.addEventListener("click",()=>{status.textContent="Focuselle ожидает подтверждение в Telegram"});
+ setTimeout(()=>{pairing.hidden=true;pinField.textContent="";open.removeAttribute("href");status.textContent="Если вход не завершён, начните его в Focuselle заново."},300000);
+ return;
+}
+const valid=[...p.keys()].length===keys.length&&keys.every(k=>p.getAll(k).length===1)&&cap.test(p.get("browser"))&&cap.test(p.get("start"))&&/^[0-9]{8}$/.test(p.get("pin"))&&/^[0-9a-f]{64}$/.test(p.get("csrf"))&&p.get("api")===expected&&/^[A-Za-z0-9_]{5,32}$/.test(p.get("bot"));
+if(!valid){status.textContent="Запрос недействителен. Начните вход в Focuselle заново.";return}
+let browser=p.get("browser"),csrf=p.get("csrf");
+setupPairing(p.get("pin"),p.get("start"),p.get("bot"));
+for(const k of keys)p.delete(k);
+status.textContent="Ожидаем подтверждение (до 5 минут)";
+const stop=(message)=>{browser="";csrf="";pairing.hidden=true;document.getElementById("pin").textContent="";document.getElementById("open").removeAttribute("href");status.textContent=message};
+let n=0;
+async function poll(){
+ if(++n>150){stop("Запрос истёк. Начните заново.");return}
+ try{
+ const r=await fetch(expected+"/status",{headers:{Authorization:"Bearer "+browser},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});
+ if(r.status===404){stop("Запрос истёк. Начните заново.");return}
+ if(r.ok){const j=await r.json();if(j.status==="approved"||j.status==="denied"){const f=await fetch(expected+"/finish",{method:"POST",headers:{Authorization:"Bearer "+browser,"X-Focuselle-CSRF":csrf},credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});if(f.ok){const v=await f.json(),target=new URL(v.redirect);if(target.origin!=="https://PROJECT_REF.supabase.co"||target.pathname!=="/auth/v1/callback"){stop("Неверный адрес возврата.");return}stop("Возвращаемся в приложение…");location.replace(target.href);return}}if(j.status==="finished"){stop("Запрос завершён.");return}}
+ }catch{}
+ setTimeout(poll,2000);
+}
+poll();
+})();
+</script>
+</body></html>

@@ -1,0 +1,6 @@
+project_id = "focuselle-telegram-broker"
+[functions.telegram-broker]
+verify_jwt = false
+
+[functions.telegram-avatar]
+verify_jwt = false
