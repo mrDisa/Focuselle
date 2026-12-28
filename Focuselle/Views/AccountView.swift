@@ -396,6 +396,14 @@ struct AccountProfilePage: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
     let palette: FocusPalette
+    @AccountViewState<Bool> private var showSyncSetup = false
+    @AccountViewState<Bool> private var showSyncDisable = false
+    @AccountViewState<Bool> private var showSyncConflict = false
+    @AccountViewState<Bool> private var syncActionFailed = false
+
+    private var canSwitchWorkspace: Bool {
+        !state.hasOpenInterval && state.day.active == nil && !account.busy
+    }
 
     private var providerLabel: String {
         switch account.session?.account.provider {
@@ -412,11 +420,12 @@ struct AccountProfilePage: View {
                     .font(.system(size: 34, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
                 identity
+                if account.isCloud && account.session != nil { syncPanel }
                 ProfileActivityCard(state: state, visits: state.profileVisitDays, plans: state.dailyGoalPlans,
                                     language: state.language, today: LocalDay.string(Date()), palette: palette)
                     .equatable()
                 accountDetails
-                Label(state.text("accountPrivacy"), systemImage: "lock")
+                Label(state.text(state.accountSyncEnabled ? "profileSyncPrivacy" : "accountPrivacy"), systemImage: "lock")
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -429,6 +438,23 @@ struct AccountProfilePage: View {
             .background(QuietScrollStyle())
         }
         .background(palette.background)
+        .confirmationDialog(state.text("profileSyncSetupTitle"), isPresented: $showSyncSetup, titleVisibility: .visible) {
+            Button(state.text("profileSyncImport")) { syncActionFailed = !state.enableAccountSync(importExisting: true) }
+            Button(state.text("profileSyncAccountOnly")) { syncActionFailed = !state.enableAccountSync(importExisting: false) }
+            Button(state.text("cancel"), role: .cancel) {}
+        } message: { Text(state.text("profileSyncSetupMessage")) }
+        .confirmationDialog(state.text("profileSyncDisableTitle"), isPresented: $showSyncDisable, titleVisibility: .visible) {
+            Button(state.text("profileSyncDisable"), role: .destructive) { state.disableAccountSync() }
+            Button(state.text("cancel"), role: .cancel) {}
+        } message: { Text(state.text("profileSyncDisableMessage")) }
+        .confirmationDialog(state.text("profileSyncConflictTitle"), isPresented: $showSyncConflict, titleVisibility: .visible) {
+            Button(state.text("profileSyncKeepLocal")) { syncActionFailed = !state.resolveAccountSyncConflict(keepingLocal: true) }
+            Button(state.text("profileSyncKeepCloud")) { syncActionFailed = !state.resolveAccountSyncConflict(keepingLocal: false) }
+            Button(state.text("cancel"), role: .cancel) {}
+        } message: { Text(state.text("profileSyncConflictMessage") + " (\(state.accountSyncConflictCount))") }
+        .alert(state.text("profileSyncProblem"), isPresented: $syncActionFailed) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(state.text("profileSyncProblemDetail")) }
         // The established session and avatar are rendered immediately. The app
         // owns refresh on launch/activation; navigating here never starts a request.
     }
@@ -449,6 +475,74 @@ struct AccountProfilePage: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
+    }
+
+    private var syncStatusKey: String {
+        switch state.accountSyncStatus {
+        case .disabled: "profileSyncOff"
+        case .idle: "profileSyncPending"
+        case .syncing: "profileSyncBusy"
+        case .synced: "profileSyncReady"
+        case .offline: "profileSyncOffline"
+        case .conflict: "profileSyncConflictTitle"
+        case .unavailable: "profileSyncUnavailable"
+        case .localFailure: "profileSyncProblem"
+        }
+    }
+
+    private var syncPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: state.accountSyncStatus == .synced ? "checkmark.icloud" : "arrow.triangle.2.circlepath")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(palette.secondary)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(state.text("profileSyncTitle")).font(.system(size: 13, weight: .medium))
+                    Text(state.text(syncStatusKey)).font(.system(size: 11)).foregroundStyle(palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if state.accountSyncStatus == .synced, let date = state.accountSyncLastSync {
+                        Text(state.text("profileSyncLast") + " " + date.formatted(.dateTime.day().month().hour().minute().locale(state.locale)))
+                            .font(.system(size: 10)).foregroundStyle(palette.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if !state.accountSyncEnabled {
+                    syncAction("profileSyncEnable") { showSyncSetup = true }
+                        .disabled(!canSwitchWorkspace || account.offline)
+                } else if state.accountSyncStatus == .conflict {
+                    syncAction("profileSyncResolve") { showSyncConflict = true }
+                        .disabled(!canSwitchWorkspace || account.offline)
+                } else if state.accountSyncStatus == .syncing {
+                    ProgressView().controlSize(.small).accessibilityLabel(state.text("profileSyncBusy"))
+                } else {
+                    syncAction("profileSyncNow") {
+                        Task {
+                            if account.offline { await account.restoreOrRefresh() }
+                            state.syncAccountNow()
+                        }
+                    }.disabled(account.busy)
+                }
+            }
+            if !canSwitchWorkspace && (state.hasOpenInterval || state.day.active != nil) {
+                Text(state.text("profileSyncFinishSession")).font(.system(size: 11))
+                    .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private func syncAction(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(state.text(title)).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.buttonInk).lineLimit(1).minimumScaleFactor(0.75)
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(palette.accent, in: Capsule())
+        }.buttonStyle(FocusPressStyle())
     }
 
     private var accountDetails: some View {
@@ -477,6 +571,16 @@ struct AccountProfilePage: View {
                             Button(state.text("accountRetry")) { Task { await account.restoreOrRefresh() } }
                                 .disabled(account.busy)
                         }
+                    }
+                    if state.accountSyncEnabled {
+                        Divider()
+                        Button { showSyncDisable = true } label: {
+                            HStack {
+                                Label(state.text("profileSyncDisable"), systemImage: "icloud.slash")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                            }.frame(minHeight: 34).contentShape(Rectangle())
+                        }.buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(!canSwitchWorkspace)
                     }
                     Divider()
                     Button { Task { await account.logout() } } label: {
