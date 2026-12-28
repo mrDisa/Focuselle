@@ -15,7 +15,18 @@ The 2026-12-03 cloud change advances ROADMAP item 4 for applications. It does no
 
 App exceptions last ten minutes, override both the daily budget and allowed window for that app, retain usage and saved rules, survive restart until their absolute expiry, and can be ended early. The global ten-minute emergency pause overrides all app restrictions and remains independent of activity collection. Exclusion/removal cleans up app exceptions. Ledger v4 reads v1–v3; older builds reject v4, so use a disposable copy when testing rollback.
 
-The shared restriction decision supplies the actual blocking reason and the next allowed date. Daily-budget blocking ends at the next local day or, when also scheduled, that day's next permitted window. Tests cover overnight windows, daylight-saving gaps/repeated hours and exact logical boundaries. The app's existing collection/enforcement timer runs every ten seconds with one-second tolerance; actual boundary latency must be measured on Mac. This change does not promise hard real-time or system-wide enforcement.
+The shared restriction decision supplies the blocking reason and the next allowed date. A daily budget resets at the next local day. A schedule can keep the app blocked until its next permitted window. The usual ten-second poll moves forward for a known deadline, including an exception, pause, active budget or change in allowed hours. Actual window latency still needs measurement on a desktop.
+
+## Local checks on 2026-12-28
+
+The arm64 build on macOS 27.2.1 used the local working tree based on `c314e27`. The checks used disposable storage, synthetic app identifiers and process-local workspace notifications.
+
+- `ActivityTrackingTests` checks immediate rule changes, invalid windows, time credited to goals, per-app exceptions, global pause and restart. It also checks overlapping sleep, display, session and lock events, duplicate notifications, expiry during sleep, next-day access and manual tracking shutdown.
+- `AppRestrictionTests` checks the next poll against the next app deadline, including a budget ending before a scheduled change. `WebsitePlanRestrictionTests`, `NotificationTests` and `StorageTests` also passed.
+- A separate timer check used local sleep and wake notifications with temporary SQLite storage. Reopening kept the timer paused with the same remaining time. Manual resume and finish saved a single session with the original identifier.
+- In one synthetic run the tracker requested the cover 12 ms after an exception expired without a forced refresh. This measures the callback only. The offscreen panel preview used fake window frames and checked both blocking reasons in Russian and English, resizing, two windows and removal on switching apps. It waits up to two seconds for the main run loop to process dismissal and checks all panels.
+
+Launch Services returned `-10827` for both Focuselle and a control bundle. The process had no accessible Core Graphics session or displays. Direct diagnostic execution worked. Offscreen checks cannot establish behavior over real application windows, physical sleep or screen lock.
 
 ## Mac automated gates
 

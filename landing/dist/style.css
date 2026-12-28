@@ -234,3 +234,20 @@ h1{font-size:clamp(3.2rem,7.3vw,7.3rem);line-height:.98;margin-block:12px 19px}
 .next-result h4{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
 .next-result h4 span{font-size:1.15em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .next-detail .next-before{color:#aaa;font-size:.77rem;margin-top:6px}
+
+/* 1.1.2 — native Mac release, real demo-state captures. */
+.release-112{padding-block:clamp(64px,9vw,124px);border-top:1px solid rgba(255,255,255,.14)}
+.release-112-intro{display:grid;grid-template-columns:1fr .65fr;column-gap:5%;align-items:end;margin-bottom:clamp(32px,5vw,64px)}
+.release-112-intro .intro-label{grid-column:1/-1;color:#a6a6a6;margin:0 0 16px}
+.release-112-intro h2{font-size:clamp(38px,6.3vw,82px);font-weight:550;letter-spacing:-.055em;line-height:1.04;margin:0}
+.release-112-intro>p:last-child{max-width:37ch;font-size:clamp(15px,1.8vw,20px);line-height:1.45;color:#aeaeae;margin:0 0 3px}
+.release-112-row{display:grid;grid-template-columns:minmax(0,.65fr) minmax(0,1.35fr);gap:clamp(20px,5vw,64px);align-items:center;padding:clamp(30px,5vw,64px) 0;border-top:1px solid rgba(255,255,255,.13)}
+.release-112-row h3{margin:0 0 12px;font-size:clamp(24px,3vw,38px);font-weight:540;letter-spacing:-.04em}
+.release-112-row p{color:#aeaeae;font-size:clamp(15px,1.6vw,18px);line-height:1.6;max-width:39ch;margin:0}
+.release-112-row figure{margin:0;min-width:0;background:#111;border-radius:20px;overflow:hidden;border:1px solid #252525}
+.release-112-row img{display:block;width:100%;height:auto;object-fit:contain}
+.release-112-row figcaption{padding:10px 16px;color:#a6a6a6;font-size:12px;border-top:1px solid #252525}
+.release-112-small figure{max-width:440px;justify-self:center;width:100%}
+@media(max-width:720px){.release-112-intro,.release-112-row{grid-template-columns:1fr;gap:18px}.release-112-intro .intro-label{margin-bottom:0}.release-112-row{padding:28px 0}.release-112-row figure{border-radius:16px}.release-112-small figure{max-width:360px;justify-self:start}}
+
+.skip:not(:focus){opacity:0;pointer-events:none}

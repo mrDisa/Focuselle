@@ -43,6 +43,21 @@ struct ReportRangeTests {
         precondition(period.byGoal["english"]?.reduce(0) { $0 + $1.seconds } == 1800)
         precondition(period.byGoal["reading"]?.count == 1)
         precondition(period.seconds == 1800 && GoalPlanSummary(plans: [], range: custom).score == nil)
+        var changed = plan("2026-10-27", 0)
+        changed.targetSeconds = 900
+        let snapshots = [changed, plan("2026-10-26", 999), plan("2026-11-03", 999)] + plans.reversed()
+        let weekly = GoalPlanSummary(plans: snapshots, range: week)
+        let english = weekly.week(for: "english")!
+        precondition(english.days.map(\.date) == week.days && english.recorded == 4 && english.hasTrend)
+        precondition(english.days[0].plan?.seconds == 0 && english.days[1].plan == nil)
+        precondition(english.days.last?.plan?.seconds == 1200 && english.peak == 1200)
+        precondition(english.target == 2700 && english.actual == 2300, "Sum historical targets and uncapped actuals only on recorded days")
+        let single = weekly.week(for: "reading")!
+        precondition(!single.hasTrend && single.recorded == 1 && single.target == 600 && single.actual == 0)
+        let absent = weekly.week(for: "missing")!
+        precondition(!absent.hasTrend && absent.recorded == 0 && absent.days.allSatisfy { $0.plan == nil })
+        precondition(today.week(for: "english") == nil && period.week(for: "english") == nil)
+        print("PASS weekly goal trends, DST, target changes, extra time, missing days, zero and single records")
         print("PASS: shared today/7/30/custom range, inclusive dates, DST, matching focus/activity/goal intervals, missing coverage")
     }
 }

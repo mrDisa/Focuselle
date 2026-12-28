@@ -92,14 +92,18 @@ final class ActivityTracker: ObservableObject {
     private let defaults: UserDefaults
     private let url: URL
     private let queue = DispatchQueue(label: "dev.focuselle.activity-storage", qos: .utility)
-    private let source: () -> ActivitySample
+    private let source: (() -> ActivitySample)?
+    private let systemEvents: Bool
+    private var idleCache: (uptime: Double, value: Double)?
     private let categoryType: (String) -> String?
     private var timer: Timer?
     private var activation: NSObjectProtocol?
     private var observers: [NSObjectProtocol] = []
     private var lockObservers: [NSObjectProtocol] = []
     private var terminate: NSObjectProtocol?
-    private var suspended = false
+    enum Suspension { case system, display, session, lock }
+    private var suspensions: Set<Suspension> = []
+    private var suspended: Bool { !suspensions.isEmpty }
     private var lastSave: Double = 0
     private var advisor = DistractionAdvisor()
     private var nativeReminderIDs: Set<String> = []
@@ -113,8 +117,8 @@ final class ActivityTracker: ObservableObject {
         self.notificationWait = notificationWait ?? { try? await Task.sleep(nanoseconds: 2_000_000_000) }
         self.defaults = defaults
         self.url = url
-        var idleCache: (uptime: Double, value: Double)?
-        self.source = source ?? { Self.systemSample(idleCache: &idleCache) }
+        self.source = source
+        self.systemEvents = systemEvents
         self.categoryType = categoryType ?? Self.declaredCategory
         consented = defaults.bool(forKey: "activityConsent")
         trackingChoice = defaults.object(forKey: "activityTrackingChoice") as? Bool
@@ -136,24 +140,24 @@ final class ActivityTracker: ObservableObject {
         for id in Set(ledger.days.values.flatMap { $0.applications.keys }) { suggestCategory(for: id) }
         if systemEvents {
             let center = NSWorkspace.shared.notificationCenter
-            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
-                         NSWorkspace.sessionDidResignActiveNotification] {
-                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.suspend() }
+            let events: [(Suspension, Notification.Name, Notification.Name)] = [
+                (.system, NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification),
+                (.display, NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification),
+                (.session, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification)
+            ]
+            for (reason, begin, end) in events {
+                observers.append(center.addObserver(forName: begin, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.suspend(reason) }
                 })
-            }
-            // Waking does not imply that the user unlocked the Mac: reconcile the source.
-            for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                         NSWorkspace.sessionDidBecomeActiveNotification] {
-                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.resumeSources() }
+                observers.append(center.addObserver(forName: end, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.resume(reason) }
                 })
             }
             // Best-effort macOS notifications, not a documented lock API. Pilot acceptance remains open.
             let distributed = DistributedNotificationCenter.default()
             for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
                 lockObservers.append(distributed.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { if locked { self?.suspend() } else { self?.resumeSources() } }
+                    MainActor.assumeIsolated { if locked { self?.suspend(.lock) } else { self?.resume(.lock) } }
                 })
             }
             terminate = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -214,7 +218,7 @@ final class ActivityTracker: ObservableObject {
 
     // Process shutdown preserves the user's choice for the next launch.
     func shutdown() {
-        if enabled && !suspended { refresh(reminders: false) }
+        collectSample()
         enabled = false
         trackingChanged?(false)
         removeSources()
@@ -227,7 +231,7 @@ final class ActivityTracker: ObservableObject {
     func pause() {
         trackingChoice = false
         defaults.set(false, forKey: "activityTrackingChoice")
-        if enabled && !suspended { refresh(reminders: false) }
+        collectSample()
         enabled = false
         trackingChanged?(false)
         defaults.set(false, forKey: "activityEnabled")
@@ -239,23 +243,26 @@ final class ActivityTracker: ObservableObject {
         save()
     }
 
-    func refresh(reminders: Bool = true) {
-        guard enabled, !suspended, !error else { return }
-        let value = ActivityLedger.ignoringSelf(source())
+    @discardableResult
+    private func collectSample() -> ActivitySample? {
+        guard enabled, !suspended, !error else { return nil }
+        let value = ActivityLedger.ignoringSelf(source?() ?? Self.systemSample(idleCache: &idleCache))
         let domain = value.bundleID.flatMap { browserSnapshot?($0, value.date) }
         let sample = ActivitySample(date: value.date, uptime: value.uptime,
                                     status: value.bundleID.map { ledger.excluded.contains($0) } == true ? "excluded" : value.status,
                                     bundleID: value.bundleID.flatMap { ledger.excluded.contains($0) ? nil : $0 }, domain: domain?.domain, domainExpires: domain?.expires)
         if let id = sample.bundleID { suggestCategory(for: id) }
-        if let id = sample.bundleID, blockedAppID == id, isLimited(id, at: sample.date) {
-            ledger.stop()
-        } else {
-            let intervals = ledger.advance(sample)
-            if !intervals.isEmpty { goalAccrual?(intervals) }
-        }
+        let intervals = ledger.advance(sample)
+        if !intervals.isEmpty { goalAccrual?(intervals) }
         ledger.retainRecentDays(now: value.date)
         status = sample.status
-        if reminders { enforceLimit(sample) }
+        return sample
+    }
+
+    func refresh(reminders: Bool = true) {
+        guard let sample = collectSample() else { return }
+        let previousBlock = blockedAppID
+        enforceLimit(sample)
         let today = ActivityLedger.key(sample.date)
         var reachedLimit: Double?
         if let id = sample.bundleID, let minutes = ledger.dailyLimits[id],
@@ -271,11 +278,14 @@ final class ActivityTracker: ObservableObject {
             save()
             deliverNotification(next)
         }
-        if value.uptime - lastSave >= 60 { save(); lastSave = value.uptime }
+        if sample.uptime - lastSave >= 60 || (blockedAppID != nil && previousBlock != blockedAppID) {
+            save()
+            lastSave = sample.uptime
+        }
     }
 
     func restrictionState(for id: String, at date: Date) -> AppRestrictionState {
-        guard enabled, !error else { return .init(reason: .inactive) }
+        guard enabled, !suspended, !error else { return .init(reason: .inactive) }
         guard !Self.protectedAppIDs.contains(id) else { return .init(reason: .available) }
         return ledger.restrictionState(for: id, at: date)
     }
@@ -283,39 +293,48 @@ final class ActivityTracker: ObservableObject {
     func isLimited(_ id: String, at date: Date) -> Bool { restrictionState(for: id, at: date).isBlocked }
 
     func setRestriction(minutes: Int?, window: AppAllowedWindow?, for id: String) {
-        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
-        refresh(reminders: false)
+        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id),
+              window?.valid != false else { return }
         ledger.dailyLimits[id] = minutes.map { min(1440, max(1, $0)) }
-        ledger.allowedWindows[id] = window.flatMap { $0.valid ? $0 : nil }
+        ledger.allowedWindows[id] = window
         if ledger.dailyLimits[id] == nil && ledger.allowedWindows[id] == nil { ledger.restrictionExceptions.removeValue(forKey: id) }
-        if blockedAppID == id { releaseShield() }
-        clearReminder(); save()
+        clearReminder()
         refresh(reminders: false)
+        save(wait: true)
     }
 
     func allowTemporarily(_ allow: Bool, for id: String, at date: Date = Date()) {
         guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id),
               ledger.dailyLimits[id] != nil || ledger.allowedWindows[id] != nil else { return }
-        refresh(reminders: false)
         ledger.restrictionExceptions[id] = allow ? date.addingTimeInterval(600) : nil
-        if blockedAppID == id { releaseShield() }
-        clearReminder(); save(wait: true)
+        clearReminder()
         refresh()
+        save(wait: true)
     }
 
     func pauseRestrictions(_ pause: Bool, at date: Date = Date()) {
+        guard !error else { return }
         ledger.restrictionsPausedUntil = pause ? date.addingTimeInterval(600) : nil
-        releaseShield(); save(wait: true)
         refresh()
+        save(wait: true)
     }
 
     private func enforceLimit(_ sample: ActivitySample) {
-        if let id = sample.bundleID, ["active", "idle"].contains(sample.status), isLimited(id, at: sample.date) {
+        guard let id = sample.bundleID, ["active", "idle"].contains(sample.status) else {
+            releaseShield()
+            scheduleRefresh(by: nil)
+            return
+        }
+        let decision = restrictionState(for: id, at: sample.date)
+        if decision.isBlocked {
+            // advance() settled the preceding interval. Never start another behind the shield.
+            ledger.stop()
             blockedAppID = id
             showLimitShield?(id)
         } else {
             releaseShield()
         }
+        scheduleRefresh(by: ledger.nextRestrictionCheck(for: sample, decision: decision))
     }
 
     private func releaseShield() {
@@ -325,7 +344,7 @@ final class ActivityTracker: ObservableObject {
     }
 
     func settleGoalRules() {
-        refresh(reminders: false)
+        collectSample()
         ledger.stop()
     }
 
@@ -359,12 +378,7 @@ final class ActivityTracker: ObservableObject {
     }
 
     func setDailyLimit(_ minutes: Int?, for id: String) {
-        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
-        refresh(reminders: false)
-        ledger.dailyLimits[id] = minutes.map { min(1440, max(1, $0)) }
-        if blockedAppID == id { releaseShield() }
-        clearReminder()
-        save()
+        setRestriction(minutes: minutes, window: ledger.allowedWindows[id], for: id)
     }
 
     func setCategory(_ category: ActivityCategory, for id: String) {
@@ -526,15 +540,27 @@ final class ActivityTracker: ObservableObject {
         clearReminder()
         status = "unavailable"
     }
-    private func suspend() {
-        if enabled && !suspended { refresh(reminders: false) }
-        suspended = true
+    // macOS may wake the machine while the display or the session is still inactive.
+    func suspend(_ reason: Suspension) {
+        if suspended {
+            suspensions.insert(reason)
+            return
+        }
+        collectSample()
+        suspensions.insert(reason)
         removeSources()
+        idleCache = nil
         ledger.stop()
         releaseShield()
         clearReminder()
-        if enabled { status = "sleep"; save() }
+        if enabled { status = "sleep"; save(wait: true) }
     }
+
+    func resume(_ reason: Suspension) {
+        guard suspensions.remove(reason) != nil, !suspended else { return }
+        resumeSources()
+    }
+
     private func removeSources() {
         timer?.invalidate(); timer = nil
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
@@ -542,18 +568,32 @@ final class ActivityTracker: ObservableObject {
     }
     private func resumeSources() {
         guard enabled, !error else { return }
+        guard !suspended else { status = "sleep"; return }
         removeSources()
-        suspended = false
         ledger.stop()
         releaseShield()
         refresh()
+        guard systemEvents else { return }
         activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+    }
+
+    private func scheduleRefresh(by boundary: Date?) {
+        guard systemEvents, enabled, !suspended else { return }
+        let now = Date()
+        let deadline = boundary ?? .distantFuture
+        // An activation or browser update must not postpone an existing poll.
+        if let timer, timer.fireDate.addingTimeInterval(timer.tolerance) <= deadline { return }
+        timer?.invalidate()
+        let next = min(now.addingTimeInterval(10), max(now.addingTimeInterval(0.05), deadline))
+        let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.timer = nil
+                self?.refresh()
+            }
         }
-        timer.tolerance = 1
+        timer.tolerance = min(1, max(0, deadline.timeIntervalSince(next)))
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

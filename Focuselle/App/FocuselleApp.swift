@@ -68,7 +68,12 @@ struct FocuselleApp: App {
         .windowToolbarStyle(.unifiedCompact)
         .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(replacing: .newItem) { }
+            CommandGroup(replacing: .newItem) {
+                Button(state.text("planImport") + "…") { state.transferPlan(importing: true) }
+                    .disabled(state.dayError || state.showsOnboarding)
+                Button(state.text("planExport") + "…") { state.transferPlan(importing: false) }
+                    .disabled(state.dayError || state.showsOnboarding)
+            }
             CommandGroup(after: .appInfo) {
                 UpdateCheckButton(state: state, updates: state.updates)
             }
@@ -108,11 +113,44 @@ struct FocuselleApp: App {
             MenuContent(state: state, showMain: delegate.showMain,
                         showMini: { delegate.showMini(state: state) })
         } label: {
-            Label(state.timer.isRunning || state.hasProgress ? state.digits : "Focuselle", systemImage: "timer")
-                .monospacedDigit()
+            HStack(spacing: 4) {
+                Image(nsImage: FocuselleMenuMark.image).renderingMode(.template)
+                if state.timer.isRunning || state.hasProgress {
+                    Text(state.digits).monospacedDigit()
+                }
+            }.accessibilityLabel(state.timer.isRunning || state.hasProgress ? "Focuselle " + state.digits : "Focuselle")
         }
         .menuBarExtraStyle(.window)
     }
+}
+
+// Template image: the rounded silhouette of the native Focuselle F, without the icon tile.
+private enum FocuselleMenuMark {
+    static let image: NSImage = {
+        let image = NSImage(size: NSSize(width: 16, height: 18), flipped: true) { _ in
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 4.0, y: 0.35))
+            path.curve(to: NSPoint(x: 8.0, y: 0.55), controlPoint1: NSPoint(x: 5.4, y: 0.05), controlPoint2: NSPoint(x: 6.4, y: 0.85))
+            path.curve(to: NSPoint(x: 12.6, y: 0.35), controlPoint1: NSPoint(x: 9.6, y: 0.38), controlPoint2: NSPoint(x: 11.4, y: 0.02))
+            path.curve(to: NSPoint(x: 15.65, y: 3.45), controlPoint1: NSPoint(x: 14.4, y: 0.07), controlPoint2: NSPoint(x: 15.6, y: 1.65))
+            path.curve(to: NSPoint(x: 11.05, y: 6.05), controlPoint1: NSPoint(x: 15.6, y: 5.5), controlPoint2: NSPoint(x: 13.7, y: 6.48))
+            path.curve(to: NSPoint(x: 5.9, y: 6.55), controlPoint1: NSPoint(x: 8.9, y: 5.66), controlPoint2: NSPoint(x: 6.2, y: 5.19))
+            path.curve(to: NSPoint(x: 8.55, y: 7.28), controlPoint1: NSPoint(x: 5.3, y: 7.6), controlPoint2: NSPoint(x: 7.0, y: 7.55))
+            path.curve(to: NSPoint(x: 12.2, y: 9.1), controlPoint1: NSPoint(x: 10.5, y: 6.95), controlPoint2: NSPoint(x: 12.15, y: 7.4))
+            path.curve(to: NSPoint(x: 8.0, y: 11.8), controlPoint1: NSPoint(x: 12.5, y: 11.05), controlPoint2: NSPoint(x: 10.3, y: 12.1))
+            path.curve(to: NSPoint(x: 6.0, y: 14.0), controlPoint1: NSPoint(x: 6.1, y: 11.4), controlPoint2: NSPoint(x: 5.9, y: 12.35))
+            path.curve(to: NSPoint(x: 3.15, y: 17.65), controlPoint1: NSPoint(x: 6.3, y: 16.4), controlPoint2: NSPoint(x: 5.0, y: 17.65))
+            path.curve(to: NSPoint(x: 0.22, y: 13.45), controlPoint1: NSPoint(x: 0.7, y: 17.7), controlPoint2: NSPoint(x: -0.02, y: 15.65))
+            path.curve(to: NSPoint(x: 0.28, y: 5.55), controlPoint1: NSPoint(x: 0.65, y: 10.35), controlPoint2: NSPoint(x: 0.65, y: 8.6))
+            path.curve(to: NSPoint(x: 4.0, y: 0.35), controlPoint1: NSPoint(x: -0.1, y: 3.0), controlPoint2: NSPoint(x: 1.2, y: 0.52))
+            path.close()
+            NSColor.black.setFill()
+            path.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
 }
 
 @MainActor
@@ -217,10 +255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
     func showMini(state: AppState) {
         if miniPanel == nil {
-            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 290, height: 235),
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 248, height: 176),
                                 styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.title = "Focuselle · " + state.text("miniTimer")
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.titlebarAppearsTransparent = true
             panel.isFloatingPanel = true
             panel.level = .floating
             panel.hidesOnDeactivate = false

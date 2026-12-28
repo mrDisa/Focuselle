@@ -24,21 +24,33 @@ struct AppRestrictionTests {
         check(!invalid.contains(morning, calendar: calendar) && invalid.nextAllowedDate(onOrAfter: morning, calendar: calendar) == nil, "Invalid windows cannot turn into all-day permission")
         var ledger = ActivityLedger()
         ledger.allowedWindows[app] = window
+        func nextCheck(_ time: Date, status: String = "active") -> Date? {
+            let sample = ActivitySample(date: time, uptime: 0, status: status, bundleID: app)
+            let decision = ledger.restrictionState(for: app, at: time, calendar: calendar)
+            return ledger.nextRestrictionCheck(for: sample, decision: decision, calendar: calendar)
+        }
         check(ledger.restrictionState(for: app, at: morning, calendar: calendar).reason == .available, "Inside allowed window")
+        check(nextCheck(night.addingTimeInterval(-2)) == night, "Window closing shortens the next poll")
+        check(nextCheck(morning.addingTimeInterval(-2)) == morning, "Window opening shortens the next poll")
         check(ledger.restrictionState(for: app, at: night, calendar: calendar) == .init(reason: .outsideWindow, until: nextMorning), "Schedule blocks with exact next opening")
         ledger.dailyLimits[app] = 10
         ledger.days[ActivityLedger.key(morning, calendar: calendar)] = ActivityDay(applications: [app: 599])
         check(!ledger.restrictionState(for: app, at: morning, calendar: calendar).isBlocked, "Budget just below boundary")
+        check(nextCheck(morning) == morning.addingTimeInterval(1), "Use the remaining second of active budget")
+        check(nextCheck(morning, status: "idle") == nil, "Idle time does not consume a daily budget")
+        check(nextCheck(night.addingTimeInterval(-0.5)) == night, "The earlier window boundary wins")
         ledger.days[ActivityLedger.key(morning, calendar: calendar)]?.applications[app] = 600
         check(ledger.restrictionState(for: app, at: morning, calendar: calendar) == .init(reason: .dailyLimit, until: nextMorning), "Budget resets into next allowed window, not blocked midnight")
         check(ledger.restrictionState(for: app, at: night, calendar: calendar).reason == .dailyLimit, "Budget reason wins when both rules block")
         let expiry = night.addingTimeInterval(600)
         ledger.restrictionExceptions[app] = expiry
+        check(nextCheck(night) == expiry, "An exception schedules its original expiry")
         check(ledger.restrictionState(for: app, at: night, calendar: calendar) == .init(reason: .temporaryException, until: expiry), "Exception overrides both restrictions")
         check(ledger.restrictionState(for: app, at: expiry, calendar: calendar).isBlocked, "Exception expires at exact boundary")
         ledger.allowedWindows[other] = window
         check(ledger.restrictionState(for: other, at: night, calendar: calendar).isBlocked, "Exception does not affect another app")
         ledger.restrictionsPausedUntil = expiry.addingTimeInterval(60)
+        check(nextCheck(night) == expiry.addingTimeInterval(60), "Global pause takes precedence for polling")
         check(ledger.restrictionState(for: app, at: night, calendar: calendar).reason == .paused, "Emergency global pause takes priority")
         check(ledger.restrictionState(for: other, at: expiry.addingTimeInterval(60), calendar: calendar).isBlocked, "Pause ends at exact boundary")
         let restored = try JSONDecoder().decode(ActivityLedger.self, from: JSONEncoder().encode(ledger))

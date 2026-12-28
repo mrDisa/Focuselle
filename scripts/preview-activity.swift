@@ -34,21 +34,53 @@ struct ActivityPreview {
         try render(summary, size: CGSize(width: 400, height: 720), to: output.appendingPathComponent("compact.png"))
         summary.language = "en"
         try render(summary, size: CGSize(width: 1000, height: 1000), to: output.appendingPathComponent("summary-en.png"))
-        var frames: [CGWindowID: CGRect] = [1: CGRect(x: 140, y: 120, width: 680, height: 480)]
+        let large = CGRect(x: 140, y: 120, width: 680, height: 480)
+        let small = CGRect(x: 140, y: 120, width: 340, height: 440)
+        var frames: [CGWindowID: CGRect] = [1: large]
         var front: String? = "preview.target"
         let shield = ActivityLimitShield(windowFrames: { _ in frames }, frontmostID: { front })
         summary.language = "ru"
         shield.present(id: "preview.target", state: summary, openFocuselle: {})
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "activity-limit-shield" }),
-              let host = window.contentView as? NSHostingView<ActivityLimitShieldView>,
-              let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+              let host = window.contentView as? NSHostingView<ActivityLimitShieldView> else {
             throw CocoaError(.fileWriteUnknown)
         }
         precondition(host.rootView.bundleID == "preview.target", "Rendered shield must receive the app ID used for rule explanations and exceptions")
         precondition(window.frame == ActivityLimitShield.contentFrame(frames[1]!) && window.level == .normal && window.canBecomeKey)
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("limit-shield.png"))
+        // The summary is paused. Supply synthetic activity so the panel shows a real blocking reason.
+        let target = host.rootView.bundleID
+        let now = Date()
+        var usage = ActivityLedger()
+        usage.dailyLimits[target] = 1
+        usage.days[ActivityLedger.key(now)] = ActivityDay(applications: [target: 60])
+        let file = temporary.appendingPathComponent("shield.json")
+        try JSONEncoder().encode(usage).write(to: file)
+        let tracker = ActivityTracker(defaults: defaults, url: file, source: {
+            ActivitySample(date: Date(), uptime: ProcessInfo.processInfo.systemUptime, status: "active", bundleID: target)
+        }, systemEvents: false, categoryType: { _ in nil })
+        tracker.start()
+        defer { tracker.shutdown() }
+        host.rootView = ActivityLimitShieldView(state: summary, tracker: tracker, appName: "Example", bundleID: target, openFocuselle: {})
+        func capture(_ name: String, _ frame: CGRect, _ dark: Bool, _ language: String) throws {
+            summary.language = language
+            frames[1] = frame
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            shield.present(id: target, state: summary, openFocuselle: {})
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
+        }
+        precondition(tracker.restrictionState(for: target, at: now).reason == .dailyLimit)
+        try capture("limit-shield", large, false, "ru")
+        try capture("limit-shield-small", small, true, "en")
+        let nextHour = (Calendar.current.component(.hour, from: now) + 1) % 24
+        tracker.setRestriction(minutes: nil, window: .init(startMinute: nextHour * 60, endMinute: (nextHour + 1) % 24 * 60), for: target)
+        precondition(tracker.restrictionState(for: target, at: now).reason == .outsideWindow)
+        try capture("schedule-shield", large, true, "en")
+        try capture("schedule-shield-small", small, false, "ru")
         frames[1] = CGRect(x: -600, y: 160, width: 420, height: 400)
         frames[2] = CGRect(x: 600, y: 120, width: 320, height: 240)
         shield.present(id: "preview.target", state: summary, openFocuselle: {})
@@ -57,14 +89,22 @@ struct ActivityPreview {
         frames.removeValue(forKey: 2)
         shield.present(id: "preview.target", state: summary, openFocuselle: {})
         precondition(NSApp.windows.filter { $0.identifier?.rawValue == "activity-limit-shield" && $0.isVisible }.count == 1)
-        front = Bundle.main.bundleIdentifier
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        precondition(!window.isVisible, "Focuselle must remain unobstructed")
+        func checkDismissal(onSwitchTo id: String) {
+            func hasShield() -> Bool {
+                NSApp.windows.contains { $0.identifier?.rawValue == "activity-limit-shield" && $0.isVisible }
+            }
+            precondition(hasShield())
+            front = id
+            let deadline = Date().addingTimeInterval(2)
+            while hasShield(), Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            precondition(!hasShield(), "Switching applications must remove every cover")
+        }
+        checkDismissal(onSwitchTo: "dev.focuselle.local")
         front = "preview.target"
         shield.present(id: "preview.target", state: summary, openFocuselle: {})
-        front = "preview.other"
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        precondition(!window.isVisible, "Switching to another app removes the cover")
+        checkDismissal(onSwitchTo: "preview.other")
         shield.dismiss()
         let content = ActivityLimitShield.contentFrame(CGRect(x: 100, y: 200, width: 680, height: 480))
         precondition(content == CGRect(x: 100, y: 200, width: 680, height: 442), "Native window controls remain uncovered")

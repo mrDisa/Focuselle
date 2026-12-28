@@ -319,8 +319,12 @@ struct GoalPlanSummary {
     let byGoal: [String: [DailyGoalPlan]]
     let completed: Int
     let count: Int
+    private let weekDates: [Date]
+    private let timeZone: TimeZone
 
     init(plans: [DailyGoalPlan], range: ReportRange) {
+        weekDates = range.count == 7 ? range.days : []
+        timeZone = range.calendar.timeZone
         let start = LocalDay.string(range.start, timeZone: range.calendar.timeZone)
         let end = LocalDay.string(range.end, timeZone: range.calendar.timeZone)
         let records = plans.filter { $0.day >= start && $0.day <= end }
@@ -338,4 +342,28 @@ struct GoalPlanSummary {
             count = scores.count
         }
     }
+
+    func week(for goalID: String) -> GoalWeek? {
+        guard weekDates.count == 7 else { return nil }
+        let saved = byGoal[goalID] ?? []
+        return GoalWeek(days: weekDates.map { date in
+            let key = LocalDay.string(date, timeZone: timeZone)
+            return GoalWeek.Day(date: date, plan: saved.first { $0.day == key })
+        })
+    }
+}
+
+/// A missing snapshot is different from a saved plan with zero time.
+struct GoalWeek {
+    struct Day: Identifiable {
+        let date: Date
+        let plan: DailyGoalPlan?
+        var id: Date { date }
+    }
+    let days: [Day]
+    var recorded: Int { days.compactMap(\.plan).count }
+    var hasTrend: Bool { recorded >= 2 }
+    var target: Double { days.compactMap(\.plan).reduce(0) { $0 + $1.targetSeconds } }
+    var actual: Double { days.compactMap(\.plan).reduce(0) { $0 + $1.seconds } }
+    var peak: Double { days.compactMap(\.plan).reduce(1) { max($0, $1.seconds, $1.targetSeconds) } }
 }

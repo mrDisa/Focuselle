@@ -191,17 +191,36 @@ struct DayBook: Codable {
     }
 
     func candidates(_ items: [Pastime], now: Date) -> [Pastime] {
-        let minutes = remaining(now)
+        ranked(items, minutes: remaining(now), energy: energy)
+    }
+
+    private func ranked(_ items: [Pastime], minutes: Int, energy: Int) -> [Pastime] {
         let recent = Set(history.suffix(4).map { $0.item.id })
         func score(_ item: Pastime) -> Int {
-            (interests.contains(item.category) ? 4 : 0) + (favorites.contains(item.id) ? 2 : 0)
-                + (item.energy == energy ? 3 : 0)
-                + (item.minutes >= minutes / 3 ? 1 : 0) - (recent.contains(item.id) ? 10 : 0)
+            let preference = (interests.contains(item.category) ? 4 : 0) + (favorites.contains(item.id) ? 2 : 0)
+            let fit = (item.energy == energy ? 3 : 0) + (item.minutes >= minutes / 3 ? 1 : 0)
+            return preference + fit - (recent.contains(item.id) ? 10 : 0)
         }
         return items.filter {
             $0.energy <= energy && $0.minutes <= minutes && !hidden.contains($0.id)
                 && ($0.resource == "none" || resources.contains($0.resource))
         }.sorted { score($0) > score($1) }
+    }
+
+    // Only the picker uses this short list. Its time and energy choices never reset the saved day.
+    func suggestions(from choices: [Pastime], minutes: Int, energy: Int, excluding skipped: Set<String>) -> [Pastime] {
+        let available = choices.filter { !skipped.contains($0.id) }
+        let matches = ranked(available, minutes: minutes, energy: energy)
+        var categories = Set<String>()
+        var first = [Pastime](), rest = [Pastime]()
+        for item in matches {
+            if first.count < 3 && categories.insert(item.category).inserted {
+                first.append(item)
+            } else {
+                rest.append(item)
+            }
+        }
+        return first + rest
     }
 
     func todayChoices(_ items: [Pastime], upTo: Int? = nil, now: Date) -> [Pastime] {
@@ -402,5 +421,89 @@ struct DayAgenda {
         capacity = stop - first
         needed = stop - first - intervals.reduce(0) { $0 + $1.count }
             + (late + loose).reduce(0) { $0 + $1.item.minutes }
+    }
+}
+
+// Date-only keys and wall-clock minutes keep the schedule local on both devices.
+struct SharedPlan: Codable {
+    static let maxBytes = 4 * 1024 * 1024
+    static let maxPlans = 2000
+    var format = "focuselle-plan-1"
+    let plans: [ActivityPlan]
+
+    static func read(_ data: Data) throws -> SharedPlan {
+        guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
+        let file = try JSONDecoder().decode(Self.self, from: data)
+        guard file.format == "focuselle-plan-1" else { throw CocoaError(.fileReadCorruptFile) }
+        guard file.plans.count <= maxPlans else { throw CocoaError(.fileReadTooLarge) }
+        return file
+    }
+
+    static func export(from book: DayBook, today: String) throws -> Data {
+        let plans = (book.activityPlans ?? []).filter { $0.completedAt == nil && $0.day >= today }
+        guard plans.count <= maxPlans else { throw CocoaError(.fileReadTooLarge) }
+        let data = try JSONEncoder().encode(Self(plans: plans))
+        guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
+        return data
+    }
+
+    struct Preview: Equatable {
+        fileprivate(set) var additions: [ActivityPlan] = []
+        fileprivate(set) var newItems: [Pastime] = []
+        fileprivate(set) var duplicates = 0
+        fileprivate(set) var conflicts = 0
+        fileprivate(set) var inactive = 0
+
+        func applying(to book: DayBook) -> DayBook {
+            guard !additions.isEmpty else { return book }
+            var result = book
+            result.activityPlans = (book.activityPlans ?? []) + additions
+            result.own.append(contentsOf: newItems)
+            return result
+        }
+    }
+
+    func preview(for book: DayBook, catalog: DayCatalog, today: String) throws -> Preview {
+        guard format == "focuselle-plan-1", plans.count <= Self.maxPlans else { throw CocoaError(.fileReadCorruptFile) }
+        var preview = Preview()
+        var schedule = book
+        var ids = Set((book.activityPlans ?? []).map(\.id))
+        let builtIns = Set(catalog.items.map(\.id))
+        let categories = Set(catalog.items.map(\.category))
+        let resources = Set(catalog.items.map(\.resource))
+        var itemIDs = builtIns.union(book.own.map(\.id))
+        var days = Set<String>()
+        for plan in plans {
+            let item = plan.item
+            if days.insert(plan.day).inserted {
+                guard plan.day.utf8.count == 10, let date = LocalDay.date(plan.day),
+                      LocalDay.string(date) == plan.day else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            // Invalid fields reject the whole file, even on a duplicate or an expired day.
+            guard Self.validID(plan.id), Self.validID(item.id),
+                  plan.startMinute.map({ (0..<1440).contains($0) }) ?? true,
+                  (1...1440).contains(item.minutes), (0...2).contains(item.energy),
+                  categories.contains(item.category), resources.contains(item.resource),
+                  item.name.map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? builtIns.contains(item.id)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            if plan.completedAt != nil || plan.day < today {
+                preview.inactive += 1
+            } else if ids.contains(plan.id) {
+                preview.duplicates += 1
+            } else if !schedule.canSchedule(plan) {
+                preview.conflicts += 1
+            } else {
+                ids.insert(plan.id)
+                if schedule.activityPlans == nil { schedule.activityPlans = [] }
+                schedule.activityPlans?.append(plan)
+                preview.additions.append(plan)
+                if itemIDs.insert(item.id).inserted { preview.newItems.append(item) }
+            }
+        }
+        return preview
+    }
+
+    private static func validID(_ value: String) -> Bool {
+        value.utf8.count <= 128 && value.wholeMatch(of: #/[a-zA-Z0-9_-]+/#) != nil
     }
 }

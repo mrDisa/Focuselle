@@ -134,6 +134,26 @@ struct ActivityLedger: Codable {
         return .init(reason: .available)
     }
 
+    // The tracker polls every ten seconds. Wake it earlier for a known transition.
+    func nextRestrictionCheck(for sample: ActivitySample, decision: AppRestrictionState,
+                              calendar: Calendar = .current) -> Date? {
+        guard let id = sample.bundleID else { return nil }
+        guard decision.reason == .available else { return decision.until }
+        var deadline: Date?
+        if sample.status == "active", let minutes = dailyLimits[id] {
+            let used = days[Self.key(sample.date, calendar: calendar)]?.applications[id] ?? 0
+            let remaining = Double(minutes) * 60 - used
+            if remaining > 0 { deadline = sample.date.addingTimeInterval(remaining) }
+        }
+        // Allowed hours change on a civil minute boundary, including overnight and DST.
+        if let window = allowedWindows[id],
+           let nextMinute = calendar.dateInterval(of: .minute, for: sample.date)?.end,
+           !window.contains(nextMinute, calendar: calendar) {
+            deadline = min(deadline ?? nextMinute, nextMinute)
+        }
+        return deadline
+    }
+
     @discardableResult
     mutating func advance(_ sample: ActivitySample, calendar: Calendar = .current) -> [ActivityAccrual] {
         var accruals: [ActivityAccrual] = []

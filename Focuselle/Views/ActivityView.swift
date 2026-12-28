@@ -454,7 +454,7 @@ final class ActivityLimitShield {
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.contentView = NSHostingView(rootView: ActivityLimitShieldView(
-                state: state, appName: ActivityView.name(id), bundleID: id, openFocuselle: openFocuselle))
+                state: state, tracker: state.activity, appName: ActivityView.name(id), bundleID: id, openFocuselle: openFocuselle))
             panels[key] = panel
         }
         for (key, panel) in panels { panel.order(.above, relativeTo: Int(key)) }
@@ -509,28 +509,25 @@ private final class LimitShieldPanel: NSPanel {
 
 struct ActivityLimitShieldView: View {
     @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
     let appName: String
-    var bundleID: String? = nil
+    let bundleID: String
     var openFocuselle: () -> Void
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 16) {
                     Image(systemName: "hourglass.bottomhalf.filled").font(.system(size: 32))
-                    Text(state.text("activityShieldTitle")).font(.title2.weight(.medium)).accessibilityAddTraits(.isHeader)
+                    Text(state.text("restrictionsBlocked")).font(.title2.weight(.medium)).accessibilityAddTraits(.isHeader)
                     Text(appName).font(.headline)
-                    if let id = bundleID, let window = state.activity.ledger.allowedWindows[id] {
+                    if let window = tracker.ledger.allowedWindows[bundleID] {
                         Text(state.text("restrictionsAllowed") + " " + window.label).font(.headline)
                     }
-                    if let id = bundleID {
-                        AppRestrictionStatusView(state: state, tracker: state.activity, bundleID: id)
-                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(state.text("activityShieldDetail")).font(.callout).foregroundStyle(.secondary)
-                    }
+                    AppRestrictionStatusView(state: state, tracker: tracker, bundleID: bundleID, alignment: .center)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button(state.text("activityShieldOpen"), action: openFocuselle)
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                }.padding(24).frame(maxWidth: 480)
+                }.multilineTextAlignment(.center).padding(24).frame(maxWidth: 480)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
         }.background(Color(nsColor: .windowBackgroundColor))
@@ -588,10 +585,11 @@ struct AppRestrictionStatusView: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
     let bundleID: String
+    var alignment: HorizontalAlignment = .leading
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let decision = tracker.restrictionState(for: bundleID, at: context.date)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: alignment, spacing: 8) {
                 Label(state.text(decision.reason.textKey), systemImage: decision.isBlocked ? "lock.fill" : "lock.open")
                     .font(.caption)
                 if let until = decision.until {

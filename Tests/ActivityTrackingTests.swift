@@ -68,6 +68,8 @@ struct ActivityTrackingTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("activity-test-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        try checkRestrictionTransitions(in: folder)
+        try checkSuspendedRestrictions(in: folder)
         let suite = "dev.focuselle.activity-test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -94,11 +96,14 @@ struct ActivityTrackingTests {
         now = 110; tracker.refresh()
         precondition(tracker.ledger.days[ActivityLedger.key(base)]?.applications["app.one"] == 20)
         now = 115
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
         let sleepingReads = reads
         now = 200; tracker.refresh()
         precondition(reads == sleepingReads)
         NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        precondition(reads == sleepingReads, "System wake alone must not resume a sleeping display")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
         now = 210; tracker.refresh()
         tracker.pause(); tracker.save(wait: true)
         let persisted = try JSONDecoder().decode(ActivityLedger.self, from: Data(contentsOf: url))
@@ -277,5 +282,135 @@ struct ActivityTrackingTests {
         precondition(native.userInfo.count == 1 && native.userInfo["bundleID"] as? String == "app.one", "Native actions must target the classified app")
         print("Activity tracking passed: consent → app totals → pause/resume → sleep → persistence → exclusions → delete; midnight, gaps, retention and corrupt file")
         print("Category/reminder scenario passed: classify → enable → threshold → reminder → correct category without losing time → persist → exclude → delete")
+    }
+
+    @MainActor private static func checkRestrictionTransitions(in folder: URL) throws {
+        let suite = "dev.focuselle.restrictions." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = folder.appendingPathComponent("restrictions.json")
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: tomorrow)!
+        let key = ActivityLedger.key(noon)
+        let a = "test.alpha", b = "test.beta"
+        var foreground = a, now = noon
+        let source = {
+            ActivitySample(date: now, uptime: now.timeIntervalSince(noon) + 100, status: "active", bundleID: foreground)
+        }
+        func makeTracker() -> ActivityTracker {
+            ActivityTracker(defaults: defaults, url: file, source: source, systemEvents: false, categoryType: { _ in nil })
+        }
+        let tracker = makeTracker()
+        var credited: [String: TimeInterval] = [:]
+        tracker.goalAccrual = { intervals in
+            for entry in intervals { credited[entry.bundleID, default: 0] += entry.end.timeIntervalSince(entry.start) }
+        }
+        tracker.start()
+        let window = AppAllowedWindow(startMinute: 60, endMinute: 120)
+        tracker.setRestriction(minutes: 1, window: window, for: a)
+        precondition(tracker.blockedAppID == a, "Saving applies the rule immediately even without reminders")
+        tracker.setRestriction(minutes: nil, window: .init(startMinute: 50, endMinute: 50), for: a)
+        precondition(tracker.ledger.allowedWindows[a] == window && tracker.ledger.dailyLimits[a] == 1)
+        now.addTimeInterval(5)
+        foreground = b
+        tracker.refresh()
+        precondition(credited.isEmpty && tracker.ledger.days[key]?.applications[a] == nil)
+        now.addTimeInterval(3)
+        tracker.setRestriction(minutes: nil, window: window, for: b)
+        precondition(tracker.blockedAppID == b && credited == [b: 3])
+        tracker.allowTemporarily(true, for: a, at: now)
+        precondition(tracker.blockedAppID == b, "An exception applies only to its own app")
+        foreground = a
+        tracker.refresh(reminders: false)
+        precondition(tracker.blockedAppID == nil)
+        now.addTimeInterval(7)
+        tracker.allowTemporarily(false, for: a, at: now)
+        precondition(tracker.blockedAppID == a && credited == [a: 7, b: 3])
+        now.addTimeInterval(4)
+        tracker.pauseRestrictions(true, at: now)
+        let expiry = now.addingTimeInterval(600)
+        precondition(tracker.blockedAppID == nil && tracker.restrictionState(for: b, at: now).reason == .paused)
+        now.addTimeInterval(6)
+        tracker.shutdown()
+        precondition(credited == [a: 13, b: 3] && tracker.ledger.days[key]?.applications == credited)
+
+        now = expiry.addingTimeInterval(-1)
+        let restored = makeTracker()
+        precondition(restored.enabled && restored.blockedAppID == nil && restored.ledger.restrictionsPausedUntil == expiry)
+        now = expiry
+        restored.refresh(reminders: false)
+        precondition(restored.blockedAppID == a && restored.ledger.restrictionsPausedUntil == nil)
+        precondition(restored.ledger.days[key]?.applications[a] == 14, "No usage while the tracker was closed")
+        restored.setRestriction(minutes: 1, window: nil, for: a)
+        restored.allowTemporarily(true, for: a, at: now)
+        restored.setDailyLimit(nil, for: a)
+        precondition(restored.ledger.restrictionExceptions[a] == nil)
+        restored.setRestriction(minutes: nil, window: window, for: a)
+        precondition(restored.blockedAppID == a, "Recreating a rule cannot resurrect the old exception")
+        restored.shutdown()
+        print("PASS restrictions: immediate edits, shield accounting, per-app exceptions, global pause and restart")
+    }
+
+    @MainActor private static func checkSuspendedRestrictions(in folder: URL) throws {
+        let suite = "dev.focuselle.sleep." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = folder.appendingPathComponent("sleep.json")
+        let calendar = Calendar.current
+        let base = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let app = "test.sleep", key = ActivityLedger.key(base)
+        var now = base, uptime = 200.0, reads = 0
+        let tracker = ActivityTracker(defaults: defaults, url: file, source: {
+            reads += 1
+            return ActivitySample(date: now, uptime: uptime, status: "active", bundleID: app)
+        }, systemEvents: false, categoryType: { _ in nil })
+        tracker.start()
+        tracker.setRestriction(minutes: 1, window: .init(startMinute: 60, endMinute: 120), for: app)
+        tracker.allowTemporarily(true, for: app, at: now)
+        now.addTimeInterval(4)
+        uptime += 4
+        tracker.suspend(.lock)
+        let snapshot = try JSONDecoder().decode(ActivityLedger.self, from: Data(contentsOf: file))
+        precondition(snapshot.days[key]?.applications[app] == 4 && snapshot.restrictionExceptions[app] == base.addingTimeInterval(600))
+        let asleep = reads
+        tracker.suspend(.system)
+        tracker.suspend(.system)
+        tracker.suspend(.session)
+        tracker.resume(.system)
+        tracker.resume(.session)
+        tracker.start()
+        tracker.refresh()
+        precondition(reads == asleep && tracker.status == "sleep" && tracker.blockedAppID == nil)
+        now = base.addingTimeInterval(599)
+        tracker.resume(.lock)
+        tracker.resume(.lock)
+        precondition(reads == asleep + 1 && tracker.restrictionState(for: app, at: now).reason == .temporaryException)
+        now.addTimeInterval(1)
+        uptime += 1
+        tracker.refresh()
+        precondition(tracker.blockedAppID == app && tracker.ledger.days[key]?.applications[app] == 5)
+        tracker.suspend(.display)
+        precondition(tracker.blockedAppID == nil)
+        tracker.resume(.display)
+        precondition(tracker.blockedAppID == app, "A fresh sample restores the shield on wake")
+
+        tracker.allowTemporarily(true, for: app, at: now)
+        tracker.pauseRestrictions(true, at: now)
+        tracker.suspend(.system)
+        now.addTimeInterval(600)
+        tracker.resume(.system)
+        precondition(tracker.ledger.restrictionsPausedUntil == nil && tracker.ledger.restrictionExceptions[app] == nil)
+        precondition(tracker.blockedAppID == app && tracker.ledger.days[key]?.applications[app] == 5)
+        tracker.suspend(.system)
+        now = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: now)!).addingTimeInterval(3600)
+        tracker.resume(.system)
+        precondition(tracker.blockedAppID == nil && tracker.ledger.days[ActivityLedger.key(now)] == nil)
+        tracker.suspend(.display)
+        tracker.pause()
+        let disabled = reads
+        tracker.resume(.display)
+        precondition(!tracker.enabled && reads == disabled && tracker.status == "disabled")
+        tracker.shutdown()
+        print("PASS sleep: overlapping lock, display and session, duplicates, expiry, next day, manual stop")
     }
 }

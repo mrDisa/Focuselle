@@ -75,7 +75,7 @@ struct AppearanceTests {
         state.day.interests = ["fun"]
         let symbols = state.catalog.items.map(\.symbolName)
         precondition(Set(symbols).count == symbols.count)
-        for symbol in symbols {
+        for symbol in symbols + ["square.and.pencil", "arrow.triangle.2.circlepath"] {
             precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "Missing symbol: \(symbol)")
         }
         let date = Calendar.current.startOfDay(for: .now)
@@ -85,6 +85,26 @@ struct AppearanceTests {
         limits = try JSONDecoder().decode(DayBook.self, from: legacy)
         let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: date)!
         precondition(limits.dayEnd(date) == nextDay)
+        let mobileJSON = """
+        {"format":"focuselle-plan-1","plans":[{"id":"trip1","day":"2026-12-16","startMinute":900,
+        "item":{"id":"book1","name":"Поездка","category":"work","energy":1,"minutes":20,"resource":"none"}}]}
+        """
+        let transfer = try SharedPlan.read(Data(mobileJSON.utf8))
+        let preview = try transfer.preview(for: DayBook(), catalog: state.catalog, today: "2026-12-16")
+        let alert = state.planImportAlert(preview)
+        precondition(alert.messageText == "Можно добавить · 1" && alert.informativeText.contains("15:00  Поездка"))
+        precondition(alert.buttons.count == 2 && alert.buttons.last?.keyEquivalent == "\u{1b}")
+        let imported = preview.applying(to: DayBook())
+        var conflict = transfer.plans[0]
+        conflict.id = "trip2"
+        let again = try SharedPlan(plans: transfer.plans + [conflict])
+            .preview(for: imported, catalog: state.catalog, today: "2026-12-16")
+        precondition(again.additions.isEmpty && again.duplicates == 1 && again.conflicts == 1)
+        precondition(imported.own.count == 1 && imported.activityPlans == transfer.plans && imported.history.isEmpty)
+        state.language = "en"
+        let unchanged = state.planImportAlert(again)
+        precondition(unchanged.buttons.count == 1 && unchanged.messageText == "No new activities")
+        state.language = "ru"
         var habits = limits
         let reading = state.catalog.items[0]
         habits.setHabit(reading.id, enabled: true)

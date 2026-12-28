@@ -367,17 +367,17 @@ struct TimerTransport: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
-    enum Layout { case standard, focus, compact }
+    enum Layout { case standard, focus, compact, menu }
     var layout: Layout = .standard
 
     private func transportStyle(emphasized: Bool) -> WorkspaceActionStyle {
         WorkspaceActionStyle(palette: palette, emphasized: emphasized,
-                             minimumHeight: layout == .standard ? 40 : 44,
-                             rounded: layout != .standard, compact: layout == .compact)
+                             minimumHeight: layout == .menu ? 32 : (layout == .standard ? 40 : 44),
+                             rounded: layout != .standard, compact: layout == .compact || layout == .menu)
     }
 
     var body: some View {
-        if layout != .standard {
+        if layout != .standard && layout != .menu {
             actions
         } else {
             ViewThatFits(in: .horizontal) {
@@ -389,11 +389,11 @@ struct TimerTransport: View {
 
     private func actionLabel(_ title: String, icon: String) -> some View {
         HStack(spacing: 7) {
-            if layout != .standard {
+            if layout != .standard && layout != .menu {
                 Image(systemName: icon).font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
             }
             Text(title).fixedSize()
-        }.frame(minWidth: layout == .standard ? nil : (layout == .compact ? 94 : 116))
+        }.frame(minWidth: layout == .standard || layout == .menu ? nil : (layout == .compact ? 94 : 116))
     }
 
     @ViewBuilder private var actions: some View {
@@ -417,23 +417,23 @@ struct TimerTransport: View {
 
 struct MiniTimerView: View {
     @ObservedObject var state: AppState
-    var drawsBackground = true
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
-        VStack(spacing: 17) {
+        VStack(spacing: 9) {
             Text(state.text(state.timer.remaining == 0 ? "completed" : (state.hasOpenInterval ? state.intervalStatus : state.phaseTitle)))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(state.digits).font(.system(size: 43, weight: .medium, design: .monospaced)).monospacedDigit()
-            TimerTransport(state: state)
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(state.digits).font(.system(size: 35, weight: .medium, design: .monospaced)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.72)
+            TimerTransport(state: state, layout: .menu)
             if state.storageError != nil {
                 Button(state.text("retryStorage")) { state.retryStorage() }.font(.caption)
                     .help(state.text("storageErrorTitle"))
             }
-        }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if drawsBackground { palette.background }
-            }
+        }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.ink.opacity(0.10)).allowsHitTesting(false))
             .tint(palette.accent)
             .preferredColorScheme(state.theme.scheme)
             .environment(\.locale, state.locale)
@@ -446,9 +446,8 @@ struct MenuContent: View {
     var showMain: () -> Void
     var showMini: () -> Void
     var body: some View {
-        VStack(spacing: 14) {
-            Text("Focuselle").font(.headline)
-            MiniTimerView(state: state, drawsBackground: false).frame(height: 190)
+        VStack(spacing: 9) {
+            MiniTimerView(state: state).frame(minHeight: 124, idealHeight: 142, maxHeight: state.storageError == nil ? 142 : 184)
             Divider()
             Button(state.text("openFocuselle")) {
                 openWindow(id: "main")
@@ -462,7 +461,7 @@ struct MenuContent: View {
             }
             Divider()
             Button(state.text("quit")) { NSApplication.shared.terminate(nil) }
-        }.buttonStyle(.plain).padding(18).frame(width: 280)
+        }.buttonStyle(.plain).padding(12).frame(width: 238)
             .preferredColorScheme(state.theme.scheme)
     }
 }

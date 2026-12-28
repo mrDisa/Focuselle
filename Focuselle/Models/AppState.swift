@@ -421,6 +421,19 @@ final class AppState: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func recordUnplannedActivity(_ item: Pastime, minutes: Int, entryID: String, now: Date = .now) -> Bool {
+        guard !dayError, (1...1440).contains(minutes),
+              !day.history.contains(where: { $0.id == entryID }) else { return false }
+        let goalID = day.goalAssignments?[item.id]
+        let entry = DayEntry(id: entryID, item: item, start: now, end: now, goalID: goalID, loggedMinutes: minutes)
+        day.history.append(entry)
+        guard !dayError else { return false }
+        lastActivityResult = entry
+        if goalID != nil { refreshGoalPlanAfterActivity(on: now) }
+        return true
+    }
+
     private func refreshGoalPlanAfterActivity(on date: Date) {
         if storageReady {
             perform {

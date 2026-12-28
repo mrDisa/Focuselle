@@ -320,8 +320,47 @@ struct GoalPreview {
         precondition(expiredWindow.queuedToday(afterSession).map(\.id) == [activity.id, shortActivity.id])
         precondition(expiredWindow.queuedToday(afterSession.addingTimeInterval(86_400)).isEmpty)
         precondition(expiredWindow.todayChoices([activity], now: expiredWindow.dayEnd(testTime)).isEmpty)
-        try render(TodayActivityPicker(state: state), size: CGSize(width: 520, height: 420),
-                   to: output.appendingPathComponent("today-activity-picker.png"), dark: true)
+        let savedPlans = state.day.activityPlans
+        let savedFocusCount = state.focusTimelineSessions.count
+        let historyCount = state.day.history.count
+        let entryID = UUID().uuidString
+        precondition(!state.recordUnplannedActivity(activity, minutes: 0, entryID: entryID))
+        precondition(!state.recordUnplannedActivity(activity, minutes: 1441, entryID: entryID))
+        precondition(state.recordUnplannedActivity(activity, minutes: 12, entryID: entryID))
+        precondition(!state.recordUnplannedActivity(activity, minutes: 12, entryID: entryID))
+        precondition(state.day.history.count == historyCount + 1 && state.day.history.last?.planID == nil)
+        precondition(state.lastActivityResult?.duration == 720 && state.day.activityPlans == savedPlans)
+        precondition(state.focusTimelineSessions.count == savedFocusCount && state.day.active == nil)
+        let credits = state.goalProgressSessions.filter { $0.id == "manual-activity-" + entryID }
+        precondition(credits.count == 1 && credits[0].goalID == goal.id && credits[0].focusSeconds == 720)
+        let savedManual = try JSONDecoder().decode(DayBook.self, from: defaults.data(forKey: "dayBook.v1")!)
+        precondition(savedManual.history.last?.id == entryID && savedManual.history.last?.loggedMinutes == 12)
+        state.day.history = oldHistory
+        state.lastActivityResult = nil
+        let beforePicker = state.day
+        state.day = DayBook()
+        state.day.energy = 0
+        state.day.interests = ["art", "rest"]
+        state.day.dayEndMinutes = 1440
+        state.day.window = 30
+        for dark in [false, true] {
+            let style = dark ? "dark" : "light"
+            for language in ["ru", "en"] {
+                state.language = language
+                for small in [false, true] {
+                    let width = small ? 340 : 520
+                    let name = "today-picker-\(language)-\(width)-\(style).png"
+                    try render(TodayActivityPicker(state: state, listHeight: small ? 172 : 188),
+                               size: CGSize(width: width, height: small ? 400 : 430),
+                               to: output.appendingPathComponent(name), dark: dark)
+                    try render(PlanLogEditor(state: state, plan: nil),
+                               size: CGSize(width: small ? 320 : 400, height: 275),
+                               to: output.appendingPathComponent("log-" + name), dark: dark)
+                }
+            }
+        }
+        state.language = "ru"
+        state.day = beforePicker
         state.day.begin(activity, now: current)
         precondition(state.day.active?.item.id == activity.id)
         try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 756, height: 610),
@@ -399,8 +438,16 @@ struct GoalPreview {
                    to: output.appendingPathComponent("activity-planner.png"), dark: true)
         try render(ActivityPlanEditor(state: state, date: now, search: "Посмотреть"), size: CGSize(width: 460, height: 416),
                    to: output.appendingPathComponent("activity-planner-search.png"), dark: true)
-        try render(ActivityPlanEditor(state: state, date: now, existing: nextSlot), size: CGSize(width: 460, height: 305),
+        try render(ActivityPlanEditor(state: state, date: now, existing: nextSlot), size: CGSize(width: 460, height: 365),
                    to: output.appendingPathComponent("activity-planner-schedule.png"), dark: true)
+        try render(ActivityPlanEditor(state: state, date: now, scheduleFirst: true), size: CGSize(width: 340, height: 330),
+                   to: output.appendingPathComponent("planner-add-first-light.png"))
+        try render(ActivityPlanEditor(state: state, date: now, scheduleFirst: true), size: CGSize(width: 420, height: 330),
+                   to: output.appendingPathComponent("planner-add-first-dark.png"), dark: true)
+        try render(MiniTimerView(state: state), size: CGSize(width: 220, height: 142),
+                   to: output.appendingPathComponent("menu-timer-light.png"))
+        try render(MiniTimerView(state: state), size: CGSize(width: 220, height: 142),
+                   to: output.appendingPathComponent("menu-timer-dark.png"), dark: true)
         try render(PlanLogEditor(state: state, plan: nextSlot), size: CGSize(width: 400, height: 275),
                    to: output.appendingPathComponent("activity-planner-log.png"), dark: true)
         try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 480),

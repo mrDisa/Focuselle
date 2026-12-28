@@ -475,28 +475,34 @@ struct GoalsView: View {
     private func goalRow(_ goal: PersonalGoal, now: Date) -> some View {
         let progress = GoalProgress(goal: goal, tasks: state.tasks, sessions: state.goalProgressSessions, activity: state.goalActivity, now: now, reporting: state.reportRange)
         let saved = summary?.byGoal[goal.id] ?? []
+        let week = state.reportPeriod == .sevenDays ? summary?.week(for: goal.id) : nil
         let historical = !saved.isEmpty && state.reportPeriod != .today
         let actual = historical ? saved.reduce(0) { $0 + $1.seconds } : progress.seconds
         let savedDay = historical && state.reportRange.count == 1 ? saved.first : nil
         let running = state.currentGoalID == goal.id && state.timer.phase == .focus && state.timer.isRunning
         return VStack(alignment: .leading, spacing: 12) {
             let title = Text(goal.title).font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    title.fixedSize()
-                    Spacer(minLength: 8)
-                    time(actual, goal: goal)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    title.fixedSize(horizontal: false, vertical: true)
-                    time(actual, goal: goal)
+            if let week {
+                title.fixedSize(horizontal: false, vertical: true)
+                GoalWeekView(state: state, week: week, palette: palette)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        title.fixedSize()
+                        Spacer(minLength: 8)
+                        time(actual, goal: goal)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        title.fixedSize(horizontal: false, vertical: true)
+                        time(actual, goal: goal)
+                    }
                 }
             }
             if let savedDay {
                 Text(state.text("desktopPlanDay") + " · " + state.actualActivityTime(savedDay.targetSeconds))
                     .font(.system(size: 13)).foregroundStyle(palette.secondary)
                 ProgressView(value: savedDay.ratio).accessibilityLabel(goal.title)
-            } else if state.reportPeriod != .today || goal.period != .day {
+            } else if week == nil && (state.reportPeriod != .today || goal.period != .day) {
                 period(goal)
             }
             if state.reportPeriod == .today && goal.period == .day {
@@ -559,6 +565,78 @@ struct GoalsView: View {
         let display = state.reportPeriod == .today && goal.period == .day
             ? actual + " / " + state.minutes(goal.targetMinutes) : actual
         return Text(display).font(.system(size: 17, weight: .semibold)).monospacedDigit().fixedSize()
+    }
+}
+
+private struct GoalWeekView: View {
+    let state: AppState
+    let week: GoalWeek
+    let palette: FocusPalette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if week.recorded > 0 {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 18) { totals }.fixedSize()
+                    VStack(alignment: .leading, spacing: 6) { totals }
+                }
+            }
+            if week.hasTrend {
+                let peak = week.peak
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(week.days) { day in
+                        let label = description(day)
+                        VStack(spacing: 6) {
+                            HStack(alignment: .bottom, spacing: 3) {
+                                if let plan = day.plan {
+                                    bar(plan.targetSeconds, peak: peak, planned: true)
+                                    bar(plan.seconds, peak: peak, planned: false)
+                                } else {
+                                    Text("—").foregroundStyle(palette.secondary)
+                                }
+                            }.frame(height: 60, alignment: .bottom)
+                            Text(day.date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
+                                .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                                .foregroundStyle(palette.secondary)
+                        }.frame(maxWidth: .infinity)
+                            .contentShape(Rectangle()).help(label)
+                            .accessibilityElement(children: .ignore).accessibilityLabel(label)
+                    }
+                }
+                if week.recorded < 7 {
+                    Text(state.text("goalWeekCoverage") + " \(week.recorded)/7 · — " + state.text("desktopPlanNoData"))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            } else {
+                Text(state.text(week.recorded == 0 ? "desktopPlanNoData" : "goalWeekPending"))
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var totals: some View {
+        metric("desktopMVPPlanShort", week.target, planned: true)
+        metric("desktopMVPActualShort", week.actual, planned: false)
+    }
+
+    private func metric(_ key: String, _ seconds: Double, planned: Bool) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(palette.ink.opacity(planned ? 0.32 : 1)).frame(width: 9, height: 9)
+            Text(state.text(key)).foregroundStyle(palette.secondary)
+            Text(state.actualActivityTime(seconds)).fontWeight(.semibold).monospacedDigit()
+        }.font(.system(size: 14))
+    }
+
+    private func bar(_ seconds: Double, peak: Double, planned: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 2).fill(palette.ink.opacity(planned ? 0.32 : 1))
+            .frame(width: 8, height: seconds > 0 ? max(1, 60 * seconds / peak) : 0)
+    }
+
+    private func description(_ day: GoalWeek.Day) -> String {
+        let date = day.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
+        guard let plan = day.plan else { return date + " · " + state.text("desktopPlanNoData") }
+        return date + " · " + state.text("desktopMVPPlanShort") + " " + state.actualActivityTime(plan.targetSeconds)
+            + " · " + state.text("desktopMVPActualShort") + " " + state.actualActivityTime(plan.seconds)
     }
 }
 
