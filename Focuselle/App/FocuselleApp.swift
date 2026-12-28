@@ -55,7 +55,15 @@ struct FocuselleApp: App {
             FocuselleRoot(state: state, showMini: { delegate.showMini(state: state) })
                 .preferredColorScheme(state.theme.scheme)
                 .environment(\.locale, state.locale)
+                .task { await state.account.restore() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    state.recordProfileVisit()
+                    Task {
+                        await state.account.restoreOrRefresh()
+                    }
+                }
                 .onAppear {
+                    state.recordProfileVisit()
                     state.updates.start()
                     delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }
                 }
@@ -102,7 +110,7 @@ struct FocuselleApp: App {
             }
             CommandGroup(replacing: .appSettings) {
                 Button(state.text("settings") + "…") {
-                    state.screen = .settings
+                    state.openSettings()
                     revealMainWindow()
                 }.keyboardShortcut(KeyEquivalent(Screen.settings.shortcutKey), modifiers: .command)
                     .disabled(state.showsOnboarding)
@@ -227,6 +235,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationDidBecomeActive(_ notification: Notification) { updateDockIcon() }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if ExternalOAuthCallback.shared.receive(url) { showMain(); break }
+        }
+    }
 
     private func updateDockIcon() {
         // Follow macOS itself, independently of the appearance chosen inside Focuselle.

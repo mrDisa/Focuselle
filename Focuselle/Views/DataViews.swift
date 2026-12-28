@@ -18,6 +18,46 @@ struct StorageStatusView: View {
     }
 }
 
+/// Quiet native empty state: one relevant explanation and the actual action
+/// which fills this section. No mock records, zero charts or placeholder metrics.
+struct WorkspaceEmptyState<Actions: View>: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let palette: FocusPalette
+    var boxed = true
+    var compact = false
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        let content = VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: compact ? 15 : 19, weight: .medium))
+                    .foregroundStyle(palette.secondary)
+                    .frame(width: compact ? 32 : 40, height: compact ? 32 : 40)
+                    .background(palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: compact ? 9 : 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.system(size: compact ? 14 : 19, weight: .medium))
+                        .foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail).font(.system(size: compact ? 12 : 13))
+                        .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            actions
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if boxed {
+            content.padding(compact ? 14 : 20).workspacePanel(palette, radius: 16)
+        } else {
+            content
+        }
+    }
+}
+
 struct TaskRows: View {
     @ObservedObject var state: AppState
     var day: Date? = nil
@@ -41,9 +81,12 @@ struct TaskRows: View {
         let completed = tasks.filter(\.isCompleted)
         VStack(alignment: .leading, spacing: 16) {
             if tasks.isEmpty {
-                Text(state.text(day != nil ? "taskNoneToday" : "taskNonePeriod"))
-                    .font(.system(size: 14)).foregroundStyle(palette.secondary)
-                    .padding(.vertical, 8)
+                WorkspaceEmptyState(title: state.text(day != nil ? "taskNoneToday" : "taskNonePeriod"),
+                                    detail: state.text("emptyTasksDetail"), symbol: "checklist", palette: palette, compact: true) {
+                    Button { state.newTask(on: day) } label: {
+                        Label(state.text("taskNewAction"), systemImage: "plus")
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(!state.storageReady)
+                }
             } else {
                 if day != nil {
                     VStack(alignment: .leading, spacing: 0) {
@@ -322,9 +365,14 @@ struct StatisticsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             if insights.sessions.isEmpty {
-                Text(state.text("focusNoSessions")).font(.system(size: 14)).foregroundStyle(.secondary)
-                Button(state.text("openFocusSession")) { state.screen = .focus }
-                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+                let first = !state.sessions.contains { !$0.isManualGoalTime }
+                WorkspaceEmptyState(title: state.text(first ? "emptyFocusTitle" : "focusNoSessions"),
+                                    detail: state.text(first ? "emptyFocusDetail" : "emptyPeriodFocusDetail"),
+                                    symbol: "timer", palette: palette) {
+                    Button { state.screen = .focus } label: {
+                        Label(state.text("openFocusSession"), systemImage: "play.fill")
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(!state.storageReady)
+                }
             } else {
                 HStack(spacing: 12) {
                     metric(title: "focusTime", value: duration(insights.totalSeconds))
@@ -439,16 +487,19 @@ struct GoalsView: View {
             HStack(spacing: 8) {
                 Text(state.text("goals")).font(.system(size: 18, weight: .semibold))
                 Spacer()
-                Button { editing = PersonalGoal(title: "") } label: {
-                    Label(state.text("newGoal"), systemImage: "plus")
-                }.buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+                if !state.goals.isEmpty {
+                    Button { editing = PersonalGoal(title: "") } label: {
+                        Label(state.text("newGoal"), systemImage: "plus")
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(!state.storageReady)
+                }
             }
             if state.goals.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(state.text("workspaceGoalPrompt")).font(.system(size: 15, weight: .medium))
-                    Text(state.text("workspaceGoalDetail")).font(.callout).foregroundStyle(.secondary)
-                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+                WorkspaceEmptyState(title: state.text("emptyGoalTitle"), detail: state.text("emptyGoalDetail"),
+                                    symbol: "target", palette: palette) {
+                    Button { editing = PersonalGoal(title: "") } label: {
+                        Label(state.text("newGoal"), systemImage: "plus")
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(!state.storageReady)
+                }
             }
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(spacing: 16) {

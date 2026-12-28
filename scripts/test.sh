@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/test-restrictions.sh
+./scripts/test-accounts.sh
 mkdir -p .build/module-cache
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \

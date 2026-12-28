@@ -13,6 +13,34 @@ struct GoalTests {
         let now = ISO8601DateFormatter().date(from: "2026-12-02T10:00:00Z")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
+        let keys: Set<String> = ["2026-11-29", "2026-12-01", "2026-12-02", "2026-12-03"]
+        let snapshot = ProfileActivitySummary(visits: keys, plans: [
+            DailyGoalPlan(day: "2026-12-02", goalID: "one", title: "One", targetSeconds: 100, seconds: 100),
+            DailyGoalPlan(day: "2026-12-02", goalID: "two", title: "Two", targetSeconds: 100, seconds: 40),
+            DailyGoalPlan(day: "2026-12-01", goalID: "one", title: "One", targetSeconds: 100, seconds: 100)
+        ], now: now, calendar: calendar)
+        precondition(snapshot.streak == 2 && snapshot.visitedThisWeek == 3 && snapshot.completed == 1 && snapshot.planned == 2)
+        precondition(snapshot.days.count == 7 && snapshot.days.last?.id == "2026-12-02")
+        let empty = ProfileActivitySummary(visits: [], plans: [], now: now, calendar: calendar)
+        precondition(empty.streak == 0 && empty.visitedThisWeek == 0 && empty.planned == 0)
+        let heatmap = ProfileActivityCalendar(visits: keys, plans: [
+            DailyGoalPlan(day: "2026-12-02", goalID: "one", title: "One", targetSeconds: 100, seconds: 100),
+            DailyGoalPlan(day: "2026-12-02", goalID: "two", title: "Two", targetSeconds: 100, seconds: 40),
+            DailyGoalPlan(day: "2026-11-30", goalID: "one", title: "One", targetSeconds: 100, seconds: 100)
+        ], now: now, calendar: calendar)
+        precondition(heatmap.days.count == 365 && heatmap.weeks.count == 53)
+        precondition(heatmap.days.first?.id == "2025-12-03" && heatmap.days.last?.id == "2026-12-02")
+        precondition(heatmap.days.first(where: { $0.id == heatmap.todayID })?.strength == 2 && heatmap.todayID == "2026-12-02")
+        precondition(heatmap.days.first(where: { $0.id == "2026-11-30" })?.strength == 3)
+        precondition(heatmap.days.first(where: { $0.id == "2026-12-01" })?.strength == 1)
+        precondition(heatmap.visitCount == 3 && heatmap.completedCount == 2)
+        precondition(heatmap.weeks.last![6] == nil && heatmap.days.allSatisfy { $0.id <= "2026-12-02" })
+        let leapNow = ISO8601DateFormatter().date(from: "2024-01-01T10:00:00Z")!
+        let leap = ProfileActivityCalendar(visits: ["2023-12-31", "2024-01-01", "2024-02-29"], plans: [], now: leapNow, calendar: calendar)
+        precondition(leap.days.count == 365 && leap.visitCount == 2 && leap.currentWeek == 52)
+        precondition(!leap.days.contains { $0.id == "2024-02-29" })
+        let emptyHeatmap = ProfileActivityCalendar(visits: [], plans: [], now: now, calendar: calendar)
+        precondition(emptyHeatmap.days.allSatisfy { $0.strength == 0 })
         var first = FocusTask(title: "Learn Swift", plannedDay: "2026-12-02")
         first.isCompleted = true; first.completedAt = now
         let second = FocusTask(title: "Practice", plannedDay: "2026-12-01")

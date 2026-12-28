@@ -6,6 +6,8 @@ struct WorkspaceView: View {
     @ObservedObject var state: AppState
     @ObservedObject private var updates: UpdateController
     @ViewState<Bool> private var showSessionSetup = false
+    @ViewState<Bool> private var profileMenuOpen = false
+    @FocusState private var profileTriggerFocused: Bool
     var showMini: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,10 +18,11 @@ struct WorkspaceView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     private var locked: Bool { state.timer.isRunning || state.hasProgress || !state.storageReady }
 
-    init(state: AppState, showMini: @escaping () -> Void) {
+    init(state: AppState, showMini: @escaping () -> Void, profileMenuInitiallyOpen: Bool = false) {
         self.state = state
         self.updates = state.updates
         self.showMini = showMini
+        _profileMenuOpen = ViewState(initialValue: profileMenuInitiallyOpen)
     }
 
     private let sidebarWidth: CGFloat = 56
@@ -28,45 +31,69 @@ struct WorkspaceView: View {
         GeometryReader { geometry in
             let minimal = state.screen == .focus && (geometry.size.width < 390 || geometry.size.height < 560)
             let contentWidth = max(0, geometry.size.width - sidebarWidth)
-            HStack(spacing: 0) {
-                navigation.zIndex(1)
-                VStack(spacing: 0) {
-                    if minimal {
-                        minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
-                    } else if state.screen == .planner {
-                        ActivityPlannerView(state: state, contentHeight: geometry.size.height, wide: contentWidth >= 724,
-                                            catalogWidth: contentWidth * 0.39)
-                            .padding(.horizontal, contentWidth < 440 ? 16 : 24)
-                            .padding(.vertical, geometry.size.height < 500 ? 12 : 24)
-                            .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
-                        if state.hasOpenInterval { timerDock }
-                    } else if state.screen == .settings {
-                        header.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, contentWidth < 480 ? 16 : 24)
-                            .frame(width: min(920, contentWidth))
-                            .padding(.top, geometry.size.height < 500 ? 12 : 24)
-                        SettingsView(state: state, compact: contentWidth < 480)
-                            .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
-                        if state.timer.isRunning || state.hasProgress { timerDock }
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 28) {
-                                if state.screen != .home && state.screen != .focus { header }
-                                if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
-                                StorageStatusView(state: state)
-                                content(contentWidth: contentWidth, contentHeight: geometry.size.height)
+            Group {
+                if state.showsAccountAuth {
+                    AccountAuthPage(state: state, account: state.account, palette: palette)
+                } else {
+                    HStack(spacing: 0) {
+                        navigation.zIndex(1)
+                        VStack(spacing: 0) {
+                            if state.showsAccountProfile {
+                                AccountProfilePage(state: state, account: state.account, palette: palette)
+                                if state.hasOpenInterval { timerDock }
+                            } else if minimal {
+                                minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
+                            } else if state.screen == .planner {
+                                ActivityPlannerView(state: state, contentHeight: geometry.size.height, wide: contentWidth >= 724,
+                                                    catalogWidth: contentWidth * 0.39)
+                                    .padding(.horizontal, contentWidth < 440 ? 16 : 24)
+                                    .padding(.vertical, geometry.size.height < 500 ? 12 : 24)
+                                    .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
+                                if state.hasOpenInterval { timerDock }
+                            } else if state.screen == .settings {
+                                header.frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, contentWidth < 480 ? 16 : 24)
+                                    .frame(width: min(920, contentWidth))
+                                    .padding(.top, geometry.size.height < 500 ? 12 : 24)
+                                SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
+                                    .id(state.settingsRequest)
+                                    .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
+                                if state.timer.isRunning || state.hasProgress { timerDock }
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 28) {
+                                        if state.screen != .home && state.screen != .focus { header }
+                                        if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
+                                        StorageStatusView(state: state)
+                                        content(contentWidth: contentWidth, contentHeight: geometry.size.height)
+                                    }
+                                    .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
+                                    .frame(width: min(1120, contentWidth), alignment: .leading)
+                                    .frame(maxWidth: .infinity)
+                                    .background(QuietScrollStyle())
+                                }.id(state.screen)
+                                if state.screen != .focus && state.hasOpenInterval &&
+                                    (state.screen != .home || state.day.active != nil) { timerDock }
                             }
-                            .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
-                            .frame(width: min(1120, contentWidth), alignment: .leading)
-                            .frame(maxWidth: .infinity)
-                            .background(QuietScrollStyle())
-                        }.id(state.screen)
-                        if state.screen != .focus && state.hasOpenInterval &&
-                            (state.screen != .home || state.day.active != nil) { timerDock }
+                        }
                     }
                 }
             }
+            .accessibilityHidden(profileMenuOpen && !state.showsAccountAuth)
             .background(palette.background.ignoresSafeArea())
+            .overlay(alignment: .bottomLeading) {
+                if profileMenuOpen && !state.showsAccountAuth {
+                    ProfileMenuOverlay(state: state, account: state.account, palette: palette,
+                                       sidebarWidth: sidebarWidth, availableWidth: geometry.size.width,
+                                       dismiss: dismissProfileMenu) { entry in
+                        profileMenuOpen = false
+                        entry.open(in: state)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 6)))
+                    .clipped()
+                    .zIndex(2)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: showMini) { Image(systemName: "pip").frame(width: 26, height: 24) }
@@ -77,6 +104,16 @@ struct WorkspaceView: View {
         .controlSize(.regular).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
+        .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
+        .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountProfile)
+        .animation(reduceMotion ? nil : .focuselle(0.18), value: profileMenuOpen)
+        .onChange(of: state.screen) { _, _ in profileMenuOpen = false }
+        .onChange(of: state.settingsRequest) { _, _ in profileMenuOpen = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            profileMenuOpen = false
+        }
+        .onChange(of: state.showsAccountAuth) { _, _ in profileMenuOpen = false }
+        .onChange(of: state.showsAccountProfile) { _, _ in profileMenuOpen = false }
         .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
     }
 
@@ -91,15 +128,21 @@ struct WorkspaceView: View {
                 }.buttonStyle(WorkspaceRowStyle(palette: palette))
                     .delayedIconLabel(state.text("updateAvailable"), palette: palette)
             }
-            navigationButton(.settings)
+            ProfileMenuButton(state: state, account: state.account, palette: palette, menuOpen: $profileMenuOpen)
+                .focused($profileTriggerFocused)
         }.padding(.vertical, 16)
             .frame(width: sidebarWidth).frame(maxHeight: .infinity)
             .background(palette.navigationBackground)
             .overlay(alignment: .trailing) { Rectangle().fill(palette.border).frame(width: 1) }
     }
 
+    private func dismissProfileMenu() {
+        profileMenuOpen = false
+        profileTriggerFocused = true
+    }
+
     private func navigationButton(_ screen: Screen) -> some View {
-        let active = state.screen == screen
+        let active = !state.showsAccountProfile && state.screen == screen
         return Button {
             if screen == .planner { state.openPlanner() }
             else { state.screen = screen }
