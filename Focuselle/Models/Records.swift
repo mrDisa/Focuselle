@@ -348,8 +348,8 @@ struct ProfileActivitySummary {
     var visitedThisWeek: Int { days.filter(\.visited).count }
 }
 
-/// A rolling 365-day, Monday-aligned contribution grid. Padding cells have
-/// no date and are never interpreted as an unvisited day.
+/// Current Gregorian calendar year, Monday-aligned, including leap days.
+/// Dates outside the year are padding and future days never count as activity.
 struct ProfileActivityCalendar: Equatable {
     struct Day: Identifiable, Equatable {
         let date: Date
@@ -358,7 +358,9 @@ struct ProfileActivityCalendar: Equatable {
         let planned: Int
         let completed: Int
         let worked: Bool
+        let isFuture: Bool
         var strength: Int {
+            if isFuture { return 0 }
             if planned > 0 && completed == planned { return 3 }
             if completed > 0 { return 2 }
             return visited || worked ? 1 : 0
@@ -370,13 +372,22 @@ struct ProfileActivityCalendar: Equatable {
     let days: [Day]
     let visitCount: Int
     let completedCount: Int
+    let year: Int
+    let todayID: String
+    var currentWeek: Int {
+        weeks.firstIndex { $0.contains { $0?.id == todayID } } ?? 0
+    }
 
     init(visits: Set<String>, plans: [DailyGoalPlan], now: Date, calendar inputCalendar: Calendar = .current) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = inputCalendar.timeZone
         calendar.firstWeekday = 2
         let today = calendar.startOfDay(for: now)
-        let first = calendar.date(byAdding: .day, value: -364, to: today) ?? today
+        year = calendar.component(.year, from: today)
+        let range = calendar.dateInterval(of: .year, for: today)
+        let first = range?.start ?? today
+        let end = range?.end ?? calendar.date(byAdding: .year, value: 1, to: first) ?? today
+        let dayCount = calendar.dateComponents([.day], from: first, to: end).day ?? 365
         let leading = (calendar.component(.weekday, from: first) + 5) % 7
         let grouped = Dictionary(grouping: plans, by: \.day)
         let formatter = DateFormatter()
@@ -384,13 +395,15 @@ struct ProfileActivityCalendar: Equatable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        let records = (0..<365).compactMap { offset -> Day? in
+        todayID = formatter.string(from: today)
+        let records = (0..<max(0, dayCount)).compactMap { offset -> Day? in
             guard let date = calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
             let key = formatter.string(from: date)
-            let daily = grouped[key] ?? []
-            return Day(date: date, id: key, visited: visits.contains(key), planned: daily.count,
+            let future = date > today
+            let daily = future ? [] : grouped[key] ?? []
+            return Day(date: date, id: key, visited: !future && visits.contains(key), planned: daily.count,
                        completed: daily.filter { $0.ratio >= 1 }.count,
-                       worked: daily.contains { $0.seconds > 0 })
+                       worked: daily.contains { $0.seconds > 0 }, isFuture: future)
         }
         days = records
         visitCount = records.filter(\.visited).count
@@ -402,7 +415,6 @@ struct ProfileActivityCalendar: Equatable {
         for (index, record) in records.enumerated() where calendar.component(.day, from: record.date) == 1 {
             starts[(index + leading) / 7] = record.date
         }
-        if starts.keys.min() ?? 53 >= 3, let firstRecord = records.first { starts[0] = firstRecord.date }
         monthStarts = starts
     }
 }

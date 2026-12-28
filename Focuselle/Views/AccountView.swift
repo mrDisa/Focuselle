@@ -415,12 +415,18 @@ struct AccountProfilePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 24) {
                 Text(state.text("accountMenuProfile"))
-                    .font(.system(size: 34, weight: .medium))
+                    .font(.system(size: 28, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
-                identity
-                if account.isCloud && account.session != nil { syncPanel }
+                VStack(alignment: .leading, spacing: 0) {
+                    identity
+                    if account.isCloud && account.session != nil {
+                        Divider().padding(.vertical, 12)
+                        syncPanel
+                    }
+                }
+                Divider()
                 ProfileActivityCard(state: state, visits: state.profileVisitDays, plans: state.dailyGoalPlans,
                                     language: state.language, today: LocalDay.string(Date()), palette: palette)
                     .equatable()
@@ -432,7 +438,7 @@ struct AccountProfilePage: View {
                     .padding(.horizontal, 4)
             }
             .foregroundStyle(palette.ink)
-            .padding(.horizontal, 24).padding(.vertical, 26)
+            .padding(.horizontal, 28).padding(.vertical, 24)
             .frame(maxWidth: 836, alignment: .leading)
             .frame(maxWidth: .infinity)
             .background(QuietScrollStyle())
@@ -460,14 +466,14 @@ struct AccountProfilePage: View {
     }
 
     private var identity: some View {
-        HStack(spacing: 16) {
-            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 58)
-            VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 14) {
+            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 50)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(account.session?.account.username ?? state.text("accountMenuGuest"))
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                Label(providerLabel, systemImage: TelegramLoginProvider.matches(account.session?.account.provider) ? "paperplane" : "person.crop.circle")
-                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+                Text(providerLabel)
+                    .font(.system(size: 12)).foregroundStyle(palette.secondary)
                 if account.offline {
                     Text(state.text("accountOffline")).font(.caption).foregroundStyle(palette.secondary)
                 }
@@ -527,11 +533,7 @@ struct AccountProfilePage: View {
                     .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.border, lineWidth: 1)
-        }
+        .padding(.vertical, 4)
     }
 
     private func syncAction(_ title: String, action: @escaping () -> Void) -> some View {
@@ -545,12 +547,7 @@ struct AccountProfilePage: View {
 
     private var accountDetails: some View {
         SettingsSection(title: state.text("accountTitle"), palette: palette) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text(state.text("accountProfileMethod")).font(.system(size: 14, weight: .medium))
-                    Spacer(minLength: 4)
-                    Text(providerLabel).font(.system(size: 13)).foregroundStyle(palette.secondary)
-                }
+            VStack(alignment: .leading, spacing: 10) {
                 if account.session == nil {
                     Text(state.text("accountProfileGuestDetail"))
                         .font(.callout).foregroundStyle(palette.secondary)
@@ -571,7 +568,6 @@ struct AccountProfilePage: View {
                         }
                     }
                     if state.accountSyncEnabled {
-                        Divider()
                         Button { showSyncDisable = true } label: {
                             HStack {
                                 Label(state.text("profileSyncDisable"), systemImage: "icloud.slash")
@@ -580,7 +576,7 @@ struct AccountProfilePage: View {
                             }.frame(minHeight: 34).contentShape(Rectangle())
                         }.buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(!canSwitchWorkspace)
                     }
-                    Divider()
+                    if state.accountSyncEnabled || account.offline || !account.persistent { Divider() }
                     Button { Task { await account.logout() } } label: {
                         HStack {
                             Label(state.text("accountSignOut"), systemImage: "rectangle.portrait.and.arrow.right")
@@ -622,12 +618,13 @@ private struct ProfileActivityCard: View, Equatable {
     var body: some View {
         let calendar = ProfileActivityCalendar(visits: visits, plans: plans, now: Date())
         let summary = ProfileActivitySummary(visits: visits, plans: plans, now: Date())
-        let selected = calendar.days.first { $0.id == selectedID } ?? calendar.days.last
+        let selected = calendar.days.first { $0.id == selectedID && !$0.isFuture }
+            ?? calendar.days.first { $0.id == calendar.todayID }
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(state.text("profileActivityTitle")).font(.system(size: 20, weight: .medium))
                 Spacer(minLength: 4)
-                Text(state.text("profileLastYear")).font(.system(size: 12)).foregroundStyle(palette.secondary)
+                Text(String(calendar.year)).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(palette.secondary)
             }
             HStack(alignment: .top, spacing: 12) {
                 metric("profileVisitsYear", value: String(calendar.visitCount))
@@ -711,7 +708,8 @@ private struct ProfileActivityCard: View, Equatable {
                         .frame(height: cell, alignment: .center)
                 }
             }.frame(width: 21, alignment: .leading).accessibilityHidden(true)
-            ScrollView(.horizontal) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 4) {
                     ZStack(alignment: .topLeading) {
                         Color.clear
@@ -729,6 +727,14 @@ private struct ProfileActivityCard: View, Equatable {
                             VStack(spacing: gap) {
                                 ForEach(0..<7) { row in
                                     if let day = calendar.weeks[week][row] {
+                                      if day.isFuture {
+                                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                            .strokeBorder(palette.border.opacity(0.55), lineWidth: 0.6)
+                                            .frame(width: cell, height: cell)
+                                            .help(day.date.formatted(.dateTime.day().month().year().locale(state.locale)) + " · " + state.text("profileFutureDay"))
+                                            .accessibilityLabel(day.date.formatted(.dateTime.day().month().year().locale(state.locale)))
+                                            .accessibilityValue(state.text("profileFutureDay"))
+                                      } else {
                                         Button {
                                             if reduceMotion { selectedID = day.id }
                                             else { withAnimation(.focuselle(0.15)) { selectedID = day.id } }
@@ -747,18 +753,21 @@ private struct ProfileActivityCard: View, Equatable {
                                         .accessibilityLabel(day.date.formatted(.dateTime.day().month().year().locale(state.locale)))
                                         .accessibilityValue(selectedDetail(day))
                                         .accessibilityAddTraits(day.id == selected?.id ? .isSelected : [])
+                                      }
                                     } else {
                                         Color.clear.frame(width: cell, height: cell).accessibilityHidden(true)
                                     }
                                 }
-                            }
+                            }.id(week)
                         }
                     }
                 }
                 .padding(.trailing, 22)
+                }
+                .scrollIndicators(.automatic)
+                .onAppear { proxy.scrollTo(calendar.currentWeek, anchor: .center) }
+                .onChange(of: calendar.year) { _, _ in proxy.scrollTo(calendar.currentWeek, anchor: .center) }
             }
-            .defaultScrollAnchor(.trailing)
-            .scrollIndicators(.automatic)
             .frame(height: 13 + 4 + 7 * cell + 6 * gap)
         }
     }

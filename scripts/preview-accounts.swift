@@ -165,6 +165,8 @@ struct AccountPreview {
         ProfileMenuEntry.profile.open(in: online)
         try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("telegram-profile.png"), dark: true)
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 440, height: 700),
+                         to: output.appendingPathComponent("telegram-profile-compact.png"))
         try await render(ProfileMenuContent(state: online, account: online.account, palette: lightPalette) {
             $0.open(in: online)
         }, size: CGSize(width: 252, height: 155), to: output.appendingPathComponent("telegram-avatar.png"))
