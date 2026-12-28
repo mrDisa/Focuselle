@@ -62,7 +62,7 @@ Actual photo availability depends on Telegram bot privacy settings.
 2. In Supabase Edge secrets, set `FOCUSELLE_AVATAR_BOT_TOKEN` to the current **rotated**
    token of the same bot used for chat confirmation. Keep in secret manager;
    never put in chat, git, URL sent to browser/client, shell history or CI output.
-   Existing bot token originally pasted into chat should remain revoked.
+   Rotate any bot token which may have been exposed.
    Supabase supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 3. Deploy only `telegram-avatar` from this backend directory. `verify_jwt=false`
    is scoped to this function because the runtime validates the caller token

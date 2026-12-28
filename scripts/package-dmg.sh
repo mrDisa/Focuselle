@@ -27,7 +27,7 @@ This early build has an ad hoc signature and is not notarized by Apple.
 macOS Gatekeeper may prevent a downloaded copy from opening.
 A signed public release is still in preparation.
 
-Tasks and focus sessions stay on your Mac.
+Guest records stay on your Mac. Account sync for tasks, goals and completed focus history is optional; website and app usage history, settings and activities stay local. An ad hoc build may require you to sign in again after an update.
 Source: https://github.com/mrDisa/Focuselle
 TEXT
 output="$PWD/landing/dist/downloads/Focuselle-$version-arm64.dmg"

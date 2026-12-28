@@ -1,4 +1,4 @@
-# Telegram chat OAuth2 broker: deployment candidate, not a released feature
+# Telegram chat OAuth2 broker: deployment and verification guide
 
 This directory contains a Deno Edge Function and Postgres migration, plus an optional
 static browser page. Keep the existing official Telegram OIDC provider untouched.
@@ -19,7 +19,7 @@ https://supabase.com/docs/guides/functions/limits. Do not ship the pure Edge HTM
 on its default host. Prefer the no-custom-domain mode using a manually approved static HTTPS
 page (dedicated origin ideally; existing GitHub Pages is usable only if the entire origin is
 trusted, with no unsafe service worker, third-party script or same-origin page compromise).
-Static page is not published by this change.
+For the Focuselle release, the isolated static page is deployed at the configured dedicated HTTPS origin. Confirm the live headers before redeployment.
 
 Build: `python3 static/build.py <20-char-project-ref> /path/to/telegram-login.html`.
 For a dedicated Netlify static site, use an empty output directory and append
@@ -51,8 +51,7 @@ duplicate cookies, and POST finish checks exact Origin plus per-browser CSRF. Do
 not share its origin with untrusted same-origin code; path alone is not isolation.
 
 ## Deploy only after explicit production gate
-1. Confirm this bot is dedicated to Focuselle. Rotate the bot token already posted in
-   chat using BotFather's revoke/generate token; never paste it into a chat, repo, logs,
+1. Confirm this bot is dedicated to Focuselle. Rotate any exposed bot token using BotFather; never paste it into a chat, repo, logs,
    app or shared shell history. Keep it in a password manager. Assign independent
    random 32+ byte URL-safe values for client secret, webhook secret, PIN key
    (`openssl rand -hex 32` produces acceptable alphabets).
@@ -76,9 +75,7 @@ not share its origin with untrusted same-origin code; path alone is not isolatio
    - BROKER_BROWSER_ORIGIN: exact static HTTPS origin, or approved Supabase custom domain
    - BROKER_BROWSER_PAGE: exact HTTPS .html URL in static mode; no query/fragment
    - SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase runtime.
-   - NEW bot token is **not required** by the broker implementation; Bot API
-     webhook response directly sends chat messages and callback answers. For a future
-     avatar endpoint, set `TELEGRAM_BOT_TOKEN` through Edge secret manager
+   - The webhook response directly sends messages and callback answers. For the avatar proxy and post-confirmation message edit, set `FOCUSELLE_AVATAR_BOT_TOKEN` through Edge secret manager
      (Dashboard Edge Functions → Secrets), never through native code. Webhook setup
      requires the rotated token server-side only; in a secured terminal use an
      interactive masked prompt and HTTPS Bot API call without logging auth data.
