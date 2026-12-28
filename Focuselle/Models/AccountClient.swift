@@ -9,7 +9,7 @@ struct AccountIdentity: Codable, Equatable {
     let pictureURL: URL?
     init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil) {
         self.id = id; self.username = username; self.provider = provider
-        self.pictureURL = TelegramLoginProvider.matches(provider) ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
+        self.pictureURL = provider == TelegramLoginProvider.official.rawValue ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
     }
 }
 
@@ -163,7 +163,13 @@ final class AccountController: ObservableObject {
     private let cloud: SupabaseAuthClient?
     private let store: AccountSessionStore?
     private let avatarClient: TelegramAvatarClient?
-    private struct AvatarSource: Equatable { let accountID: String; let url: URL }
+    private struct AvatarSource: Equatable {
+        enum Kind: Equatable { case cdn(URL), bot }
+        let accountID: String
+        let kind: Kind
+    }
+    private var avatarRequestToken: String?
+    private let avatarCooldown: TimeInterval
     private var avatarSource: AvatarSource?
     private var avatarTask: Task<Void, Never>?
     private var avatarGeneration = 0
@@ -191,13 +197,14 @@ final class AccountController: ObservableObject {
 
     init(configuration: AccountConfiguration?, project: SupabaseProject? = nil,
          cloudClient: SupabaseAuthClient? = nil, sessionStore: AccountSessionStore? = nil,
-         avatarClient: TelegramAvatarClient? = nil) {
+         avatarClient: TelegramAvatarClient? = nil, avatarCooldown: TimeInterval = 60) {
         self.project = project
         self.configuration = project == nil ? configuration : nil
         client = self.configuration.map(AccountClient.init)
         cloud = project.map { cloudClient ?? SupabaseAuthClient(project: $0) }
         store = project.map { sessionStore ?? KeychainAccountSessionStore(namespace: $0.namespace) }
         self.avatarClient = project.map { _ in avatarClient ?? TelegramAvatarClient() }
+        self.avatarCooldown = avatarCooldown
     }
 
     func restore() async {
@@ -307,39 +314,66 @@ final class AccountController: ObservableObject {
                 persistent = false; failure = .secureStore
             }
         }
-        updateAvatar(new.account)
+        updateAvatar(new)
     }
 
     private func clearAvatar() {
         avatarGeneration += 1
         avatarTask?.cancel(); avatarTask = nil
-        avatarSource = nil; avatarLastAttempt = .distantPast; avatar = nil
+        avatarSource = nil; avatarRequestToken = nil; avatarLastAttempt = .distantPast; avatar = nil
     }
 
     /// Only call after a server-verified session/profile. Photos remain an
     /// in-memory decoration, never a credential or a productivity export.
-    private func updateAvatar(_ identity: AccountIdentity) {
-        guard TelegramLoginProvider.matches(identity.provider), let client = avatarClient,
-              let url = TelegramAvatarURL.validated(identity.pictureURL?.absoluteString)
-        else { clearAvatar(); return }
-
-        let source = AvatarSource(accountID: identity.id, url: url)
+    private func updateAvatar(_ verified: AccountSession) {
+        let identity = verified.account
+        guard let client = avatarClient else { clearAvatar(); return }
+        let source: AvatarSource
+        if identity.provider == TelegramLoginProvider.bot.rawValue, project != nil {
+            source = AvatarSource(accountID: identity.id, kind: .bot)
+        } else if identity.provider == TelegramLoginProvider.official.rawValue,
+                  let url = TelegramAvatarURL.validated(identity.pictureURL?.absoluteString) {
+            source = AvatarSource(accountID: identity.id, kind: .cdn(url))
+        } else { clearAvatar(); return }
         if avatarSource != source {
             clearAvatar()
             avatarSource = source
         }
+        // Refresh-token rotation can invalidate the in-flight avatar request.
+        // Keep only the same identity's existing photo; discard older responses.
+        if source.kind == .bot && avatarRequestToken != nil && avatarRequestToken != verified.token {
+            avatarGeneration += 1
+            avatarTask?.cancel(); avatarTask = nil; avatarRequestToken = nil
+            avatarLastAttempt = .distantPast
+        }
         // Debounce duplicate UI activation/profile requests; use no disk cache.
-        guard avatarTask == nil, Date().timeIntervalSince(avatarLastAttempt) >= 60 else { return }
+        guard avatarTask == nil, Date().timeIntervalSince(avatarLastAttempt) >= avatarCooldown else { return }
         avatarLastAttempt = Date()
         let generation = avatarGeneration
+        let project = self.project
+        if source.kind == .bot { avatarRequestToken = verified.token }
         avatarTask = Task { [weak self] in
-            let image = await client.fetch(url)
+            let result: TelegramAvatarClient.BotResult
+            switch source.kind {
+            case .cdn(let url):
+                // A failed CDN fetch keeps the same previously validated URL.
+                if let image = await client.fetch(url) { result = .photo(image) }
+                else { result = .unavailable }
+            case .bot:
+                guard let project else { return }
+                result = await client.fetchBot(project: project, session: verified)
+            }
             guard !Task.isCancelled, let self,
                   self.avatarGeneration == generation, self.avatarSource == source else { return }
             self.avatarTask = nil
-            // A transient CDN/network error retains the previously verified
-            // in-memory photo only for the same account and same source URL.
-            if let image { self.avatar = image }
+            // The token is checked against the currently verified session before
+            // applying a bot result; no late request can restore a signed-out photo.
+            if source.kind == .bot && self.session?.token != verified.token { return }
+            switch result {
+            case .photo(let image): self.avatar = image
+            case .missing, .unauthorized: self.avatar = nil
+            case .unavailable: break // same account/source only, including offline
+            }
         }
     }
 
@@ -359,8 +393,9 @@ final class AccountController: ObservableObject {
                         if identity != current.account {
                             accept(AccountSession(token: current.token, expiresAt: current.expiresAt,
                                                   account: identity, refreshToken: current.refreshToken))
+                        } else {
+                            updateAvatar(current)
                         }
-                        updateAvatar(identity)
                         offline = false
                         if persistent { failure = nil }
                     } catch AccountFailure.invalidSession {

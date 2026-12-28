@@ -73,6 +73,53 @@ final class TelegramAvatarClient {
         } catch { return nil }
     }
 
+    enum BotResult {
+        case photo(CGImage)
+        case missing, unauthorized, unavailable
+    }
+
+    /// Bot identity photo is authorized by our own server. The URL is constructed
+    /// exclusively from the validated project, never a profile field or redirect.
+    func fetchBot(project: SupabaseProject, session: AccountSession) async -> BotResult {
+        guard session.account.provider == TelegramLoginProvider.bot.rawValue,
+              UUID(uuidString: session.account.id) != nil, !session.isExpired,
+              !session.token.isEmpty, session.token.utf8.count <= 32_768,
+              session.token.utf8.allSatisfy({ (33...126).contains($0) }),
+              !Task.isCancelled else { return .unauthorized }
+        let url = project.origin.appendingPathComponent("functions/v1/telegram-avatar")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer " + session.token, forHTTPHeaderField: "Authorization")
+        request.setValue(project.publicKey, forHTTPHeaderField: "apikey")
+        request.setValue("image/jpeg, image/png, image/webp", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (bytes, response) = try await network.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == url else {
+                bytes.task.cancel(); return .unavailable
+            }
+            switch http.statusCode {
+            case 204: bytes.task.cancel(); return .missing
+            case 401, 403: bytes.task.cancel(); return .unauthorized
+            case 200: break
+            default: bytes.task.cancel(); return .unavailable
+            }
+            guard let contentType = http.value(forHTTPHeaderField: "Content-Type"),
+                  let mime = contentType.split(separator: ";", maxSplits: 1).first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  Self.allowedMIME.contains(mime),
+                  response.expectedContentLength < 0 || response.expectedContentLength <= Self.maxBytes
+            else { bytes.task.cancel(); return .unavailable }
+            var data = Data()
+            if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
+            for try await byte in bytes {
+                guard !Task.isCancelled, data.count < Self.maxBytes else { bytes.task.cancel(); return .unavailable }
+                data.append(byte)
+            }
+            guard !Task.isCancelled, let image = Self.decode(data, mime: mime) else { return .unavailable }
+            return .photo(image)
+        } catch { return .unavailable }
+    }
+
     private static let allowedMIME: Set<String> = ["image/jpeg", "image/png", "image/webp"]
 
     static func decode(_ data: Data, mime: String) -> CGImage? {

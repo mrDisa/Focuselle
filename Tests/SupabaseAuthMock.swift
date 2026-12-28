@@ -12,6 +12,7 @@ final class SupabaseAuthMock: URLProtocol {
     static var networkUnavailable = false
     static var provider = "email"
     static var lastRefresh = "refresh_test_1"
+    static var accessToken = "test_access_token"
     static var expiry: TimeInterval = 3600
     static var revoked = false
     static var expectedChallenge: String?
@@ -28,7 +29,7 @@ final class SupabaseAuthMock: URLProtocol {
 
     static func reset() {
         handler = nil; networkUnavailable = false; provider = "email"
-        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"; botFault = ""; botStatus = "approved"; botPollCount = 0
+        lastRefresh = "refresh_test_1"; accessToken = "test_access_token"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"; botFault = ""; botStatus = "approved"; botPollCount = 0
     }
     static func json(_ value: [String: Any]) -> Data {
         try! JSONSerialization.data(withJSONObject: value)
@@ -47,7 +48,7 @@ final class SupabaseAuthMock: URLProtocol {
         return user
     }
     static func session(provider: String) -> Data {
-        json(["access_token": "test_access_token", "refresh_token": lastRefresh, "token_type": "bearer",
+        json(["access_token": accessToken, "refresh_token": lastRefresh, "token_type": "bearer",
               "expires_at": Date().timeIntervalSince1970 + expiry, "user": user(provider: provider)])
     }
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -162,10 +163,10 @@ final class SupabaseAuthMock: URLProtocol {
                     } else { Self.provider = "email"; result = (200, Self.session(provider: "email")) }
                 }
             case "user":
-                precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == "Bearer test_access_token")
+                precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + Self.accessToken)
                 result = Self.revoked ? (401, Self.json(["error_code":"bad_jwt"])) : (200, Self.json(Self.user(provider: Self.provider)))
             case "logout":
-                precondition(url.query == "scope=local" && request.value(forHTTPHeaderField: "Authorization") == "Bearer test_access_token")
+                precondition(url.query == "scope=local" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + Self.accessToken)
                 Self.revoked = true
                 result = (204, Data())
             default: fatalError("Unexpected Auth route")

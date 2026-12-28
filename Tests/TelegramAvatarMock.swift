@@ -12,9 +12,17 @@ final class TelegramAvatarMock: URLProtocol {
     static var bodyOverride: Data?
     static var declaredLength: Int?
     static var unavailable = false
+    static let botURL = SupabaseAuthMock.project.origin.appendingPathComponent("functions/v1/telegram-avatar")
+    static var botStatus = 200
+    static var botExpectedToken = "test_access_token"
+    static var botWidth = 100
+    static var botRedirect: String?
+    static var botDelay = false
+    private var delayed: DispatchWorkItem?
 
     static func reset() {
         requests = []; responseMIME = "image/png"; bodyOverride = nil; declaredLength = nil; unavailable = false
+        botStatus = 200; botExpectedToken = "test_access_token"; botWidth = 100; botRedirect = nil; botDelay = false
     }
 
     static func fixture(width: Int = 96, height: Int = 96) -> Data {
@@ -38,13 +46,18 @@ final class TelegramAvatarMock: URLProtocol {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { delayed?.cancel(); delayed = nil }
     override func startLoading() {
-        guard let url = request.url, url == Self.first || url == Self.second else {
+        guard let url = request.url, url == Self.first || url == Self.second || url == Self.botURL else {
             fatalError("Unexpected avatar network destination")
         }
-        precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
-        precondition(request.value(forHTTPHeaderField: "apikey") == nil)
+        if url == Self.botURL {
+            precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + Self.botExpectedToken)
+            precondition(request.value(forHTTPHeaderField: "apikey") == SupabaseAuthMock.project.publicKey)
+        } else {
+            precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+            precondition(request.value(forHTTPHeaderField: "apikey") == nil)
+        }
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
         precondition(request.value(forHTTPHeaderField: "Referer") == nil)
         Self.requests.append(url)
@@ -52,12 +65,20 @@ final class TelegramAvatarMock: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
-        let data = Self.bodyOverride ?? Self.fixture(width: url == Self.first ? 96 : 72, height: 96)
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                                       headerFields: ["Content-Type": Self.responseMIME,
-                                                      "Content-Length": String(Self.declaredLength ?? data.count)])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        let status = url == Self.botURL ? Self.botStatus : 200
+        let data = status == 200 ? Self.bodyOverride ?? Self.fixture(width: url == Self.botURL ? Self.botWidth : url == Self.first ? 96 : 72, height: 96) : Data()
+        var headers = ["Content-Type": Self.responseMIME, "Content-Length": String(Self.declaredLength ?? data.count)]
+        if url == Self.botURL { headers["Location"] = Self.botRedirect }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+        let complete = { [weak self] in
+            guard let self else { return }
+            self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: data)
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        if url == Self.botURL && Self.botDelay {
+            let item = DispatchWorkItem(block: complete); delayed = item
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.2, execute: item)
+        } else { complete() }
     }
 }

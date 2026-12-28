@@ -195,3 +195,22 @@ capability isolation, Origin and Bearer/CSRF requirements, duplicate fragment
 rejection, state matching, hostile redirects, pending-to-approved, denial, expiry,
 network failure and cancellation. The integration requires the static auth page
 that supports the four-field `mode=native` fragment before activation.
+
+### Verified Telegram bot profile photo
+
+Bot sessions do not read user-supplied avatar URLs. After a successful login,
+verified restore/profile refresh, or app activation Focuselle requests the exact
+configured project `GET /functions/v1/telegram-avatar` using the active user
+access token and public project key. The server verifies the immutable provider
+identity and obtains the current Telegram photo. The client never possesses a
+Telegram bot token, never follows redirects and never attaches a session token
+to the public Telegram CDN used by ordinary Telegram OIDC.
+
+The bot endpoint accepts 200 JPEG/PNG/WebP (max one MiB, static verified raster,
+max 4096px and 16MP, downsampled to 256px); 204 clears the avatar; 401/403 clears
+it without fabricating a session logout. A transient failure leaves the old
+photo in memory only for the same verified account. The request is debounced
+for 60 seconds between meaningful refreshes; a rotated token cancels stale work
+and a change of identity or logout clears the photo and cancels outstanding
+work. The photo is never written to disk. Changes made while Focuselle remains
+open are picked up at the next eligible account refresh, not continuously polled.
