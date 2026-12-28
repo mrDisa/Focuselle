@@ -234,6 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
     func applicationDidBecomeActive(_ notification: Notification) { updateDockIcon() }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if ExternalOAuthCallback.shared.receive(url) { showMain(); break }
+        }
+    }
+
     private func updateDockIcon() {
         // Follow macOS itself, independently of the appearance chosen inside Focuselle.
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

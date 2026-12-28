@@ -441,3 +441,53 @@ struct KeychainAccountSessionStore: AccountSessionStore {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw AccountFailure.secureStore }
     }
 }
+
+
+/// One app-process external OAuth attempt. No callback or verifier is written to
+/// disk or logs; Supabase PKCE binds the returned code to its specific attempt.
+/// Only an active request may accept a callback, and malformed URLs leave it pending.
+@MainActor
+final class ExternalOAuthCallback {
+    static let shared = ExternalOAuthCallback()
+    private var pending: (id: UUID, continuation: CheckedContinuation<URL, Error>)?
+    private var deadline: Task<Void, Never>?
+
+    var isPending: Bool { pending != nil }
+
+    func authenticate(_ url: URL, timeout: Duration = .seconds(300),
+                      open: (URL) -> Bool) async throws -> URL {
+        try Task.checkCancellation()
+        guard pending == nil else { throw AccountFailure.oauthCallback }
+        let id = UUID()
+        let callback = try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+                guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+                pending = (id, continuation)
+                deadline = Task { [weak self] in
+                    do { try await Task.sleep(for: timeout) }
+                    catch { return }
+                    self?.finish(id: id, .failure(AccountFailure.oauthCallback))
+                }
+                if !open(url) { finish(id: id, .failure(AccountFailure.oauthCallback)) }
+            }
+        }, onCancel: { [weak self] in
+            Task { @MainActor in self?.finish(id: id, .failure(CancellationError())) }
+        })
+        try Task.checkCancellation()
+        return callback
+    }
+
+    @discardableResult
+    func receive(_ url: URL) -> Bool {
+        guard let id = pending?.id,
+              (try? SupabaseAuthClient.OAuthAttempt.code(from: url)) != nil else { return false }
+        finish(id: id, .success(url))
+        return true
+    }
+
+    private func finish(id: UUID, _ result: Result<URL, Error>) {
+        guard let active = pending, active.id == id else { return }
+        pending = nil; deadline?.cancel(); deadline = nil
+        active.continuation.resume(with: result)
+    }
+}

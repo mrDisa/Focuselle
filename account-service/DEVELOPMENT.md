@@ -160,3 +160,20 @@ Keychain API on the developer Mac; persistence across separately signed producti
 upgrades still needs acceptance. `./scripts/preview-accounts.sh` captures the
 Telegram-first page (wide light and compact dark), secondary email flow and a
 mock-authenticated Telegram profile with unchanged local records.
+
+### Normal browser OAuth
+
+On macOS the app first checks Launch Services for the exact registered
+`dev.focuselle.auth://signin/callback` handler and whether another instance with
+the same bundle identifier is running. If the callback is routed unambiguously
+to this bundle, NSWorkspace opens the HTTPS authorization URL in the default
+browser (normally a tab; browser preferences control this). Otherwise it keeps
+the existing system authentication window. It does not change default handlers.
+One pending attempt accepts only the strict callback format, has a five-minute
+timeout, can be cancelled in Focuselle, and ignores late / unrelated URLs; PKCE
+still validates the code on the server. Closing the browser alone cannot notify
+the app, so cancel in Focuselle or wait for timeout. With a custom URL scheme,
+PKCE prevents other apps from redeeming an intercepted code, but they could
+interfere with delivery; the fallback minimizes that risk for parallel builds.
+No redirect allowlist changes, callback or verifier logging, or credentials on
+local disk are introduced by this change.

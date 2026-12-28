@@ -123,6 +123,43 @@ struct SupabaseAuthTests {
         precondition(bot.session?.account.id != botSession?.account.id)
         await bot.logout()
         print("PASS: explicit bot opt-in, independent provider identity, mismatch rejection, official fallback and no session replacement")
+        // Inject a non-launching browser opener. Exercise the exact continuation
+        // coordinator used by NSWorkspace/AppDelegate without any browser/UI.
+        let external = ExternalOAuthCallback()
+        let authorization = try botClient.startTelegram().authorizationURL
+        let callback = URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
+        precondition(!external.receive(callback))
+        let attempt = Task { @MainActor in
+            try await external.authenticate(authorization) { opened in
+                precondition(opened == authorization); return true
+            }
+        }
+        while !external.isPending { await Task.yield() }
+        do { _ = try await external.authenticate(authorization) { _ in fatalError("Duplicate opened") }; fatalError("Allowed duplicate") }
+        catch AccountFailure.oauthCallback {}
+        precondition(!external.receive(URL(string: "dev.focuselle.auth://evil/callback?code=a")!))
+        precondition(!external.receive(URL(string: "dev.focuselle.auth://signin/callback?code=a&token=b")!))
+        precondition(external.isPending)
+        precondition(external.receive(callback)); precondition(!external.receive(callback))
+        let received = try await attempt.value
+        precondition(received == callback && !external.isPending)
+        let cancelled = Task { @MainActor in try await external.authenticate(authorization) { _ in true } }
+        while !external.isPending { await Task.yield() }
+        cancelled.cancel()
+        do { _ = try await cancelled.value; fatalError("Not cancelled") } catch is CancellationError {}
+        precondition(!external.receive(callback) && !external.isPending)
+        do { _ = try await external.authenticate(authorization, timeout: .milliseconds(5)) { _ in true }; fatalError("No timeout") }
+        catch AccountFailure.oauthCallback {}
+        precondition(!external.receive(callback) && !external.isPending)
+        do { _ = try await external.authenticate(authorization) { _ in false }; fatalError("Opened failed handler") }
+        catch AccountFailure.oauthCallback {}
+        precondition(!external.isPending)
+        let retry = Task { @MainActor in try await external.authenticate(authorization) { _ in true } }
+        while !external.isPending { await Task.yield() }
+        precondition(external.receive(callback))
+        let retried = try await retry.value
+        precondition(retried == callback && !external.isPending)
+        print("PASS: external browser callback coordinator, URL filtering, single attempt, cancellation, timeout, open failure, retry")
         print("PASS: mock HTTPS email/OTP, Keychain contract, rotation, offline, scoped logout, Telegram PKCE and strict callback validation")
     }
 }

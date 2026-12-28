@@ -80,7 +80,17 @@ struct AccountView: View {
                     } else {
                         authChoices
                     }
-                    if account.busy { ProgressView().controlSize(.small).accessibilityLabel(state.text("accountWorking")) }
+                    if account.busy {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small).accessibilityLabel(state.text("accountWorking"))
+                            if authPage && account.session == nil && authTask != nil {
+                                Text(state.text("accountWorking")).font(.caption).foregroundStyle(palette.secondary)
+                                Spacer()
+                                Button(state.text("cancel")) { authTask?.cancel(); authTask = nil }
+                                    .buttonStyle(.plain).foregroundStyle(palette.ink)
+                            }
+                        }
+                    }
                     if let failure = account.failure {
                         Text(state.text(failure.textKey)).font(.callout)
                             .foregroundStyle(palette.secondary)
@@ -122,7 +132,7 @@ struct AccountView: View {
                 Button {
                     authTask = Task {
                         await account.signInWithTelegram { url, scheme in
-                            try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
+                            try await TelegramBrowserLogin.authenticatePreferred(url, scheme: scheme)
                         }
                     }
                 } label: {
@@ -145,7 +155,7 @@ struct AccountView: View {
                         Button {
                             authTask = Task {
                                 await account.signInWithTelegram(provider: .official) { url, scheme in
-                                    try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
+                                    try await TelegramBrowserLogin.authenticatePreferred(url, scheme: scheme)
                                 }
                             }
                         } label: {
@@ -487,9 +497,38 @@ struct AccountProfilePage: View {
 /// an app-owned WebView. This object retains the session until it finishes.
 @MainActor
 private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
+    /// A shared callback scheme may be registered to an older installed build.
+    /// Use the normal browser only when Launch Services routes the exact URL to
+    /// this bundle and no other same-identifier process is running. Otherwise
+    /// the system auth session binds its callback to the requesting process.
+    static func canUseExternalBrowser() -> Bool {
+        let own = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+        guard let handler = NSWorkspace.shared.urlForApplication(toOpen: SupabaseAuthClient.OAuthAttempt.callbackURL),
+              handler.standardizedFileURL.resolvingSymlinksInPath() == own,
+              let identifier = Bundle.main.bundleIdentifier else { return false }
+        let pid = NSRunningApplication.current.processIdentifier
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains {
+            $0.processIdentifier != pid && !$0.isTerminated
+        }
+    }
+
+    static func authenticatePreferred(_ url: URL, scheme: String) async throws -> URL {
+        try Task.checkCancellation()
+        guard scheme == SupabaseAuthClient.OAuthAttempt.callbackScheme else { throw AccountFailure.oauthCallback }
+        if canUseExternalBrowser() {
+            return try await ExternalOAuthCallback.shared.authenticate(url) {
+                // NSWorkspace opens https in the user's default browser, reusing
+                // it when running. The browser controls tab/window preferences.
+                NSWorkspace.shared.open($0)
+            }
+        }
+        return try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
+    }
+
     private var session: ASWebAuthenticationSession?
     private var anchor: NSWindow?
     private var completion: CheckedContinuation<URL, Error>?
+    private var deadline: Task<Void, Never>?
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         anchor!
@@ -497,7 +536,7 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
 
     private func finish(_ result: Result<URL, Error>) {
         guard let continuation = completion else { return }
-        completion = nil; session = nil; anchor = nil
+        completion = nil; deadline?.cancel(); deadline = nil; session = nil; anchor = nil
         continuation.resume(with: result)
     }
 
@@ -507,6 +546,7 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
         anchor = window
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
+            guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
             completion = continuation
             let active = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
                 Task { @MainActor in
@@ -523,6 +563,15 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
                 session = active
                 active.presentationContextProvider = self
                 if !active.start() { finish(.failure(AccountFailure.oauthCallback)) }
+                else {
+                    deadline = Task { [weak self] in
+                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                        guard let self, self.completion != nil else { return }
+                        let active = self.session
+                        self.finish(.failure(AccountFailure.oauthCallback))
+                        active?.cancel()
+                    }
+                }
             }
         }, onCancel: { [weak self] in
             Task { @MainActor in
