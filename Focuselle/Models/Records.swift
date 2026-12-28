@@ -348,6 +348,65 @@ struct ProfileActivitySummary {
     var visitedThisWeek: Int { days.filter(\.visited).count }
 }
 
+/// A rolling 365-day, Monday-aligned contribution grid. Padding cells have
+/// no date and are never interpreted as an unvisited day.
+struct ProfileActivityCalendar: Equatable {
+    struct Day: Identifiable, Equatable {
+        let date: Date
+        let id: String
+        let visited: Bool
+        let planned: Int
+        let completed: Int
+        let worked: Bool
+        var strength: Int {
+            if planned > 0 && completed == planned { return 3 }
+            if completed > 0 { return 2 }
+            return visited || worked ? 1 : 0
+        }
+    }
+
+    let weeks: [[Day?]]
+    let monthStarts: [Int: Date]
+    let days: [Day]
+    let visitCount: Int
+    let completedCount: Int
+
+    init(visits: Set<String>, plans: [DailyGoalPlan], now: Date, calendar inputCalendar: Calendar = .current) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = inputCalendar.timeZone
+        calendar.firstWeekday = 2
+        let today = calendar.startOfDay(for: now)
+        let first = calendar.date(byAdding: .day, value: -364, to: today) ?? today
+        let leading = (calendar.component(.weekday, from: first) + 5) % 7
+        let grouped = Dictionary(grouping: plans, by: \.day)
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let records = (0..<365).compactMap { offset -> Day? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
+            let key = formatter.string(from: date)
+            let daily = grouped[key] ?? []
+            return Day(date: date, id: key, visited: visits.contains(key), planned: daily.count,
+                       completed: daily.filter { $0.ratio >= 1 }.count,
+                       worked: daily.contains { $0.seconds > 0 })
+        }
+        days = records
+        visitCount = records.filter(\.visited).count
+        completedCount = records.reduce(0) { $0 + $1.completed }
+        var cells = Array<Day?>(repeating: nil, count: leading) + records.map(Optional.some)
+        while cells.count % 7 != 0 { cells.append(nil) }
+        weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<($0 + 7)]) }
+        var starts: [Int: Date] = [:]
+        for (index, record) in records.enumerated() where calendar.component(.day, from: record.date) == 1 {
+            starts[(index + leading) / 7] = record.date
+        }
+        if starts.keys.min() ?? 53 >= 3, let firstRecord = records.first { starts[0] = firstRecord.date }
+        monthStarts = starts
+    }
+}
+
 struct GoalPlanDay: Identifiable {
     var date: Date
     var plans: [DailyGoalPlan]

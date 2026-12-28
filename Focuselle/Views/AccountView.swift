@@ -412,7 +412,9 @@ struct AccountProfilePage: View {
                     .font(.system(size: 34, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
                 identity
-                ProfileActivityCard(state: state, palette: palette)
+                ProfileActivityCard(state: state, visits: state.profileVisitDays, plans: state.dailyGoalPlans,
+                                    language: state.language, today: LocalDay.string(Date()), palette: palette)
+                    .equatable()
                 accountDetails
                 Label(state.text("accountPrivacy"), systemImage: "lock")
                     .font(.system(size: 12))
@@ -422,7 +424,7 @@ struct AccountProfilePage: View {
             }
             .foregroundStyle(palette.ink)
             .padding(.horizontal, 24).padding(.vertical, 26)
-            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: 836, alignment: .leading)
             .frame(maxWidth: .infinity)
             .background(QuietScrollStyle())
         }
@@ -432,8 +434,8 @@ struct AccountProfilePage: View {
     }
 
     private var identity: some View {
-        HStack(spacing: 18) {
-            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 72)
+        HStack(spacing: 16) {
+            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 58)
             VStack(alignment: .leading, spacing: 6) {
                 Text(account.session?.account.username ?? state.text("accountMenuGuest"))
                     .font(.system(size: 24, weight: .semibold))
@@ -446,7 +448,7 @@ struct AccountProfilePage: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 4)
     }
 
     private var accountDetails: some View {
@@ -494,69 +496,177 @@ struct AccountProfilePage: View {
     }
 }
 
-private struct ProfileActivityCard: View {
-    @ObservedObject var state: AppState
+private struct ProfileActivityCard: View, Equatable {
+    let state: AppState
+    let visits: Set<String>
+    let plans: [DailyGoalPlan]
+    let language: String
+    let today: String
     let palette: FocusPalette
+    @AccountViewState<String?> private var selectedID: String? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // A running Pomodoro publishes timer changes four times a second.
+    // The full calendar only needs to render when its real inputs change.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.visits == rhs.visits && lhs.plans == rhs.plans && lhs.language == rhs.language &&
+        lhs.today == rhs.today && lhs.palette.dark == rhs.palette.dark &&
+        lhs.palette.style == rhs.palette.style && lhs.palette.phase == rhs.palette.phase
+    }
+
+    private let cell: CGFloat = 10
+    private let gap: CGFloat = 3
 
     var body: some View {
-        let activity = state.profileActivity
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(state.text("profileActivityTitle")).font(.system(size: 17, weight: .semibold))
-                Spacer()
-                Text(state.text("profileLocalData")).font(.system(size: 11)).foregroundStyle(palette.secondary)
+        let calendar = ProfileActivityCalendar(visits: visits, plans: plans, now: Date())
+        let summary = ProfileActivitySummary(visits: visits, plans: plans, now: Date())
+        let selected = calendar.days.first { $0.id == selectedID } ?? calendar.days.last
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(state.text("profileActivityTitle")).font(.system(size: 20, weight: .medium))
+                Spacer(minLength: 4)
+                Text(state.text("profileLastYear")).font(.system(size: 12)).foregroundStyle(palette.secondary)
             }
-            HStack(alignment: .top, spacing: 14) {
-                metric("profileStreak", value: String(activity.streak), icon: "calendar")
-                Rectangle().fill(palette.border).frame(width: 1, height: 66)
-                metric("profileGoalsToday", value: activity.planned == 0 ? "—" : "\(activity.completed)/\(activity.planned)", icon: "checkmark.circle")
+            HStack(alignment: .top, spacing: 12) {
+                metric("profileVisitsYear", value: String(calendar.visitCount))
+                metric("profileStreak", value: String(summary.streak))
+                metric("profileGoalsYear", value: String(calendar.completedCount))
             }
-            Divider()
-            HStack {
-                Text(state.text("profileSevenDays")).font(.system(size: 12, weight: .medium))
-                Spacer()
-                Text("\(activity.visitedThisWeek)/7").font(.system(size: 12, weight: .medium))
-                    .monospacedDigit().foregroundStyle(palette.secondary)
-            }
-            HStack(spacing: 5) {
-                ForEach(activity.days) { day in
-                    VStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(day.visited ? palette.accent : palette.selected)
-                            .frame(height: 34)
-                            .overlay {
-                                Image(systemName: day.visited ? "checkmark" : "minus")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(day.visited ? palette.buttonInk : palette.secondary)
-                            }
-                        Text(day.date.formatted(.dateTime.weekday(.abbreviated).locale(state.locale)))
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(palette.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.65)
+            VStack(alignment: .leading, spacing: 12) {
+                heatmap(calendar, selected: selected)
+                HStack(spacing: 4) {
+                    Text(state.text("profileNoRecord"))
+                        .font(.system(size: 10)).foregroundStyle(palette.secondary)
+                    ForEach(0..<4) { level in
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(tone(level)).frame(width: 11, height: 11)
+                            .accessibilityLabel(state.text(levelKey(level)))
                     }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(day.date.formatted(.dateTime.day().month().locale(state.locale)))
-                    .accessibilityValue(state.text(day.visited ? "profileVisited" : "profileNoVisit"))
+                    Text(state.text("profileAllGoals"))
+                        .font(.system(size: 10)).foregroundStyle(palette.secondary)
+                    Spacer(minLength: 0)
+                }
+                Divider()
+                if let selected {
+                    HStack(alignment: .top, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(tone(selected.strength)).frame(width: 12, height: 12).padding(.top, 3)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(selected.date.formatted(.dateTime.day().month(.wide).year().locale(state.locale)))
+                                .font(.system(size: 13, weight: .medium))
+                            Text(selectedDetail(selected))
+                                .font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 36, alignment: .topLeading)
+                    .accessibilityElement(children: .combine)
                 }
             }
-            Text(state.text("profileVisitNote"))
+            .padding(16)
+            .background(palette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.border, lineWidth: 1)
+            }
+            Text(state.text("profileCalendarNote"))
                 .font(.system(size: 11)).foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18)
-        .background(palette.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.border, lineWidth: 1)
+    }
+
+    private func tone(_ level: Int) -> Color {
+        switch level {
+        case 1: palette.ink.opacity(palette.dark ? 0.30 : 0.27)
+        case 2: palette.ink.opacity(0.61)
+        case 3: palette.ink
+        default: palette.ink.opacity(palette.dark ? 0.09 : 0.08)
         }
     }
 
-    private func metric(_ key: String, value: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(state.text(key), systemImage: icon)
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondary)
-                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            Text(value).font(.system(size: 34, weight: .medium))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+    private func levelKey(_ level: Int) -> String {
+        switch level {
+        case 1: "profileActivityRecorded"
+        case 2: "profileSomeGoals"
+        case 3: "profileAllGoals"
+        default: "profileNoRecord"
+        }
+    }
+
+    private func selectedDetail(_ day: ProfileActivityCalendar.Day) -> String {
+        let visit = state.text(day.visited ? "profileVisited" : "profileNoVisit")
+        guard day.planned > 0 else { return visit + " · " + state.text("profileNoGoals") }
+        return visit + " · " + state.text("profileGoalsDone") + " \(day.completed)/\(day.planned)"
+    }
+
+    private func heatmap(_ calendar: ProfileActivityCalendar, selected: ProfileActivityCalendar.Day?) -> some View {
+        let gridWidth = CGFloat(calendar.weeks.count) * (cell + gap) - gap
+        return HStack(alignment: .bottom, spacing: 6) {
+            VStack(alignment: .leading, spacing: gap) {
+                ForEach(0..<7) { row in
+                    Text(row == 0 ? state.text("profileMon") : row == 2 ? state.text("profileWed") : row == 4 ? state.text("profileFri") : "")
+                        .font(.system(size: 9)).foregroundStyle(palette.secondary)
+                        .frame(height: cell, alignment: .center)
+                }
+            }.frame(width: 21, alignment: .leading).accessibilityHidden(true)
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        ForEach(calendar.monthStarts.keys.sorted(), id: \.self) { week in
+                            if let date = calendar.monthStarts[week] {
+                                Text(date.formatted(.dateTime.month(.abbreviated).locale(state.locale)))
+                                    .font(.system(size: 10)).foregroundStyle(palette.secondary)
+                                    .lineLimit(1).fixedSize()
+                                    .offset(x: CGFloat(week) * (cell + gap))
+                            }
+                        }
+                    }.frame(width: gridWidth, height: 13, alignment: .topLeading)
+                    HStack(spacing: gap) {
+                        ForEach(calendar.weeks.indices, id: \.self) { week in
+                            VStack(spacing: gap) {
+                                ForEach(0..<7) { row in
+                                    if let day = calendar.weeks[week][row] {
+                                        Button {
+                                            if reduceMotion { selectedID = day.id }
+                                            else { withAnimation(.focuselle(0.15)) { selectedID = day.id } }
+                                        } label: {
+                                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                                .fill(tone(day.strength))
+                                                .overlay {
+                                                    if day.id == selected?.id {
+                                                        RoundedRectangle(cornerRadius: 2).strokeBorder(palette.ink, lineWidth: 1)
+                                                    }
+                                                }
+                                                .frame(width: cell, height: cell)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(day.date.formatted(.dateTime.day().month().year().locale(state.locale)) + " · " + selectedDetail(day))
+                                        .accessibilityLabel(day.date.formatted(.dateTime.day().month().year().locale(state.locale)))
+                                        .accessibilityValue(selectedDetail(day))
+                                        .accessibilityAddTraits(day.id == selected?.id ? .isSelected : [])
+                                    } else {
+                                        Color.clear.frame(width: cell, height: cell).accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.trailing, 22)
+            }
+            .defaultScrollAnchor(.trailing)
+            .scrollIndicators(.automatic)
+            .frame(height: 13 + 4 + 7 * cell + 6 * gap)
+        }
+    }
+
+    private func metric(_ key: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.system(size: 31, weight: .medium)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.65)
+            Text(state.text(key)).font(.system(size: 11)).foregroundStyle(palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
