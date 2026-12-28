@@ -57,11 +57,13 @@ struct FocuselleApp: App {
                 .environment(\.locale, state.locale)
                 .task { await state.account.restore() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    state.recordProfileVisit()
                     Task {
                         await state.account.restoreOrRefresh()
                     }
                 }
                 .onAppear {
+                    state.recordProfileVisit()
                     state.updates.start()
                     delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }
                 }

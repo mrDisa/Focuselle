@@ -86,7 +86,7 @@ struct WorkspaceView: View {
                     ProfileMenuOverlay(state: state, account: state.account, palette: palette,
                                        sidebarWidth: sidebarWidth, availableWidth: geometry.size.width,
                                        dismiss: dismissProfileMenu) { entry in
-                        dismissProfileMenu()
+                        profileMenuOpen = false
                         entry.open(in: state)
                     }
                     .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 6)))

@@ -303,6 +303,51 @@ struct DailyGoalPlan: Identifiable, Equatable {
     var ratio: Double { min(1, max(0, seconds / max(1, targetSeconds))) }
 }
 
+/// Device-local activity, based solely on recorded app visits and daily goal targets.
+struct ProfileActivitySummary {
+    struct Day: Identifiable {
+        let date: Date
+        let id: String
+        let visited: Bool
+    }
+
+    let days: [Day]
+    let streak: Int
+    let completed: Int
+    let planned: Int
+
+    init(visits: Set<String>, plans: [DailyGoalPlan], now: Date, calendar: Calendar = .current) {
+        let today = calendar.startOfDay(for: now)
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let key = { (date: Date) in formatter.string(from: date) }
+        days = (0..<7).reversed().compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let id = key(date)
+            return Day(date: date, id: id, visited: visits.contains(id))
+        }
+        var count = 0
+        var cursor = today
+        if !visits.contains(key(cursor)), let yesterday = calendar.date(byAdding: .day, value: -1, to: cursor) {
+            cursor = yesterday
+        }
+        while visits.contains(key(cursor)) {
+            count += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: cursor), previous < cursor else { break }
+            cursor = previous
+        }
+        streak = count
+        let todaysPlans = plans.filter { $0.day == key(today) }
+        planned = todaysPlans.count
+        completed = todaysPlans.filter { $0.ratio >= 1 }.count
+    }
+
+    var visitedThisWeek: Int { days.filter(\.visited).count }
+}
+
 struct GoalPlanDay: Identifiable {
     var date: Date
     var plans: [DailyGoalPlan]

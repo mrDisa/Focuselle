@@ -13,6 +13,16 @@ struct GoalTests {
         let now = ISO8601DateFormatter().date(from: "2026-12-02T10:00:00Z")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
+        let keys: Set<String> = ["2026-11-29", "2026-12-01", "2026-12-02", "2026-12-03"]
+        let snapshot = ProfileActivitySummary(visits: keys, plans: [
+            DailyGoalPlan(day: "2026-12-02", goalID: "one", title: "One", targetSeconds: 100, seconds: 100),
+            DailyGoalPlan(day: "2026-12-02", goalID: "two", title: "Two", targetSeconds: 100, seconds: 40),
+            DailyGoalPlan(day: "2026-12-01", goalID: "one", title: "One", targetSeconds: 100, seconds: 100)
+        ], now: now, calendar: calendar)
+        precondition(snapshot.streak == 2 && snapshot.visitedThisWeek == 3 && snapshot.completed == 1 && snapshot.planned == 2)
+        precondition(snapshot.days.count == 7 && snapshot.days.last?.id == "2026-12-02")
+        let empty = ProfileActivitySummary(visits: [], plans: [], now: now, calendar: calendar)
+        precondition(empty.streak == 0 && empty.visitedThisWeek == 0 && empty.planned == 0)
         var first = FocusTask(title: "Learn Swift", plannedDay: "2026-12-02")
         first.isCompleted = true; first.completedAt = now
         let second = FocusTask(title: "Practice", plannedDay: "2026-12-01")

@@ -139,8 +139,28 @@ final class AppState: ObservableObject {
     }
     @Published private(set) var showsAccountAuth = false
     @Published private(set) var showsAccountProfile = false
+    @Published private(set) var profileVisitDays: Set<String> = []
+
+    /// Count a real visit once per local calendar day. Preview renders and
+    /// background timers do not invent older visits.
+    func recordProfileVisit(at date: Date = Date()) {
+        let key = LocalDay.string(date)
+        guard !profileVisitDays.contains(key) else { return }
+        profileVisitDays.insert(key)
+        defaults.set(profileVisitDays.sorted(), forKey: "profileVisitDays.v1")
+        if storageReady && !goals.isEmpty {
+            perform { try refreshDailyGoalPlans(now: date) }
+        }
+    }
+
+    var profileActivity: ProfileActivitySummary {
+        let now = Date()
+        return ProfileActivitySummary(visits: profileVisitDays, plans: dailyGoalPlans, now: now)
+    }
 
     func openAccountProfile() {
+        recordProfileVisit()
+        guard !showsAccountProfile || showsAccountAuth else { return }
         showsAccountAuth = false
         showsAccountProfile = true
     }
@@ -252,6 +272,7 @@ final class AppState: ObservableObject {
         timerFace = TimerFace(rawValue: defaults.string(forKey: "timerFace") ?? "") ?? (savedStyle == "focuselle" ? .scale : .ring)
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "system") ?? .system
         language = AppLanguage.preferred([defaults.string(forKey: "language")].compactMap { $0 } + Locale.preferredLanguages)
+        profileVisitDays = Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
         modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             MainActor.assumeIsolated { self?.commandHeld = event.modifierFlags.contains(.command) }
             return event

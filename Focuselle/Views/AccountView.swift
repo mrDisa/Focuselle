@@ -399,8 +399,7 @@ struct AccountProfilePage: View {
 
     private var providerLabel: String {
         switch account.session?.account.provider {
-        case "custom:telegram": return "Telegram"
-        case "custom:telegram-bot": return state.text("accountTelegramBotMethod")
+        case "custom:telegram", "custom:telegram-bot": return "Telegram"
         case "email": return state.text("accountEmail")
         default: return state.text(account.session == nil ? "accountLocal" : "accountTestMode")
         }
@@ -412,84 +411,155 @@ struct AccountProfilePage: View {
                 Text(state.text("accountMenuProfile"))
                     .font(.system(size: 34, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
-                VStack(spacing: 11) {
-                    ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 76)
-                    Text(account.session?.account.username ?? state.text("accountMenuGuest"))
-                        .font(.system(size: 23, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        Circle().fill(account.session != nil && !account.offline ? palette.accent : palette.secondary)
-                            .frame(width: 6, height: 6)
-                        Text(state.text(account.menuDetailKey)).font(.callout)
-                    }.foregroundStyle(palette.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-
-                SettingsSection(title: state.text("accountTitle"), palette: palette) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Image(systemName: TelegramLoginProvider.matches(account.session?.account.provider) ? "paperplane" : "person.crop.circle")
-                                .font(.system(size: 16)).foregroundStyle(palette.secondary)
-                            Text(state.text("accountProfileMethod")).font(.system(size: 14, weight: .medium))
-                            Spacer(minLength: 4)
-                            Text(providerLabel).font(.system(size: 13)).foregroundStyle(palette.secondary)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        if account.session == nil {
-                            Text(state.text("accountProfileGuestDetail"))
-                                .font(.callout).foregroundStyle(palette.secondary)
-                            Button {
-                                state.openAccountAuth()
-                            } label: {
-                                Text(state.text("accountOpenAuth"))
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(palette.buttonInk)
-                                    .padding(.horizontal, 18).frame(height: 38)
-                                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 10))
-                            }.buttonStyle(FocusPressStyle()).disabled(account.busy)
-                        } else {
-                            Divider()
-                            Text(state.text(account.isCloud ?
-                                (account.offline ? "accountOfflineDetail" :
-                                 account.persistent ? "accountCloudSessionDetail" : "accountMemorySession") :
-                                "accountSessionDetail"))
-                                .font(.callout).foregroundStyle(palette.secondary)
-                            if account.isCloud && account.offline {
-                                Button(state.text("accountRetry")) { Task { await account.restoreOrRefresh() } }
-                                    .disabled(account.busy)
-                            }
-                            Button {
-                                Task { await account.logout() }
-                            } label: {
-                                Label(state.text("accountSignOut"), systemImage: "rectangle.portrait.and.arrow.right")
-                                    .font(.system(size: 13, weight: .medium))
-                            }.disabled(account.busy)
-                        }
-                        if account.busy { ProgressView().controlSize(.small).accessibilityLabel(state.text("accountWorking")) }
-                        if let failure = account.failure {
-                            Text(state.text(failure.textKey)).font(.callout)
-                                .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }.padding(.vertical, 12)
-                }
-
-                SettingsSection(title: state.text("accountProfileData"), palette: palette) {
-                    Label(state.text("accountPrivacy"), systemImage: "lock")
-                        .font(.callout).foregroundStyle(palette.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 12)
-                }
+                identity
+                ProfileActivityCard(state: state, palette: palette)
+                accountDetails
+                Label(state.text("accountPrivacy"), systemImage: "lock")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 22).padding(.vertical, 24)
-            .frame(maxWidth: 620, alignment: .leading)
+            .foregroundStyle(palette.ink)
+            .padding(.horizontal, 24).padding(.vertical, 26)
+            .frame(maxWidth: 680, alignment: .leading)
             .frame(maxWidth: .infinity)
             .background(QuietScrollStyle())
         }
         .background(palette.background)
-        .task { await account.restoreOrRefresh() }
+        // The established session and avatar are rendered immediately. The app
+        // owns refresh on launch/activation; navigating here never starts a request.
+    }
+
+    private var identity: some View {
+        HStack(spacing: 18) {
+            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 72)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(account.session?.account.username ?? state.text("accountMenuGuest"))
+                    .font(.system(size: 24, weight: .semibold))
+                    .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                Label(providerLabel, systemImage: TelegramLoginProvider.matches(account.session?.account.provider) ? "paperplane" : "person.crop.circle")
+                    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+                if account.offline {
+                    Text(state.text("accountOffline")).font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var accountDetails: some View {
+        SettingsSection(title: state.text("accountTitle"), palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(state.text("accountProfileMethod")).font(.system(size: 14, weight: .medium))
+                    Spacer(minLength: 4)
+                    Text(providerLabel).font(.system(size: 13)).foregroundStyle(palette.secondary)
+                }
+                if account.session == nil {
+                    Text(state.text("accountProfileGuestDetail"))
+                        .font(.callout).foregroundStyle(palette.secondary)
+                    Button { state.openAccountAuth() } label: {
+                        Text(state.text("accountOpenAuth"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.buttonInk)
+                            .padding(.horizontal, 18).frame(height: 38)
+                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(FocusPressStyle()).disabled(account.busy)
+                } else {
+                    if account.offline || !account.persistent {
+                        Text(state.text(account.offline ? "accountOfflineDetail" : "accountMemorySession"))
+                            .font(.callout).foregroundStyle(palette.secondary)
+                        if account.offline {
+                            Button(state.text("accountRetry")) { Task { await account.restoreOrRefresh() } }
+                                .disabled(account.busy)
+                        }
+                    }
+                    Divider()
+                    Button { Task { await account.logout() } } label: {
+                        HStack {
+                            Label(state.text("accountSignOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                                .font(.system(size: 13, weight: .medium))
+                            Spacer()
+                        }.frame(minHeight: 34).contentShape(Rectangle())
+                    }.buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(account.busy)
+                }
+                if let failure = account.failure, account.offline || !account.persistent || account.session == nil {
+                    Text(state.text(failure.textKey)).font(.callout)
+                        .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(.vertical, 12)
+        }
+    }
+}
+
+private struct ProfileActivityCard: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+
+    var body: some View {
+        let activity = state.profileActivity
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(state.text("profileActivityTitle")).font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Text(state.text("profileLocalData")).font(.system(size: 11)).foregroundStyle(palette.secondary)
+            }
+            HStack(alignment: .top, spacing: 14) {
+                metric("profileStreak", value: String(activity.streak), icon: "calendar")
+                Rectangle().fill(palette.border).frame(width: 1, height: 66)
+                metric("profileGoalsToday", value: activity.planned == 0 ? "—" : "\(activity.completed)/\(activity.planned)", icon: "checkmark.circle")
+            }
+            Divider()
+            HStack {
+                Text(state.text("profileSevenDays")).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text("\(activity.visitedThisWeek)/7").font(.system(size: 12, weight: .medium))
+                    .monospacedDigit().foregroundStyle(palette.secondary)
+            }
+            HStack(spacing: 5) {
+                ForEach(activity.days) { day in
+                    VStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(day.visited ? palette.accent : palette.selected)
+                            .frame(height: 34)
+                            .overlay {
+                                Image(systemName: day.visited ? "checkmark" : "minus")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(day.visited ? palette.buttonInk : palette.secondary)
+                            }
+                        Text(day.date.formatted(.dateTime.weekday(.abbreviated).locale(state.locale)))
+                            .font(.system(size: 10, weight: .medium)).foregroundStyle(palette.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(day.date.formatted(.dateTime.day().month().locale(state.locale)))
+                    .accessibilityValue(state.text(day.visited ? "profileVisited" : "profileNoVisit"))
+                }
+            }
+            Text(state.text("profileVisitNote"))
+                .font(.system(size: 11)).foregroundStyle(palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.border, lineWidth: 1)
+        }
+    }
+
+    private func metric(_ key: String, value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(state.text(key), systemImage: icon)
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondary)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(value).font(.system(size: 34, weight: .medium))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -659,9 +729,6 @@ struct ProfileMenuButton: View {
         .accessibilityLabel(state.text("accountMenuTitle"))
         .accessibilityValue(account.session?.account.username ?? state.text("accountLocal"))
         .accessibilityAddTraits(state.showsAccountProfile || state.screen == .settings ? .isSelected : [])
-        .onChange(of: menuOpen) { _, open in
-            if open { Task { await account.restoreOrRefresh() } }
-        }
     }
 }
 
@@ -712,7 +779,11 @@ struct ProfileMenuContent: View {
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(state.text(account.menuDetailKey))
+                    Text(account.session.map { session in
+                        account.offline ? state.text("accountOffline") :
+                        TelegramLoginProvider.matches(session.account.provider) ? "Telegram" :
+                        state.text(session.account.provider == "email" ? "accountEmail" : "accountTestMode")
+                    } ?? state.text("accountLocal"))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.secondary)
                         .lineLimit(1)
