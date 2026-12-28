@@ -25838,7 +25838,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нет записи"
+            "value": "Посещение не записано"
           }
         },
         "en": {
@@ -26015,7 +26015,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Дней с посещением"
+            "value": "Дней в приложении"
           }
         },
         "en": {
@@ -26074,7 +26074,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Целей выполнено"
+            "value": "Дневных целей выполнено"
           }
         },
         "en": {
