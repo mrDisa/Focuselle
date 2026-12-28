@@ -256,8 +256,8 @@ final class SupabaseAuthClient {
             if (500...599).contains(response.statusCode) { throw AccountFailure.unavailable }
             return (result.0, response)
         }
-        func location(_ response: HTTPURLResponse, expectedStatus: Int) throws -> URL {
-            guard response.statusCode == expectedStatus,
+        func location(_ response: HTTPURLResponse, expectedStatus: Int, alternateStatus: Int? = nil) throws -> URL {
+            guard response.statusCode == expectedStatus || response.statusCode == alternateStatus,
                   let value = response.value(forHTTPHeaderField: "Location"),
                   value.utf8.count <= 8192, let target = URL(string: value) else { throw AccountFailure.oauthCallback }
             return target
@@ -277,7 +277,7 @@ final class SupabaseAuthClient {
               provider["redirect_uri"] == providerCallback, provider["response_type"] == "code",
               provider["scope"] == "profile", provider["code_challenge_method"] == "S256",
               provider["redirect_to"] == nil || provider["redirect_to"] == nativeCallback,
-              valid(provider["client_id"], "^[A-Za-z0-9._~-]{1,128}$"),
+              provider["client_id"] == "focuselle-telegram-chat",
               valid(provider["code_challenge"], "^[A-Za-z0-9_-]{43}$"),
               let state = provider["state"], valid(state, "^[A-Za-z0-9._~-]{1,4096}$") else { throw AccountFailure.oauthCallback }
         let second = try await request(brokerURL)
@@ -318,7 +318,7 @@ final class SupabaseAuthClient {
         if Set(callback.keys) == Set(["state", "error"]), callback["error"] == "access_denied" { throw AccountFailure.oauthDenied }
         guard Set(callback.keys) == Set(["state", "code"]), valid(callback["code"], "^[A-Za-z0-9_-]{43}$") else { throw AccountFailure.oauthCallback }
         let third = try await request(redirect)
-        let appCallback = try location(third.1, expectedStatus: 302)
+        let appCallback = try location(third.1, expectedStatus: 302, alternateStatus: 303)
         _ = try OAuthAttempt.code(from: appCallback)
         try Task.checkCancellation()
         return appCallback

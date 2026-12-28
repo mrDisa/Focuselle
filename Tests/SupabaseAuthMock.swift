@@ -77,7 +77,7 @@ final class SupabaseAuthMock: URLProtocol {
             precondition(query["provider"] == "custom:telegram-bot" && query["scopes"] == "profile" && query["code_challenge"]?.count == 43)
             Self.expectedChallenge = query["code_challenge"]
             var target = URLComponents(string: Self.botFault == "evil-broker" ? "https://evil.invalid/authorize" : broker + "/authorize")!
-            target.queryItems = [URLQueryItem(name:"client_id",value:"focuselle"),.init(name:"redirect_uri",value:callback),.init(name:"response_type",value:"code"),.init(name:"scope",value:"profile"),.init(name:"state",value:"test-state"),.init(name:"code_challenge",value:String(repeating:"p",count:43)),.init(name:"code_challenge_method",value:"S256")]
+            target.queryItems = [URLQueryItem(name:"client_id",value:"focuselle-telegram-chat"),.init(name:"redirect_uri",value:callback),.init(name:"response_type",value:"code"),.init(name:"scope",value:"profile"),.init(name:"state",value:"test-state"),.init(name:"code_challenge",value:String(repeating:"p",count:43)),.init(name:"code_challenge_method",value:"S256")]
             reply(302, location: target.url!.absoluteString);return
         }
         if url.path == "/functions/v1/telegram-broker/authorize" {
