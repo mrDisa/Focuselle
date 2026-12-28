@@ -1,5 +1,6 @@
 import base64
 import importlib.util
+from html.parser import HTMLParser
 import pathlib
 import re
 import plistlib
@@ -44,7 +45,16 @@ class UpdatePackagingTests(unittest.TestCase):
         links = re.findall(r'href="(downloads/[^\"]+\.dmg)"', html)
         self.assertGreaterEqual(len(links), 2)
         self.assertEqual(set(links), {'downloads/Focuselle-' + version + '-arm64.dmg'})
-        self.assertIn(f'<small>Версия {version}</small>', html)
+        # Release identifiers remain in download URLs, not visible landing copy.
+        class VisibleText(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.parts = []
+            def handle_data(self, data):
+                self.parts.append(data)
+        parser = VisibleText()
+        parser.feed(html)
+        self.assertNotRegex(' '.join(parser.parts), r'\b\d+\.\d+\.\d+\b')
 
     def test_signed_feed_metadata_and_history(self):
         archive = self.archive()
