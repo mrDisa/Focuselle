@@ -100,6 +100,7 @@ final class AppState: ObservableObject {
     let activity: ActivityTracker
     let browser: BrowserActivity
     let updates = UpdateController()
+    let account: AccountController
     let catalog: DayCatalog
     @Published var showsOnboarding = false
 
@@ -176,7 +177,9 @@ final class AppState: ObservableObject {
     private var transitionSound: NSSound?
     private var automaticGoalSelection = true
 
-    init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main) {
+    init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main,
+         accountConfiguration: AccountConfiguration? = .development(ProcessInfo.processInfo.environment)) {
+        account = AccountController(configuration: accountConfiguration)
         self.resourceBundle = resourceBundle
         self.databaseURL = storageURL
         self.defaults = defaults
