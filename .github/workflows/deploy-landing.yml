@@ -1,0 +1,71 @@
+name: Publish signed landing-only update
+
+# Native releases continue to use deploy-pages.yml and their exact Mac gate.
+# This path independently verifies the unchanged published release at its tag,
+# then authenticates the new static site tree with a separate owner signature.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main dispatch
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate signed website-only delta and immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import plistlib; print(plistlib.load(open("Focuselle/Info.plist","rb"))["CFBundleShortVersionString"])')"
+          release_sha="$(git rev-parse --verify "v$version^{commit}")"
+          python3 Tests/LandingAttestationTests.py
+          python3 Tests/UpdatePackagingTests.py
+          python3 scripts/landing-attestation.py verify --release-commit "$release_sha" --commit "$GITHUB_SHA"
+          release_dir="$RUNNER_TEMP/focuselle-verified-release"
+          git worktree add --detach "$release_dir" "$release_sha"
+          (
+            cd "$release_dir"
+            GITHUB_SHA="$release_sha" ./scripts/download-signed-release.sh
+            pwa_bundle="$(python3 scripts/package-pwa.py)"
+            (cd .build/mobile && sha256sum -c Focuselle-PWA.zip.sha256)
+            mkdir -p landing/dist/mobile
+            for file in index.html app.js style.css day.json manifest.webmanifest icon192.png icon.png sw.js; do
+              install -m 0644 "$pwa_bundle/$file" "landing/dist/mobile/$file"
+            done
+          )
+          cmp landing/dist/appcast.xml "$release_dir/landing/dist/appcast.xml"
+          test ! -e landing/dist/downloads && test ! -e landing/dist/mobile && test ! -e landing/dist/release.json
+          cp -R "$release_dir/landing/dist/downloads" landing/dist/downloads
+          cp -R "$release_dir/landing/dist/mobile" landing/dist/mobile
+          cp "$release_dir/landing/dist/release.json" landing/dist/release.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: landing/dist
+          retention-days: 14
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment
