@@ -495,7 +495,7 @@ struct AccountProfilePage: View {
         case .disabled: "profileSyncOff"
         case .idle: "profileSyncPending"
         case .syncing: "profileSyncBusy"
-        case .synced: "profileSyncReady"
+        case .synced: state.tasks.isEmpty && state.goals.isEmpty && state.sessions.isEmpty ? "profileSyncEmpty" : "profileSyncReady"
         case .offline: "profileSyncOffline"
         case .conflict: "profileSyncConflictTitle"
         case .unavailable: "profileSyncUnavailable"

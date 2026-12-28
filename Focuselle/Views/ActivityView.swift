@@ -23,13 +23,26 @@ struct ActivityView: View {
         let week = tracker.ledger.summary(dates: state.reportRange.days)
         let summary = week.total
         let total = summary.applications.values.reduce(0, +)
+        let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
             recordingCard
+            if !recorded && tracker.enabled {
+                WorkspaceEmptyState(title: state.text("emptyAppsTitle"),
+                                    detail: state.text("emptyAppsEnabled"),
+                                    symbol: "app.dashed", palette: palette) {
+                    if tracker.enabled && state.reportPeriod != .today {
+                        Button(state.text("todayTitle")) { state.selectReportPeriod(.today) }
+                            .buttonStyle(WorkspaceActionStyle(palette: palette))
+                    }
+                }
+            }
             AppRestrictionsView(state: state, tracker: tracker)
-            summaryCard(summary, total: total)
-            if state.reportRange.count > 1 { weeklyBreakdown(week.entries) }
-            if week.entries.contains(where: { $0.day == nil }) { Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(.secondary) }
-            appsCard(summary, total: total)
+            if recorded {
+                summaryCard(summary, total: total)
+                if state.reportRange.count > 1 { weeklyBreakdown(week.entries) }
+                if week.entries.contains(where: { $0.day == nil }) { Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(.secondary) }
+                appsCard(summary, total: total)
+            }
             notificationEntry
             HStack {
                 Label(state.text("activityLocalCaption"), systemImage: "lock")

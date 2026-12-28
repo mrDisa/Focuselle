@@ -331,6 +331,7 @@ private struct TodayGoalsAndHabits: View {
     let agenda: DayAgenda
     let wide: Bool
     @DayState private var choosing = false
+    @DayState private var creatingGoal = false
     @DayState private var expanded = false
 
     var body: some View {
@@ -341,14 +342,23 @@ private struct TodayGoalsAndHabits: View {
             habits
         }
         .sheet(isPresented: $choosing) { HabitPicker(state: state, palette: palette) }
+        .sheet(isPresented: $creatingGoal) { GoalEditorView(state: state, goal: PersonalGoal(title: "")) }
     }
 
-    private var goals: some View {
+    @ViewBuilder private var goals: some View {
         let key = LocalDay.string(now)
         let saved = state.dailyGoalPlans.filter { $0.day == key }
         let plans = saved.isEmpty && !state.goals.isEmpty ? state.goalPlansForToday(now: now) : saved
         let day = GoalPlanDay(date: now, plans: plans)
-        return Button {
+        if state.goals.isEmpty {
+            WorkspaceEmptyState(title: state.text("desktopDailyGoals"), detail: state.text("emptyTodayGoals"),
+                                symbol: "target", palette: palette, boxed: false, compact: true) {
+                Button { creatingGoal = true } label: {
+                    Label(state.text("newGoal"), systemImage: "plus")
+                }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32)).disabled(!state.storageReady)
+            }
+        } else {
+        Button {
             state.selectReportPeriod(.today)
             state.progressSection = .goals
             state.highlightedGoalID = nil
@@ -374,9 +384,10 @@ private struct TodayGoalsAndHabits: View {
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain)
         .help(state.text("desktopPlanNote"))
+        }
     }
 
-    private var habits: some View {
+    @ViewBuilder private var habits: some View {
         let calendar = Calendar.current
         let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now))!
         let keys = (0..<7).map { LocalDay.string(calendar.date(byAdding: .day, value: $0, to: start)!) }
@@ -385,7 +396,15 @@ private struct TodayGoalsAndHabits: View {
         let habits = (state.day.habitIDs ?? []).compactMap { id in items.first { $0.id == id } }
         let today = LocalDay.string(now)
         let done = habits.filter { days[$0.id]?.contains(today) == true }.count
-        return VStack(alignment: .leading, spacing: 10) {
+        if habits.isEmpty {
+            WorkspaceEmptyState(title: state.text("desktopHabits"), detail: state.text("emptyTodayHabits"),
+                                symbol: "checkmark.circle", palette: palette, boxed: false, compact: true) {
+                Button { choosing = true } label: {
+                    Label(state.text("desktopHabitAdd"), systemImage: "plus")
+                }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32)).disabled(state.dayError)
+            }
+        } else {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(state.text("desktopHabits")).font(.system(size: 17, weight: .semibold))
                 if !habits.isEmpty {
@@ -407,6 +426,7 @@ private struct TodayGoalsAndHabits: View {
                 }.buttonStyle(.plain).foregroundStyle(palette.secondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func habitRow(_ item: Pastime, keys: [String], days: Set<String>) -> some View {
@@ -619,6 +639,18 @@ struct TodayView: View {
                 activeActivity(active)
             } else if state.hasOpenInterval {
                 todayFocusSession
+            } else if agenda.plans.isEmpty {
+                if !wide && agenda.freeNow > 0 {
+                    Label(state.actualActivityTime(Double(agenda.freeNow * 60)) + " " + state.text("dayFree"), systemImage: "clock")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.secondary)
+                }
+                WorkspaceEmptyState(title: state.text("emptyTodayTitle"), detail: state.text("emptyTodayDetail"),
+                                    symbol: "calendar.badge.plus", palette: palette, boxed: false) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { freeActions(agenda, nil) }.fixedSize()
+                        VStack(alignment: .leading, spacing: 8) { freeActions(agenda, nil) }
+                    }
+                }
             } else {
                 if let due = agenda.current, let time = due.startMinute {
                     let end = min(agenda.end, time + due.item.minutes)
@@ -674,11 +706,11 @@ struct TodayView: View {
             primaryAction("activityStartAction", symbol: "play.fill") { state.launch(choice.item, from: choice) }
             Button(state.text("desktopMVPLog")) { recording = choice }.buttonStyle(WorkspaceActionStyle(palette: palette))
         } else if agenda.plans.isEmpty {
-            primaryAction("desktopTodayMakePlan", symbol: "calendar") { state.openTodayPlan() }
+            primaryAction("desktopTodayMakePlan", symbol: "calendar") { state.openTodayPlan() }.disabled(state.dayError)
         }
         if agenda.freeNow > 0 {
-            Button(state.text("desktopHistorySpontaneous")) { showsActivityPicker = true }
-                .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: choice == nil && !agenda.plans.isEmpty))
+            Button(state.text(agenda.plans.isEmpty ? "emptyChooseActivity" : "desktopHistorySpontaneous")) { showsActivityPicker = true }
+                .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: choice == nil && !agenda.plans.isEmpty)).disabled(state.dayError)
         }
         if agenda.plans.isEmpty || agenda.pending.isEmpty {
             Button(state.text("desktopMVPGoFocus")) { state.screen = .focus }
@@ -1109,7 +1141,7 @@ struct ActivityPlannerView: View {
             HStack(spacing: 8) {
                 plannerTitle.lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
-                if !state.plannerCatalogOpen {
+                if !state.plannerCatalogOpen && (!agenda.plans.isEmpty || agenda.past) {
                     Button { addingPlan = true } label: {
                         ViewThatFits(in: .horizontal) {
                             Label(state.text("desktopPlannerAdd"), systemImage: "plus").fixedSize()
@@ -1125,18 +1157,47 @@ struct ActivityPlannerView: View {
             HStack(alignment: .top, spacing: 24) {
                 scrollingPlans {
                     if contentHeight < 560 { dateHeader }
-                    if !split && !agenda.past { loadSummary(agenda) }
-                    scheduleColumn(agenda)
-                    if !split { planGroup(flexible, title: "desktopPlannerNoTime") }
-                    planGroup(agenda.plans.filter { $0.completedAt != nil }, title: "dayDone")
-                    if agenda.past && agenda.plans.isEmpty {
-                        Text(state.text("desktopPlannerEmpty")).foregroundStyle(palette.secondary)
+                    if agenda.plans.isEmpty {
+                        plannerEmpty(agenda)
+                        // A real open time slot is still useful on an empty day.
+                        if !agenda.past && !agenda.gaps.isEmpty { scheduleColumn(agenda) }
+                    } else {
+                        if !split && !agenda.past { loadSummary(agenda) }
+                        scheduleColumn(agenda)
+                        if !split { planGroup(flexible, title: "desktopPlannerNoTime") }
+                        planGroup(agenda.plans.filter { $0.completedAt != nil }, title: "dayDone")
                     }
                 }
                 if split {
                     scrollingPlans { planGroup(flexible, title: "desktopPlannerNoTime") }
                 }
             }
+        }
+    }
+
+    private func plannerEmpty(_ agenda: DayAgenda) -> some View {
+        WorkspaceEmptyState(title: state.text(agenda.past ? "emptyPlannerPastTitle" : "emptyPlannerTitle"),
+                            detail: state.text(agenda.past ? "emptyPlannerPastDetail" : "emptyPlannerDetail"),
+                            symbol: agenda.past ? "calendar" : "calendar.badge.plus", palette: palette) {
+            if agenda.past {
+                Button(state.text("todayTitle")) { state.plannerDate = Date() }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { plannerEmptyActions }.fixedSize()
+                    VStack(alignment: .leading, spacing: 8) { plannerEmptyActions }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var plannerEmptyActions: some View {
+        Button { addingPlan = true } label: {
+            Label(state.text("desktopPlannerAdd"), systemImage: "plus")
+        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(state.dayError)
+        if !state.plannerCatalogOpen {
+            Button(state.text("library")) { state.plannerCatalogOpen = true }
+                .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(state.dayError)
         }
     }
 
@@ -1192,9 +1253,6 @@ struct ActivityPlannerView: View {
                 }
                 if let gap = agenda.gaps.last, gap.upperBound == agenda.end {
                     gapRow(gap, agenda)
-                }
-                if timed.isEmpty && agenda.flexible.isEmpty && agenda.plans.isEmpty {
-                    Text(state.text("desktopPlannerEmptyHelp")).font(.callout).foregroundStyle(palette.secondary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -2585,6 +2643,7 @@ private struct PastimeEditor: View {
 struct DayHistory: View {
     @ObservedObject var state: AppState
     @DayState private var category: String?
+    @DayState private var loggingUnplanned = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -2600,9 +2659,18 @@ struct DayHistory: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.text("history")).font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
             if records.isEmpty {
-                Text(state.text("nothing")).font(.system(size: 14)).foregroundStyle(palette.secondary)
-                Button(state.text("todayTitle")) { state.screen = .home }
-                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+                let todayIncluded = state.reportRange.contains(day: LocalDay.string(Date()))
+                WorkspaceEmptyState(title: state.text("emptyHistoryTitle"), detail: state.text(todayIncluded ? "emptyHistoryDetail" : "emptyHistoryPeriod"),
+                                    symbol: "clock.arrow.circlepath", palette: palette) {
+                    if todayIncluded {
+                        Button { loggingUnplanned = true } label: {
+                            Label(state.text("offPlanLog"), systemImage: "square.and.pencil")
+                        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(state.dayError)
+                    } else {
+                        Button(state.text("todayTitle")) { state.screen = .home }
+                            .buttonStyle(WorkspaceActionStyle(palette: palette))
+                    }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(state.actualActivityTime(total)).font(.system(size: 28, weight: .medium)).monospacedDigit()
@@ -2636,6 +2704,7 @@ struct DayHistory: View {
                 }
             }
         }
+        .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
         .onChange(of: state.reportRange.start) { _, _ in category = nil }
         .onChange(of: state.reportRange.end) { _, _ in category = nil }
     }
