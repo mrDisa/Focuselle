@@ -15,9 +15,11 @@ import zipfile
 app, dmg = map(Path, sys.argv[1:])
 expected = plistlib.loads(Path('Focuselle/Info.plist').read_bytes())
 actual = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'CFBundleIdentifier', 'SUPublicEDKey', 'SUFeedURL'):
+for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'CFBundleIdentifier', 'SUPublicEDKey', 'SUFeedURL', 'SUVerifyUpdateBeforeExtraction', 'LSMinimumSystemVersion'):
     if expected[key] != actual[key]:
         raise SystemExit('Installer metadata mismatch: ' + key)
+if actual.get('SUVerifyUpdateBeforeExtraction') is not True:
+    raise SystemExit('Installer must require signed updates before extraction')
 icon = Path('Focuselle/Resources/AppIcon.icns').read_bytes()
 if (app / 'Contents/Resources/AppIcon.icns').read_bytes() != icon:
     raise SystemExit('Installer contains an outdated application icon')
@@ -34,7 +36,7 @@ if architectures != ['arm64']:
     raise SystemExit('Installer must contain the Apple Silicon build')
 subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
 sdk = Path('.build/Sparkle-2.9.1')
-if not (sdk / '.verified-sdk').exists():
+if not (sdk / '.verified-sdk').is_file() or (sdk / '.verified-sdk').read_text().strip() != 'c0dde519fd2a43ddfc6a1eb76aec284d7d888fe281414f9177de3164d98ba4c7':
     raise SystemExit('Release requires the official verified Sparkle SDK')
 framework_info = plistlib.loads((app / 'Contents/Frameworks/Sparkle.framework/Resources/Info.plist').read_bytes())
 if framework_info['CFBundleShortVersionString'] != '2.9.1':
@@ -61,10 +63,19 @@ if len(base64.b64decode(signature, validate=True)) != 64:
     raise SystemExit('Missing update signature')
 with zipfile.ZipFile(archive) as bundle:
     zipped_info = plistlib.loads(bundle.read('Focuselle.app/Contents/Info.plist'))
-for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'CFBundleIdentifier', 'SUPublicEDKey'):
+for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'CFBundleIdentifier', 'SUPublicEDKey', 'SUFeedURL', 'SUVerifyUpdateBeforeExtraction', 'LSMinimumSystemVersion'):
     if zipped_info[key] != actual[key]:
         raise SystemExit('Update ZIP differs from installer: ' + key)
 subprocess.run(['./scripts/update-signing.sh', 'verify', str(archive), actual['SUPublicEDKey'], signature], check=True)
+# ZIP packaging can recompile separately; check actual icon and executable presence,
+# then verify the extracted app's architecture and codesign in verify-release.sh.
+with zipfile.ZipFile(archive) as bundle:
+    for relative in ('Contents/MacOS/Focuselle', 'Contents/Resources/AppIcon.icns'):
+        name = 'Focuselle.app/' + relative
+        if len([entry for entry in bundle.infolist() if entry.filename == name]) != 1:
+            raise SystemExit('Missing or duplicate ZIP entry: ' + name)
+    if bundle.read('Focuselle.app/Contents/Resources/AppIcon.icns') != icon:
+        raise SystemExit('Signed ZIP contains an outdated application icon')
 metadata = {
     'version': version,
     'build': actual['CFBundleVersion'],

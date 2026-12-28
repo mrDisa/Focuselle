@@ -1,0 +1,37 @@
+name: Independent macOS release verification (manual, no deployment)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Apple Silicon runner
+        run: test "$(uname -m)" = arm64
+      - name: Run native and account-sync tests
+        run: |
+          set -euo pipefail
+          ./scripts/test.sh
+          ./scripts/test-account-sync.sh
+      - name: Download verified official Sparkle SDK
+        run: ./scripts/prepare-sparkle.sh --refresh
+      - name: Build source for independent validation only
+        run: ./scripts/build.sh
+      - name: Download and independently authenticate exact release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/download-signed-release.sh
+      - name: Verify actual mounted DMG, extracted update and metadata
+        run: ./scripts/verify-release.sh
+      - name: Package and verify mobile PWA
+        run: |
+          set -euo pipefail
+          python3 scripts/package-pwa.py
+          (cd .build/mobile && shasum -a 256 -c Focuselle-PWA.zip.sha256)

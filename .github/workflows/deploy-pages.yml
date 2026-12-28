@@ -1,7 +1,7 @@
-name: Verify signed Focuselle release and deploy landing
+name: Verify attested Focuselle release and deploy landing
 
-# Release archives are built and signed on the owner's Mac. The local publisher
-# dispatches this workflow only after the immutable GitHub assets exist.
+# Full tests/installer checks and signing run on the owner's Mac before creating
+# release assets. Linux independently authenticates exact bytes, source and feed.
 on:
   workflow_dispatch:
 
@@ -14,31 +14,34 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
+      - name: Require exact main dispatch
+        run: test "$GITHUB_REF" = refs/heads/main
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Verify Apple Silicon runner
-        run: test "$(uname -m)" = arm64
-      - name: Run tests
-        run: ./scripts/test.sh
-      - name: Download verified official Sparkle SDK
-        run: ./scripts/prepare-sparkle.sh --refresh
-      - name: Build source for validation only
-        run: ./scripts/build.sh
-      - name: Download immutable locally signed release
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test release verifier and update metadata
+        run: |
+          set -euo pipefail
+          python3 Tests/ReleaseAttestationTests.py
+          python3 Tests/UpdatePackagingTests.py
+      - name: Download exact release and verify public-key attestation, ZIP and appcast
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: ./scripts/download-signed-release.sh
-      - name: Verify installer, public update signature and download metadata
-        run: ./scripts/verify-release.sh
       - name: Package mobile PWA
         shell: bash
         run: |
           set -euo pipefail
           pwa_bundle="$(python3 scripts/package-pwa.py)"
-          (cd .build/mobile && shasum -a 256 -c Focuselle-PWA.zip.sha256)
+          (cd .build/mobile && sha256sum -c Focuselle-PWA.zip.sha256)
           mkdir -p landing/dist/mobile
           for file in index.html app.js style.css day.json manifest.webmanifest icon192.png icon.png sw.js; do
             install -m 0644 "$pwa_bundle/$file" "landing/dist/mobile/$file"
