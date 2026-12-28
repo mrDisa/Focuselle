@@ -26,7 +26,7 @@ struct AccountSession: Codable, Equatable {
 
 enum AccountFailure: Error, Equatable {
     case unavailable, invalidCredentials, usernameUnavailable, invalidSession, tryLater
-    case emailNotConfirmed, invalidCode, weakPassword, registrationUnavailable, secureStore, logoutOffline, oauthCallback
+    case emailNotConfirmed, invalidCode, weakPassword, registrationUnavailable, secureStore, logoutOffline, oauthCallback, oauthDenied, oauthExpired
     var textKey: String {
         switch self {
         case .unavailable: "accountUnavailable"
@@ -41,6 +41,8 @@ enum AccountFailure: Error, Equatable {
         case .secureStore: "accountSecureStoreFailure"
         case .logoutOffline: "accountLogoutOffline"
         case .oauthCallback: "accountOAuthFailure"
+        case .oauthDenied: "accountOAuthDenied"
+        case .oauthExpired: "accountOAuthExpired"
         }
     }
 }
@@ -246,20 +248,26 @@ final class AccountController: ObservableObject {
         } catch { failure = .unavailable }
     }
 
-    func signInWithTelegram(provider: TelegramLoginProvider? = nil, openBrowser: (URL, String) async throws -> URL) async {
+    func signInWithTelegram(provider: TelegramLoginProvider? = nil, openNativeBrowser: (URL) -> Bool = { _ in false }, openBrowser: (URL, String) async throws -> URL) async {
         guard let cloud, telegramAvailable, !busy, session == nil else { return }
         busy = true; failure = nil
         defer { busy = false }
         do {
             let attempt = try cloud.startTelegram(provider: provider)
-            let callback = try await openBrowser(attempt.authorizationURL, SupabaseAuthClient.OAuthAttempt.callbackScheme)
+            let selected = provider ?? project?.primaryTelegramProvider
+            let callback: URL
+            if selected == .bot {
+                callback = try await cloud.pollTelegramBot(attempt, openBrowser: openNativeBrowser)
+            } else {
+                callback = try await openBrowser(attempt.authorizationURL, SupabaseAuthClient.OAuthAttempt.callbackScheme)
+            }
             try Task.checkCancellation()
             let new = try await cloud.finishTelegram(attempt, callback: callback)
             try Task.checkCancellation(); accept(new)
         } catch is CancellationError {
             // User canceled the system authentication session.
-        } catch let error as AccountFailure { failure = error }
-        catch { failure = .oauthCallback }
+        } catch let error as AccountFailure { if !Task.isCancelled { failure = error } }
+        catch { if !Task.isCancelled { failure = .oauthCallback } }
     }
 
     func confirm(code: String) async {

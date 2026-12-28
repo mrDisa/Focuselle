@@ -177,3 +177,21 @@ PKCE prevents other apps from redeeming an intercepted code, but they could
 interfere with delivery; the fallback minimizes that risk for parallel builds.
 No redirect allowlist changes, callback or verifier logging, or credentials on
 local disk are introduced by this change.
+
+### Native polling for Telegram bot login
+
+With `FocuselleTelegramBotEnabled` the native app requests the outer Supabase PKCE
+authorization and validates the two redirects to the configured project broker and
+Focuselle-owned static pairing page. Only the pairing `start`, `pin`, fixed bot name
+and `mode=native` reach the default browser. The browser and CSRF capabilities stay
+in memory in Focuselle; the app polls the broker, finishes after approval and
+redeems the validated Supabase callback and outer PKCE code itself. No Chrome or
+Launch Services callback is necessary for this bot route. The normal Telegram OIDC
+route remains unchanged. Timeout is five minutes; denial, expiration, network
+failure and user cancellation stop the attempt, without persisting an account.
+
+The mock client tests assert exact public routes and redirect status codes,
+capability isolation, Origin and Bearer/CSRF requirements, duplicate fragment
+rejection, state matching, hostile redirects, pending-to-approved, denial, expiry,
+network failure and cancellation. The integration requires the static auth page
+that supports the four-field `mode=native` fragment before activation.

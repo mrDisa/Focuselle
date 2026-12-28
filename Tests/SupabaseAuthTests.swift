@@ -106,10 +106,15 @@ struct SupabaseAuthTests {
             return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
         }
         // Wrong provider response fails before persistence.
-        await bot.signInWithTelegram { url, scheme in try browser(url, scheme, expect: "custom:telegram-bot") }
+        func nativeBrowser(_ url: URL) -> Bool {
+            precondition(url.absoluteString == "https://focuselle-auth.netlify.app/telegram-login.html#mode=native&start=" + SupabaseAuthMock.brokerStart + "&pin=" + SupabaseAuthMock.brokerPIN + "&bot=focuselle_bot")
+            precondition(!url.absoluteString.contains(SupabaseAuthMock.brokerBrowser) && !url.absoluteString.contains(SupabaseAuthMock.brokerCSRF))
+            return true
+        }
+        await bot.signInWithTelegram(openNativeBrowser: nativeBrowser) { _, _ in fatalError("Bot opened callback browser") }
         precondition(bot.failure == .invalidSession && bot.session == nil && botStore.value == nil)
         SupabaseAuthMock.oauthResponseProvider = "custom:telegram-bot"
-        await bot.signInWithTelegram { url, scheme in try browser(url, scheme, expect: "custom:telegram-bot") }
+        await bot.signInWithTelegram(openNativeBrowser: nativeBrowser) { _, _ in fatalError("Bot opened callback browser") }
         precondition(bot.session?.account.provider == "custom:telegram-bot" && bot.session?.account.id == SupabaseAuthMock.botID)
         let botSession = bot.session
         await bot.signInWithTelegram(provider: .official) { _, _ in fatalError("Opened login while signed in") }
@@ -123,6 +128,35 @@ struct SupabaseAuthTests {
         precondition(bot.session?.account.id != botSession?.account.id)
         await bot.logout()
         print("PASS: explicit bot opt-in, independent provider identity, mismatch rejection, official fallback and no session replacement")
+        // A broker challenge and its capability never enter Chrome. Verify each
+        // untrusted redirect fails closed, then denial/expiry/cancellation.
+        for fault in ["evil-broker", "evil-page", "duplicate", "evil-finish", "wrong-state", "evil-callback", "expired"] {
+            SupabaseAuthMock.reset(); SupabaseAuthMock.botFault = fault
+            do {
+                _ = try await botClient.pollTelegramBot(try botClient.startTelegram(), interval: .milliseconds(5), openBrowser: nativeBrowser)
+                fatalError("Accepted invalid broker response")
+            } catch let failure as AccountFailure { precondition(failure == (fault == "expired" ? .oauthExpired : .oauthCallback)) }
+        }
+        SupabaseAuthMock.reset(); SupabaseAuthMock.botStatus = "pending-then-approved"
+        let polled = try await botClient.pollTelegramBot(try botClient.startTelegram(), interval: .milliseconds(5), openBrowser: nativeBrowser)
+        precondition(SupabaseAuthMock.botPollCount == 2 && polled.absoluteString == "dev.focuselle.auth://signin/callback?code=mock-oauth-code")
+        SupabaseAuthMock.reset(); SupabaseAuthMock.networkUnavailable = true
+        do { _ = try await botClient.pollTelegramBot(try botClient.startTelegram(), openBrowser: nativeBrowser); fatalError("No network error") }
+        catch AccountFailure.unavailable {}
+        SupabaseAuthMock.reset(); SupabaseAuthMock.botStatus = "denied"
+        do { _ = try await botClient.pollTelegramBot(try botClient.startTelegram(), openBrowser: nativeBrowser); fatalError("Accepted denial") }
+        catch AccountFailure.oauthDenied {}
+        SupabaseAuthMock.reset(); SupabaseAuthMock.botStatus = "pending"
+        do { _ = try await botClient.pollTelegramBot(try botClient.startTelegram(), timeout: .milliseconds(50), interval: .milliseconds(5), openBrowser: nativeBrowser); fatalError("No timeout") }
+        catch AccountFailure.oauthExpired {}
+        SupabaseAuthMock.reset(); SupabaseAuthMock.botStatus = "pending"
+        let cancelledBot = Task { @MainActor in
+            try await botClient.pollTelegramBot(try botClient.startTelegram(), interval: .milliseconds(5), openBrowser: nativeBrowser)
+        }
+        while SupabaseAuthMock.botPollCount < 1 { await Task.yield() }
+        cancelledBot.cancel()
+        do { _ = try await cancelledBot.value; fatalError("Cancellation ignored") } catch is CancellationError {}
+        print("PASS: native bot polling, capability redaction, strict chain, expiry, denial, cancellation")
         // Inject a non-launching browser opener. Exercise the exact continuation
         // coordinator used by NSWorkspace/AppDelegate without any browser/UI.
         let external = ExternalOAuthCallback()

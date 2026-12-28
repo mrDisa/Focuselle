@@ -16,12 +16,19 @@ final class SupabaseAuthMock: URLProtocol {
     static var revoked = false
     static var expectedChallenge: String?
     static var oauthResponseProvider = "custom:telegram"
+    static var botFault = ""
+    static var botStatus = "approved"
+    static var botPollCount = 0
+    static let brokerBrowser = String(repeating: "b", count: 43)
+    static let brokerStart = String(repeating: "s", count: 43)
+    static let brokerCSRF = String(repeating: "c", count: 64)
+    static let brokerPIN = "12345678"
     static let botID = "675f97fc-95ad-45c1-8a67-238a45f88357"
     static var pictureURL: String?
 
     static func reset() {
         handler = nil; networkUnavailable = false; provider = "email"
-        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"
+        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"; botFault = ""; botStatus = "approved"; botPollCount = 0
     }
     static func json(_ value: [String: Any]) -> Data {
         try! JSONSerialization.data(withJSONObject: value)
@@ -48,11 +55,55 @@ final class SupabaseAuthMock: URLProtocol {
     override func stopLoading() {}
     override func startLoading() {
         guard let url = request.url, url.scheme == "https", url.host == Self.project.origin.host,
-              url.path.hasPrefix("/auth/v1/"), request.value(forHTTPHeaderField: "apikey") == Self.project.publicKey
+              url.path.hasPrefix("/auth/v1/") || url.path.hasPrefix("/functions/v1/telegram-broker/")
         else { fatalError("Unexpected network destination in mock") }
         if Self.networkUnavailable {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
         }
+        let broker = Self.project.origin.absoluteString + "/functions/v1/telegram-broker"
+        let callback = Self.project.origin.absoluteString + "/auth/v1/callback"
+        let page = "https://focuselle-auth.netlify.app/telegram-login.html"
+        func reply(_ code: Int, _ data: Data = Data(), location: String? = nil) {
+            var headers = ["Content-Type":"application/json"]
+            headers["Location"] = location
+            let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if url.path == "/auth/v1/authorize" {
+            precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "apikey") == Self.project.publicKey)
+            let query = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name,$0.value!) })
+            precondition(query["provider"] == "custom:telegram-bot" && query["scopes"] == "profile" && query["code_challenge"]?.count == 43)
+            Self.expectedChallenge = query["code_challenge"]
+            var target = URLComponents(string: Self.botFault == "evil-broker" ? "https://evil.invalid/authorize" : broker + "/authorize")!
+            target.queryItems = [URLQueryItem(name:"client_id",value:"focuselle"),.init(name:"redirect_uri",value:callback),.init(name:"response_type",value:"code"),.init(name:"scope",value:"profile"),.init(name:"state",value:"test-state"),.init(name:"code_challenge",value:String(repeating:"p",count:43)),.init(name:"code_challenge_method",value:"S256")]
+            reply(302, location: target.url!.absoluteString);return
+        }
+        if url.path == "/functions/v1/telegram-broker/authorize" {
+            precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField:"Authorization") == nil && request.value(forHTTPHeaderField:"apikey") == nil)
+            var frag = URLComponents()
+            frag.queryItems = [.init(name:"browser",value:Self.brokerBrowser),.init(name:"start",value:Self.brokerStart),.init(name:"pin",value:Self.brokerPIN),.init(name:"csrf",value:Self.brokerCSRF),.init(name:"api",value:broker),.init(name:"bot",value:"focuselle_bot")]
+            if Self.botFault == "duplicate" { frag.queryItems!.append(.init(name:"pin",value:Self.brokerPIN)) }
+            reply(303, location: (Self.botFault == "evil-page" ? "https://evil.invalid/telegram-login.html" : page) + "#" + frag.percentEncodedQuery!);return
+        }
+        if url.path == "/functions/v1/telegram-broker/status" || url.path == "/functions/v1/telegram-broker/finish" {
+            precondition(url.query == nil && request.value(forHTTPHeaderField:"Origin") == "https://focuselle-auth.netlify.app" && request.value(forHTTPHeaderField:"Authorization") == "Bearer " + Self.brokerBrowser && request.value(forHTTPHeaderField:"apikey") == nil)
+            if url.lastPathComponent == "status" {
+                precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField:"X-Focuselle-CSRF") == nil)
+                Self.botPollCount += 1
+                if Self.botFault == "expired" { reply(404);return }
+                reply(200,Self.json(["status":Self.botStatus == "pending-then-approved" ? (Self.botPollCount == 1 ? "pending" : "approved") : Self.botStatus]));return
+            }
+            precondition(request.httpMethod == "POST" && request.value(forHTTPHeaderField:"X-Focuselle-CSRF") == Self.brokerCSRF)
+            let target = (Self.botFault == "evil-finish" ? "https://evil.invalid/auth/v1/callback" : callback) + "?state=" + (Self.botFault == "wrong-state" ? "other" : "test-state") + "&code=" + String(repeating:"a",count:43)
+            reply(200,Self.json(["redirect":target]));return
+        }
+        if url.path == "/auth/v1/callback" {
+            precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField:"Authorization") == nil && request.value(forHTTPHeaderField:"X-Focuselle-CSRF") == nil)
+            reply(302,location:Self.botFault == "evil-callback" ? "dev.focuselle.auth://evil/callback?code=mock-oauth-code" : "dev.focuselle.auth://signin/callback?code=mock-oauth-code");return
+        }
+        precondition(request.value(forHTTPHeaderField:"apikey") == Self.project.publicKey)
         var body = request.httpBody ?? Data()
         if body.isEmpty, let stream = request.httpBodyStream {
             stream.open(); defer { stream.close() }

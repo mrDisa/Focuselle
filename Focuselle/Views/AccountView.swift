@@ -131,7 +131,7 @@ struct AccountView: View {
             } else {
                 Button {
                     authTask = Task {
-                        await account.signInWithTelegram { url, scheme in
+                        await account.signInWithTelegram(openNativeBrowser: { NSWorkspace.shared.open($0) }) { url, scheme in
                             try await TelegramBrowserLogin.authenticatePreferred(url, scheme: scheme)
                         }
                     }

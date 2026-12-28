@@ -184,6 +184,146 @@ final class SupabaseAuthClient {
         return OAuthAttempt(authorizationURL: endpoint, verifier: verifier, provider: provider)
     }
 
+    /// Bot OAuth2 only: the browser displays pairing instructions, while native
+    /// code retains the broker capabilities and outer Supabase PKCE verifier.
+    @MainActor
+    func pollTelegramBot(_ attempt: OAuthAttempt, timeout: Duration = .seconds(300),
+                         interval: Duration = .seconds(2), openBrowser: (URL) -> Bool) async throws -> URL {
+        guard attempt.provider == .bot else { throw AccountFailure.oauthCallback }
+        let stop = ContinuousClock.now.advanced(by: timeout)
+        let service = project.origin.absoluteString + "/functions/v1/telegram-broker"
+        let page = "https://focuselle-auth.netlify.app/telegram-login.html"
+        let origin = "https://focuselle-auth.netlify.app"
+        let nativeCallback = OAuthAttempt.callbackURL.absoluteString
+        let providerCallback = project.origin.absoluteString + "/auth/v1/callback"
+        func valid(_ value: String?, _ pattern: String) -> Bool {
+            guard let value, let match = value.range(of: pattern, options: .regularExpression) else { return false }
+            return match == value.startIndex..<value.endIndex
+        }
+        func fields(_ items: [URLQueryItem]?) throws -> [String: String] {
+            guard let items else { throw AccountFailure.oauthCallback }
+            var result: [String: String] = [:]
+            for item in items {
+                guard result[item.name] == nil, let value = item.value else { throw AccountFailure.oauthCallback }
+                result[item.name] = value
+            }
+            return result
+        }
+        func parts(_ url: URL, exact: String, hasQuery: Bool, hasFragment: Bool = false) throws -> URLComponents {
+            guard url.absoluteString.utf8.count <= 8192,
+                  var parsed = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  (parsed.query != nil) == hasQuery, (parsed.fragment != nil) == hasFragment else { throw AccountFailure.oauthCallback }
+            let original = parsed
+            parsed.query = nil; parsed.fragment = nil
+            guard parsed.url?.absoluteString == exact else { throw AccountFailure.oauthCallback }
+            return original
+        }
+        func request(_ url: URL, method: String = "GET", browser: String? = nil, csrf: String? = nil,
+                     publicKey: Bool = false) async throws -> (Data, HTTPURLResponse) {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < stop else { throw AccountFailure.oauthExpired }
+            var req = URLRequest(url: url)
+            req.httpMethod = method
+            req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if publicKey { req.setValue(project.publicKey, forHTTPHeaderField: "apikey") }
+            if let browser {
+                req.setValue(origin, forHTTPHeaderField: "Origin")
+                req.setValue("Bearer " + browser, forHTTPHeaderField: "Authorization")
+            }
+            if let csrf { req.setValue(csrf, forHTTPHeaderField: "X-Focuselle-CSRF") }
+            // Bound the entire request, not just each network read, by remaining
+            // pairing lifetime. Cancellation also cancels URLSession's data task.
+            let result: (Data, URLResponse)
+            do {
+                result = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+                    group.addTask { [network] in try await network.data(for: req) }
+                    group.addTask {
+                        try await Task.sleep(until: stop, clock: .continuous)
+                        throw AccountFailure.oauthExpired
+                    }
+                    defer { group.cancelAll() }
+                    guard let next = try await group.next() else { throw AccountFailure.unavailable }
+                    return next
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch let failure as AccountFailure { throw failure }
+            catch { if Task.isCancelled { throw CancellationError() }; throw AccountFailure.unavailable }
+            guard let response = result.1 as? HTTPURLResponse, response.url == url,
+                  result.0.count <= 32_768 else { throw AccountFailure.oauthCallback }
+            if response.statusCode == 404 { throw AccountFailure.oauthExpired }
+            if response.statusCode == 429 { throw AccountFailure.tryLater }
+            if (500...599).contains(response.statusCode) { throw AccountFailure.unavailable }
+            return (result.0, response)
+        }
+        func location(_ response: HTTPURLResponse, expectedStatus: Int) throws -> URL {
+            guard response.statusCode == expectedStatus,
+                  let value = response.value(forHTTPHeaderField: "Location"),
+                  value.utf8.count <= 8192, let target = URL(string: value) else { throw AccountFailure.oauthCallback }
+            return target
+        }
+        func json(_ data: Data, _ response: HTTPURLResponse, key: String) throws -> String {
+            guard response.statusCode == 200,
+                  response.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("application/json") == true,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+                  object.count == 1, let value = object[key] else { throw AccountFailure.oauthCallback }
+            return value
+        }
+        let first = try await request(attempt.authorizationURL, publicKey: true)
+        let brokerURL = try location(first.1, expectedStatus: 302)
+        let provider = try fields(parts(brokerURL, exact: service + "/authorize", hasQuery: true).queryItems)
+        let required = Set(["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method"])
+        guard Set(provider.keys) == required || Set(provider.keys) == required.union(["redirect_to"]),
+              provider["redirect_uri"] == providerCallback, provider["response_type"] == "code",
+              provider["scope"] == "profile", provider["code_challenge_method"] == "S256",
+              provider["redirect_to"] == nil || provider["redirect_to"] == nativeCallback,
+              valid(provider["client_id"], "^[A-Za-z0-9._~-]{1,128}$"),
+              valid(provider["code_challenge"], "^[A-Za-z0-9_-]{43}$"),
+              let state = provider["state"], valid(state, "^[A-Za-z0-9._~-]{1,4096}$") else { throw AccountFailure.oauthCallback }
+        let second = try await request(brokerURL)
+        let fullPage = try location(second.1, expectedStatus: 303)
+        let fragment = try parts(fullPage, exact: page, hasQuery: false, hasFragment: true)
+        guard let encoded = fragment.percentEncodedFragment,
+              let query = URLComponents(string: "https://example.invalid/?" + encoded) else { throw AccountFailure.oauthCallback }
+        let pairing = try fields(query.queryItems)
+        guard Set(pairing.keys) == Set(["browser", "start", "pin", "csrf", "api", "bot"]),
+              let browser = pairing["browser"], valid(browser, "^[A-Za-z0-9_-]{43}$"),
+              let start = pairing["start"], valid(start, "^[A-Za-z0-9_-]{43}$"),
+              let pin = pairing["pin"], valid(pin, "^[0-9]{8}$"),
+              let csrf = pairing["csrf"], valid(csrf, "^[a-f0-9]{64}$"),
+              pairing["api"] == service, pairing["bot"] == "focuselle_bot",
+              let safePage = URL(string: page + "#mode=native&start=" + start + "&pin=" + pin + "&bot=focuselle_bot")
+              else { throw AccountFailure.oauthCallback }
+        try Task.checkCancellation()
+        guard openBrowser(safePage) else { throw AccountFailure.oauthCallback }
+        let statusURL = URL(string: service + "/status")!
+        let finishURL = URL(string: service + "/finish")!
+        while true {
+            let status = try await request(statusURL, browser: browser)
+            switch try json(status.0, status.1, key: "status") {
+            case "pending":
+                try await Task.sleep(until: min(stop, ContinuousClock.now.advanced(by: interval)), clock: .continuous)
+                continue
+            case "denied": throw AccountFailure.oauthDenied
+            case "finished": throw AccountFailure.oauthExpired
+            case "approved": break
+            default: throw AccountFailure.oauthCallback
+            }
+            break
+        }
+        let finished = try await request(finishURL, method: "POST", browser: browser, csrf: csrf)
+        guard let redirect = URL(string: try json(finished.0, finished.1, key: "redirect")) else { throw AccountFailure.oauthCallback }
+        let callback = try fields(parts(redirect, exact: providerCallback, hasQuery: true).queryItems)
+        guard callback["state"] == state else { throw AccountFailure.oauthCallback }
+        if Set(callback.keys) == Set(["state", "error"]), callback["error"] == "access_denied" { throw AccountFailure.oauthDenied }
+        guard Set(callback.keys) == Set(["state", "code"]), valid(callback["code"], "^[A-Za-z0-9_-]{43}$") else { throw AccountFailure.oauthCallback }
+        let third = try await request(redirect)
+        let appCallback = try location(third.1, expectedStatus: 302)
+        _ = try OAuthAttempt.code(from: appCallback)
+        try Task.checkCancellation()
+        return appCallback
+    }
+
     func finishTelegram(_ attempt: OAuthAttempt, callback: URL) async throws -> AccountSession {
         let code = try OAuthAttempt.code(from: callback)
         let data = try await request("token", query: [.init(name: "grant_type", value: "pkce")],
