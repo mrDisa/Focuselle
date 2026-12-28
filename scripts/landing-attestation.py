@@ -33,7 +33,7 @@ def sha(ref):
     return result
 
 def paths_changed(a,b):
-    return {p.decode('utf-8') for p in git('diff','--name-only','-z',a,b).split(b'\0') if p}
+    return {p.decode('utf-8') for p in git('diff','--no-renames','--name-only','-z',a,b).split(b'\0') if p}
 
 def allowed(path):
     return path in EXACT or bool(re.fullmatch(r'landing/dist/assets/[A-Za-z0-9_.\-/]+\.(?:png|jpg|jpeg|webp|svg|avif|gif|woff2)',path))
@@ -41,6 +41,9 @@ def allowed(path):
 def changes_ok(paths):
     bad=sorted(p for p in paths if not allowed(p))
     require(not bad, 'Not a landing-only update: '+', '.join(bad))
+
+def final_manifest_only(paths):
+    require(paths=={MANIFEST,SIGNATURE},'Only the detached site manifest may follow the signed source')
 
 def check_ancestor(parent,child):
     require(subprocess.run(['git','-C',str(ROOT),'merge-base','--is-ancestor',parent,child]).returncode==0,'Release/site ancestry mismatch')
@@ -92,7 +95,7 @@ def verify(base,head):
     doc=release.strict_json(raw); site=doc['siteCommit']
     require(re.fullmatch(r'[0-9a-f]{40}',site),'Invalid signed site commit')
     check_ancestor(site,head)
-    require(paths_changed(site,head)=={MANIFEST,SIGNATURE},'Only the detached site manifest may follow the signed source')
+    final_manifest_only(paths_changed(site,head))
     expected=build(site,base)
     require(raw==release.canonical(expected),'Signed site manifest does not describe this tree')
     print('Verified landing-only attestation:',site,'using released Mac build',doc['releaseTag'],base)

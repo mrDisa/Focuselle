@@ -1,7 +1,6 @@
 import importlib.util
 import pathlib
 import unittest
-from unittest.mock import patch
 
 root=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('landing_attestation',root/'scripts/landing-attestation.py')
@@ -17,6 +16,8 @@ class LandingAttestationTests(unittest.TestCase):
         self.assertNotEqual(m.DOMAIN,m.release.DOMAIN)
         self.assertTrue(m.signed_bytes({'foo':1}).startswith(m.DOMAIN))
     def test_paths_after_attested_source(self):
-        self.assertEqual({m.MANIFEST,m.SIGNATURE},{'landing/site-attestation.json','landing/site-attestation.sig'})
+        m.final_manifest_only({m.MANIFEST,m.SIGNATURE})
+        for paths in ({m.MANIFEST},{m.MANIFEST,m.SIGNATURE,'landing/dist/index.html'},set()):
+            with self.assertRaises(ValueError): m.final_manifest_only(paths)
 
 if __name__=='__main__':unittest.main()
