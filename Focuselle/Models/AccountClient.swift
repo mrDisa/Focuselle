@@ -7,9 +7,12 @@ struct AccountIdentity: Codable, Equatable {
     let username: String
     let provider: String?
     let pictureURL: URL?
-    init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil) {
+    /// Supabase Auth account creation time, not the most recent sign-in.
+    let registeredAt: Date?
+    init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil, registeredAt: Date? = nil) {
         self.id = id; self.username = username; self.provider = provider
         self.pictureURL = provider == TelegramLoginProvider.official.rawValue ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
+        self.registeredAt = registeredAt
     }
 }
 

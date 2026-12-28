@@ -163,7 +163,7 @@ struct AccountPreview {
         }
         precondition(online.account.avatar?.width == 96)
         ProfileMenuEntry.profile.open(in: online)
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 860),
                          to: output.appendingPathComponent("telegram-profile.png"), dark: true)
         try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 440, height: 700),
                          to: output.appendingPathComponent("telegram-profile-compact.png"))

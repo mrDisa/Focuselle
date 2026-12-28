@@ -26,9 +26,11 @@ final class SupabaseAuthMock: URLProtocol {
     static let brokerPIN = "12345678"
     static let botID = "675f97fc-95ad-45c1-8a67-238a45f88357"
     static var pictureURL: String?
+    static var createdAt: Any? = "2025-11-15T12:34:56.123456Z"
 
     static func reset() {
         handler = nil; networkUnavailable = false; provider = "email"
+        createdAt = "2025-11-15T12:34:56.123456Z"
         lastRefresh = "refresh_test_1"; accessToken = "test_access_token"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"; botFault = ""; botStatus = "approved"; botPollCount = 0
     }
     static func json(_ value: [String: Any]) -> Data {
@@ -36,6 +38,7 @@ final class SupabaseAuthMock: URLProtocol {
     }
     static func user(provider: String) -> [String: Any] {
         var user: [String: Any] = ["id": provider == "custom:telegram-bot" ? botID : id, "app_metadata": ["provider": provider, "providers": [provider]]]
+        user["created_at"] = createdAt
         if provider == "email" {
             user["email"] = email
             user["email_confirmed_at"] = "2026-12-28T15:00:00Z"

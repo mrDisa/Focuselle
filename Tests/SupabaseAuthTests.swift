@@ -32,6 +32,19 @@ struct SupabaseAuthTests {
         await controller.confirm(code: "123456")
         precondition(controller.session?.account.username == email && store.value == controller.session)
         precondition(controller.confirmationEmail == nil)
+        let expectedRegistration = ISO8601DateFormatter().date(from: "2025-11-15T12:34:56Z")!
+        precondition(abs(controller.session!.account.registeredAt!.timeIntervalSince(expectedRegistration) - 0.123456) < 0.002)
+        let legacy = try JSONDecoder().decode(AccountIdentity.self, from: Data("{\"id\":\"old\",\"username\":\"legacy\"}".utf8))
+        precondition(legacy.registeredAt == nil)
+        SupabaseAuthMock.createdAt = "2025-11-15T12:34:56Z"
+        let plainDate = try await client.profile(token: controller.session!.token, provider: "email")
+        precondition(plainDate.registeredAt == expectedRegistration)
+        for malformed: Any? in [nil, "invalid", 123] {
+            SupabaseAuthMock.createdAt = malformed
+            let identity = try await client.profile(token: controller.session!.token, provider: "email")
+            precondition(identity.registeredAt == nil && identity.username == email)
+        }
+        SupabaseAuthMock.createdAt = "2025-11-15T12:34:56.123456Z"
         let newController = AccountController(configuration: nil, project: project, cloudClient: client, sessionStore: store)
         SupabaseAuthMock.networkUnavailable = true
         await newController.restore()

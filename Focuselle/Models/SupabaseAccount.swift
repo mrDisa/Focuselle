@@ -416,6 +416,30 @@ final class SupabaseAuthClient {
         let email_confirmed_at: String?
         let app_metadata: AppMetadata?
         let user_metadata: UserMetadata?
+        let created_at: String?
+
+        enum CodingKeys: String, CodingKey { case id, email, email_confirmed_at, app_metadata, user_metadata, created_at }
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(String.self, forKey: .id)
+            email = try values.decodeIfPresent(String.self, forKey: .email)
+            email_confirmed_at = try values.decodeIfPresent(String.self, forKey: .email_confirmed_at)
+            app_metadata = try values.decodeIfPresent(AppMetadata.self, forKey: .app_metadata)
+            user_metadata = try values.decodeIfPresent(UserMetadata.self, forKey: .user_metadata)
+            // An optional display timestamp must not prevent valid authentication.
+            created_at = try? values.decode(String.self, forKey: .created_at)
+        }
+
+        private var registeredAt: Date? {
+            guard let raw = created_at, raw.utf8.count <= 64 else { return nil }
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let fractional = formatter.date(from: raw)
+            formatter.formatOptions = [.withInternetDateTime]
+            guard let date = fractional ?? formatter.date(from: raw),
+                  date <= Date().addingTimeInterval(300) else { return nil }
+            return date
+        }
 
         func identity(provider: String) throws -> AccountIdentity {
             guard UUID(uuidString: id) != nil else { throw AccountFailure.invalidSession }
@@ -428,11 +452,11 @@ final class SupabaseAuthClient {
                     !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0)
                 }.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
                 return AccountIdentity(id: id.lowercased(), username: safe.isEmpty ? "Telegram" : safe,
-                                       provider: provider, pictureURL: TelegramAvatarURL.validated(user_metadata?.picture))
+                                       provider: provider, pictureURL: TelegramAvatarURL.validated(user_metadata?.picture), registeredAt: registeredAt)
             }
             guard provider == "email", let email, SupabaseCredentials.emailValid(email),
                   let confirmed = email_confirmed_at, !confirmed.isEmpty else { throw AccountFailure.emailNotConfirmed }
-            return AccountIdentity(id: id.lowercased(), username: email.lowercased(), provider: "email")
+            return AccountIdentity(id: id.lowercased(), username: email.lowercased(), provider: "email", registeredAt: registeredAt)
         }
     }
 

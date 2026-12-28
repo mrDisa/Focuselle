@@ -431,6 +431,13 @@ struct AccountProfilePage: View {
                                     language: state.language, today: LocalDay.string(Date()), palette: palette)
                     .equatable()
                 accountDetails
+                if let date = account.session?.account.registeredAt {
+                    Text(state.text("profileMemberSince") + " " + date.formatted(.dateTime.day().month(.wide).year().locale(state.locale)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Label(state.text(state.accountSyncEnabled ? "profileSyncPrivacy" : "accountPrivacy"), systemImage: "lock")
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondary)
@@ -618,16 +625,15 @@ private struct ProfileActivityCard: View, Equatable {
     var body: some View {
         let calendar = ProfileActivityCalendar(visits: visits, plans: plans, now: Date())
         let summary = ProfileActivitySummary(visits: visits, plans: plans, now: Date())
-        let selected = calendar.days.first { $0.id == selectedID && !$0.isFuture }
+        let selected = calendar.days.first { $0.id == selectedID }
             ?? calendar.days.first { $0.id == calendar.todayID }
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(state.text("profileActivityTitle")).font(.system(size: 20, weight: .medium))
                 Spacer(minLength: 4)
-                Text(String(calendar.year)).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(palette.secondary)
+                Text(state.text("profileLastYear")).font(.system(size: 12)).foregroundStyle(palette.secondary)
             }
             HStack(alignment: .top, spacing: 12) {
-                metric("profileVisitsYear", value: String(calendar.visitCount))
                 metric("profileStreak", value: String(summary.streak))
                 metric("profileGoalsYear", value: String(calendar.completedCount))
             }
@@ -727,14 +733,6 @@ private struct ProfileActivityCard: View, Equatable {
                             VStack(spacing: gap) {
                                 ForEach(0..<7) { row in
                                     if let day = calendar.weeks[week][row] {
-                                      if day.isFuture {
-                                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                            .strokeBorder(palette.border.opacity(0.55), lineWidth: 0.6)
-                                            .frame(width: cell, height: cell)
-                                            .help(day.date.formatted(.dateTime.day().month().year().locale(state.locale)) + " · " + state.text("profileFutureDay"))
-                                            .accessibilityLabel(day.date.formatted(.dateTime.day().month().year().locale(state.locale)))
-                                            .accessibilityValue(state.text("profileFutureDay"))
-                                      } else {
                                         Button {
                                             if reduceMotion { selectedID = day.id }
                                             else { withAnimation(.focuselle(0.15)) { selectedID = day.id } }
@@ -753,7 +751,6 @@ private struct ProfileActivityCard: View, Equatable {
                                         .accessibilityLabel(day.date.formatted(.dateTime.day().month().year().locale(state.locale)))
                                         .accessibilityValue(selectedDetail(day))
                                         .accessibilityAddTraits(day.id == selected?.id ? .isSelected : [])
-                                      }
                                     } else {
                                         Color.clear.frame(width: cell, height: cell).accessibilityHidden(true)
                                     }
@@ -766,7 +763,7 @@ private struct ProfileActivityCard: View, Equatable {
                 }
                 .scrollIndicators(.automatic)
                 .onAppear { proxy.scrollTo(calendar.currentWeek, anchor: .center) }
-                .onChange(of: calendar.year) { _, _ in proxy.scrollTo(calendar.currentWeek, anchor: .center) }
+                .onChange(of: calendar.todayID) { _, _ in proxy.scrollTo(calendar.currentWeek, anchor: .center) }
             }
             .frame(height: 13 + 4 + 7 * cell + 6 * gap)
         }
