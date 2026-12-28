@@ -642,7 +642,7 @@ struct ProfileMenuButton: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
     let palette: FocusPalette
-    @AccountViewState<Bool> private var menuOpen = false
+    @Binding var menuOpen: Bool
 
     var body: some View {
         Button {
@@ -659,25 +659,48 @@ struct ProfileMenuButton: View {
         .accessibilityLabel(state.text("accountMenuTitle"))
         .accessibilityValue(account.session?.account.username ?? state.text("accountLocal"))
         .accessibilityAddTraits(state.showsAccountProfile || state.screen == .settings ? .isSelected : [])
-        .popover(isPresented: $menuOpen, arrowEdge: .leading) {
-            ProfileMenuContent(state: state, account: account, palette: palette) { entry in
-                menuOpen = false
-                entry.open(in: state)
-            }
-        }
-        .onChange(of: state.screen) { _, _ in menuOpen = false }
         .onChange(of: menuOpen) { _, open in
             if open { Task { await account.restoreOrRefresh() } }
         }
     }
 }
 
-/// A compact macOS popover: identity, then the two independent destinations.
+/// Window-local menu. Its clear backdrop consumes outside clicks and the rounded
+/// card never extends beyond the WorkspaceView geometry. No NSPopover is created.
+struct ProfileMenuOverlay: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    let sidebarWidth: CGFloat
+    let availableWidth: CGFloat
+    let dismiss: () -> Void
+    let select: (ProfileMenuEntry) -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(perform: dismiss)
+                .accessibilityHidden(true)
+            ProfileMenuContent(state: state, account: account, palette: palette, select: select)
+                .frame(width: max(0, min(252, availableWidth - sidebarWidth - 24)))
+                .padding(.leading, sidebarWidth + 8)
+                .padding(.bottom, 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .onExitCommand(perform: dismiss)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(state.text("accountMenuTitle"))
+        .accessibilityAction(.escape, dismiss)
+    }
+}
+
+/// Opaque in-window card: identity, then the two independent destinations.
 struct ProfileMenuContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
     let palette: FocusPalette
     let select: (ProfileMenuEntry) -> Void
+    @FocusState private var focusedEntry: ProfileMenuEntry?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -725,11 +748,22 @@ struct ProfileMenuContent: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(WorkspaceRowStyle(palette: palette))
+                .focused($focusedEntry, equals: entry)
                 .accessibilityHint(entry == .general ? Screen.settings.shortcut : "")
             }
         }
-        .padding(8)
-        .frame(width: 252)
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(palette.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onTapGesture {} // clicks on identity/header stay inside the card
+        .shadow(color: .black.opacity(palette.dark ? 0.30 : 0.12), radius: 12, x: 0, y: 4)
+        .onAppear { focusedEntry = .profile }
         .accessibilityElement(children: .contain)
     }
 }

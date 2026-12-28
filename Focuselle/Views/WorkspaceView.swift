@@ -6,6 +6,8 @@ struct WorkspaceView: View {
     @ObservedObject var state: AppState
     @ObservedObject private var updates: UpdateController
     @ViewState<Bool> private var showSessionSetup = false
+    @ViewState<Bool> private var profileMenuOpen = false
+    @FocusState private var profileTriggerFocused: Bool
     var showMini: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,10 +18,11 @@ struct WorkspaceView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     private var locked: Bool { state.timer.isRunning || state.hasProgress || !state.storageReady }
 
-    init(state: AppState, showMini: @escaping () -> Void) {
+    init(state: AppState, showMini: @escaping () -> Void, profileMenuInitiallyOpen: Bool = false) {
         self.state = state
         self.updates = state.updates
         self.showMini = showMini
+        _profileMenuOpen = ViewState(initialValue: profileMenuInitiallyOpen)
     }
 
     private let sidebarWidth: CGFloat = 56
@@ -76,7 +79,21 @@ struct WorkspaceView: View {
                     }
                 }
             }
+            .accessibilityHidden(profileMenuOpen && !state.showsAccountAuth)
             .background(palette.background.ignoresSafeArea())
+            .overlay(alignment: .bottomLeading) {
+                if profileMenuOpen && !state.showsAccountAuth {
+                    ProfileMenuOverlay(state: state, account: state.account, palette: palette,
+                                       sidebarWidth: sidebarWidth, availableWidth: geometry.size.width,
+                                       dismiss: dismissProfileMenu) { entry in
+                        dismissProfileMenu()
+                        entry.open(in: state)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 6)))
+                    .clipped()
+                    .zIndex(2)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: showMini) { Image(systemName: "pip").frame(width: 26, height: 24) }
@@ -89,6 +106,14 @@ struct WorkspaceView: View {
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountProfile)
+        .animation(reduceMotion ? nil : .focuselle(0.18), value: profileMenuOpen)
+        .onChange(of: state.screen) { _, _ in profileMenuOpen = false }
+        .onChange(of: state.settingsRequest) { _, _ in profileMenuOpen = false }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            profileMenuOpen = false
+        }
+        .onChange(of: state.showsAccountAuth) { _, _ in profileMenuOpen = false }
+        .onChange(of: state.showsAccountProfile) { _, _ in profileMenuOpen = false }
         .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
     }
 
@@ -103,11 +128,17 @@ struct WorkspaceView: View {
                 }.buttonStyle(WorkspaceRowStyle(palette: palette))
                     .delayedIconLabel(state.text("updateAvailable"), palette: palette)
             }
-            ProfileMenuButton(state: state, account: state.account, palette: palette)
+            ProfileMenuButton(state: state, account: state.account, palette: palette, menuOpen: $profileMenuOpen)
+                .focused($profileTriggerFocused)
         }.padding(.vertical, 16)
             .frame(width: sidebarWidth).frame(maxHeight: .infinity)
             .background(palette.navigationBackground)
             .overlay(alignment: .trailing) { Rectangle().fill(palette.border).frame(width: 1) }
+    }
+
+    private func dismissProfileMenu() {
+        profileMenuOpen = false
+        profileTriggerFocused = true
     }
 
     private func navigationButton(_ screen: Screen) -> some View {

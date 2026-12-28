@@ -36,7 +36,7 @@ struct AccountPreview {
         precondition(ProfileAvatar.initials(for: "test_user") == "TU")
         precondition(ProfileAvatar.initials(for: "tester") == "TE")
         precondition(ProfileAvatar.initials(for: "___") == "?")
-        // Exercise the same destination action supplied to the popover rows,
+        // Exercise the same destination action supplied to the window-local menu rows,
         // including a second destination while settings is already displayed.
         let originalRequest = local.settingsRequest
         ProfileMenuEntry.profile.open(in: local)
@@ -49,6 +49,10 @@ struct AccountPreview {
         precondition(local.settingsRequest == originalRequest + 1 && !local.showsAccountAuth)
         try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 340, height: 650),
                    to: output.appendingPathComponent("avatar-guest-general-compact.png"), dark: true)
+        try await render(WorkspaceView(state: local, showMini: {}, profileMenuInitiallyOpen: true),
+                         size: CGSize(width: 940, height: 650), to: output.appendingPathComponent("avatar-internal-menu-light.png"))
+        try await render(WorkspaceView(state: local, showMini: {}, profileMenuInitiallyOpen: true),
+                         size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("avatar-internal-menu-compact-dark.png"), dark: true)
         let lightPalette = FocusPalette(phase: .focus, dark: false)
         try await render(ProfileMenuContent(state: local, account: local.account, palette: lightPalette) {
             $0.open(in: local)
@@ -221,7 +225,8 @@ struct AccountPreview {
             .frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.contentView = host; window.orderFront(nil)
+        // Keep native acceptance snapshots off-screen and avoid stealing user focus.
+        window.contentView = host; window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
         guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
