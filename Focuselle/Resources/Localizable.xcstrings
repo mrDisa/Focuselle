@@ -27667,55 +27667,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Синхронизируются задачи, цели, история фокуса и активность. Гостевой набор останется на Mac отдельно. История приложений и сайтов не отправляется."
+            "value": "Синхронизируются задачи, цели, дневные итоги целей, история фокуса и посещения. Гостевой набор останется на Mac отдельно. История приложений и сайтов не отправляется."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and activity will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
           }
         }
       }
@@ -28198,55 +28198,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Задачи, цели, история фокуса и посещения синхронизируются с аккаунтом. История сайтов и приложений, настройки и пароли не отправляются."
+            "value": "Задачи, цели, дневные итоги целей, история фокуса и посещения синхронизируются с аккаунтом. Занятия, история сайтов и приложений, настройки и пароли остаются на Mac."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, focus history and visits sync with your account. Website and app history, settings and passwords are not uploaded."
+            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
           }
         }
       }

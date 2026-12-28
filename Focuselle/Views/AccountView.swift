@@ -501,7 +501,7 @@ struct AccountProfilePage: View {
                     Text(state.text("profileSyncTitle")).font(.system(size: 13, weight: .medium))
                     Text(state.text(syncStatusKey)).font(.system(size: 11)).foregroundStyle(palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if state.accountSyncStatus == .synced, let date = state.accountSyncLastSync {
+                    if let date = state.accountSyncLastSync {
                         Text(state.text("profileSyncLast") + " " + date.formatted(.dateTime.day().month().hour().minute().locale(state.locale)))
                             .font(.system(size: 10)).foregroundStyle(palette.secondary)
                     }
@@ -513,15 +513,13 @@ struct AccountProfilePage: View {
                 } else if state.accountSyncStatus == .conflict {
                     syncAction("profileSyncResolve") { showSyncConflict = true }
                         .disabled(!canSwitchWorkspace || account.offline)
-                } else if state.accountSyncStatus == .syncing {
-                    ProgressView().controlSize(.small).accessibilityLabel(state.text("profileSyncBusy"))
                 } else {
                     syncAction("profileSyncNow") {
                         Task {
                             if account.offline { await account.restoreOrRefresh() }
                             state.syncAccountNow()
                         }
-                    }.disabled(account.busy)
+                    }.disabled(account.busy || state.accountSyncStatus == .syncing)
                 }
             }
             if !canSwitchWorkspace && (state.hasOpenInterval || state.day.active != nil) {
