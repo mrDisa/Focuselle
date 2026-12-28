@@ -1,4 +1,6 @@
-# Telegram chat login and current avatar: integration design (not deployed)
+# Telegram chat login and current avatar: historical integration design
+
+The implemented design is documented in [the broker deployment guide](telegram-broker/DEPLOYMENT.md) and [avatar guide](telegram-broker/TELEGRAM_AVATAR.md). The options below are design history, not instructions to redeploy.
 
 ## Current behavior and reason for keeping it
 

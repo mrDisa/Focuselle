@@ -1,14 +1,14 @@
-# Account development slice
+# Focuselle account integration and test service
 
 Focuselle is local-first. The existing macOS database, preferences and browser/activity
 records are untouched by this service. The PWA is unchanged.
 
-This is an isolated **loopback-only test server**, not a production identity provider.
+`server.py` is an isolated **loopback-only test server**, not the production identity provider. The Mac app uses the configured hosted Supabase Auth project for release builds.
 It supports real account creation, sign-in, profile verification, expiry and logout
 against a dedicated SQLite database using per-account random salts, scrypt and opaque
 random bearer tokens. The server stores only token digests. Account passwords and
-tokens are never stored in Focuselle preferences or its database. Native sessions are
-memory-only. Registration is intentionally based on a test username, not an email or
+tokens are never stored in Focuselle preferences or its database. Loopback test sessions are
+memory-only. Test registration is intentionally based on a test username, not an email or
 a verified identity; do not enter a real email or a reused password.
 
 ## Verify
@@ -46,28 +46,22 @@ Use a dedicated isolated preview or test application data directory when testing
 not the installed release. Enable the UI using `FOCUS_ACCOUNT_TEST_PORT=8765`
 for the test process. Open the sidebar avatar → Profile, then choose sign-in.
 On a genuinely fresh local database the app offers optional authentication before
-onboarding. General settings remain available via ⌘,. The released build with no explicit
-test port shows the local-only state and provides no sign-in or registration form.
+onboarding. General settings remain available via ⌘,. A development build without a hosted configuration or explicit test port shows the local-only state.
 
-## Production integration (not implemented)
+## Release status and remaining gates
 
-Before public activation choose a real identity provider or audited server and public
-HTTPS endpoint, with verified identity, account-recovery and deletion flows,
-persistent platform-secured credentials, refresh/revocation, abuse controls, audit
-and privacy-policy review. The loopback server must never be exposed publicly.
-
-Cloud sync is a separate step. A first connection must ask whether to retain or
-import local data and define conflict resolution, offline changes, deterministic
-deduplication and per-account access controls. Activity syncing must have separate
-consent and remain off by default. Until these are implemented no productivity
-data is uploaded by Focuselle.
+The Mac Early Access release uses a dedicated Supabase project and a deployed Telegram chat
+broker, not the loopback test server. Sign-in remains optional; workspace sync is opt-in and
+guarded by account isolation and optimistic revisions (see below). Telegram was exercised in
+the native preview. Full cross-device acceptance, public email confirmation/recovery delivery,
+account deletion and privacy-policy review remain separate tasks. Passive website/application
+history is not uploaded; the loopback server must never be exposed publicly.
 
 ## Hosted Supabase Auth and Telegram (native Mac)
 
 This branch includes a direct HTTPS client for the official Supabase Auth API
 without introducing new Swift package dependencies into the existing CLI build.
-There is no hosted project configured by default. The separate Focuselle project
-must be created and configured by its owner; never reuse another app's project.
+The release Info.plist configures only the dedicated Focuselle project's public endpoint and publishable client key; development may override those public values. Never reuse another app's project.
 
 ### Public application configuration
 
@@ -85,12 +79,11 @@ For a development process set:
 
 For a signed Finder-launchable app the equivalent optional Info.plist keys are
 `FocuselleSupabaseURL`, `FocuselleSupabasePublishableKey`, and Boolean
-`FocuselleTelegramEnabled`, `FocuselleTelegramBotEnabled`. Configure them before signing; this change adds no real
-values. **Never** bundle a service_role or secret API key, Telegram bot token, OIDC
+`FocuselleTelegramEnabled`, `FocuselleTelegramBotEnabled`. Configure them before signing; the release ships only public values. **Never** bundle a service_role or secret API key, Telegram bot token, OIDC
 client secret or private credential. The client rejects non-HTTPS and non-project hosts
 and refuses elevated keys.
 
-### Telegram primary login
+### Telegram official OIDC fallback
 
 In BotFather's mini app choose the Focuselle bot → Login Widget → OpenID Connect.
 Add the exact Supabase callback `https://<project-ref>.supabase.co/auth/v1/callback`.
@@ -108,11 +101,10 @@ The native app uses ASWebAuthenticationSession with a fresh random PKCE verifier
 accepts only its exact callback scheme/host/path and a single code parameter,
 then exchanges the code on the same HTTPS Supabase project. Supabase performs the
 provider-side state/nonce/token validation, including Telegram's JWKS; no Telegram
-secret or provider ID token enters the native app. Phone access and bot messaging are not requested. The native app displays the
+secret or provider ID token enters the native app. Phone access is not requested by the OIDC fallback. The native app displays the
 profile photo from the OIDC snapshot only when its URL belongs to Telegram's
 allowlisted CDN, with bounded raster decoding and an in-memory cache; otherwise
-it displays initials. For truly current photos and a possible bot-chat login, see
-[the separate server design](TELEGRAM-BOT-DESIGN.md).
+it displays initials. For native primary chat login and current avatar retrieval, see the deployed [broker guide](telegram-broker/DEPLOYMENT.md) and [avatar guide](telegram-broker/TELEGRAM_AVATAR.md).
 Supabase Auth versions before v2.196.0 had a Telegram signing-algorithm issue; verify
 the hosted provider accepts the current signing algorithm before activation.
 
@@ -136,10 +128,7 @@ never passwords, OTP codes or productivity records. The app verifies restored
 sessions online, refreshes near expiry, persists rotating tokens, and identifies
 offline cached profiles honestly. Logout deletes local credentials and revokes
 only the current server session when possible; offline revocation is reported as
-unconfirmed. No cloud task/goal/settings/activity API calls or profile tables exist.
-No RLS migration is needed for Auth's own verified user identity. Account recovery,
-deletion, identity linking and consent-based productivity synchronization remain
-separate release gates.
+unconfirmed. The separate opt-in sync client uses a dedicated RLS-protected RPC (below); no uploaded settings or raw website/app activity. No RLS migration is needed for Auth's own verified user identity. Account recovery, deletion and identity linking remain separate release gates.
 
 Official references:
 - [Supabase Custom OAuth/OIDC Providers](https://supabase.com/docs/guides/auth/custom-oauth-providers)
