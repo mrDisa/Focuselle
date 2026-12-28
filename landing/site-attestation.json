@@ -1,0 +1,133 @@
+{
+  "files": {
+    "landing/dist/.nojekyll": {
+      "length": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "landing/dist/app.js": {
+      "length": 9478,
+      "sha256": "1c0c367d4d355a5b2690b1388a6e7d6bc92c35b69b403a9807c70adf1be89537"
+    },
+    "landing/dist/appcast.xml": {
+      "length": 4296,
+      "sha256": "725ab18be37b18cade77e350241f60d3d641b961ce05b732445a29ba8650bb39"
+    },
+    "landing/dist/assets/app-icon.png": {
+      "length": 60494,
+      "sha256": "32653d7ae23e303c4be2b4401e9f4942863d897f72783933a974f335e06878fd"
+    },
+    "landing/dist/assets/cinema-focus.png": {
+      "length": 110492,
+      "sha256": "47872865c6aac231797481031b141dc2b9dc3bd3128b95e013cee090b3f12f61"
+    },
+    "landing/dist/assets/cinema-goals.png": {
+      "length": 98851,
+      "sha256": "eb1105c568d6f2d74a9a860fdfa655eb7b0df23fa78d9b76c8574dfd4cee99e0"
+    },
+    "landing/dist/assets/cinema-mobile-today.png": {
+      "length": 47368,
+      "sha256": "e7ebc23d0d5ef6b5e2d124550a33ee1a4fff4bed4f79af200b7ea91e377b9334"
+    },
+    "landing/dist/assets/cinema-plan.png": {
+      "length": 206060,
+      "sha256": "ded47f93c535e56069645a0aceb4304f1c7d752cbda8d7ba1b43976a74a81c55"
+    },
+    "landing/dist/assets/cinema-today.png": {
+      "length": 191572,
+      "sha256": "799cdc9a792610486d22c178a9db2a63a1f76da8d24b5f0c0b8df6bd2b460b0f"
+    },
+    "landing/dist/assets/f-sculpture.png": {
+      "length": 877980,
+      "sha256": "d173350316f896420b74f970a919a2bdf48abf9526270fe60aead9515702a2de"
+    },
+    "landing/dist/assets/native-focus-wave.svg": {
+      "length": 58203,
+      "sha256": "5e6b23649bb435e8dc15ee7b4d0841931daadcfb3cf9bf57af390f06d4a60a44"
+    },
+    "landing/dist/assets/native-habits-wide.png": {
+      "length": 242295,
+      "sha256": "63bf68d78b3c648cef7bcbeab76b8efb5208105ad7067ba2ed0b287c12615898"
+    },
+    "landing/dist/assets/native-progress-compact.png": {
+      "length": 49921,
+      "sha256": "542b397d16aa8adaaacfcea5af75bbbd89f49444cbdb6cbbf1a99bf0bedac9ef"
+    },
+    "landing/dist/assets/native-today-compact.png": {
+      "length": 115003,
+      "sha256": "f7ceb651b71c0d1f0e7156b1ec2a7a34751e84d3d720c3b96a706bd40792a860"
+    },
+    "landing/dist/assets/release-112-planner.png": {
+      "length": 55036,
+      "sha256": "ac41787aeb1c10c1b1626405a4752346ecee3a180812e1100d77bbca7370fe89"
+    },
+    "landing/dist/assets/release-112-timer.png": {
+      "length": 18473,
+      "sha256": "5fef9db536cc650a3c425e54bbb3f54caa1158867de31223268a228c5d87395c"
+    },
+    "landing/dist/assets/release-112-weekly.png": {
+      "length": 25109,
+      "sha256": "3654ad7eb3c8b1a165ff9ce2885a905c9b12c49149ab573836d3600403a74e2c"
+    },
+    "landing/dist/assets/showcase-focus.png": {
+      "length": 262226,
+      "sha256": "acbf836b2c2a751f09ef6f026bf0b8a80681a52b1a66d70125695da744678c15"
+    },
+    "landing/dist/assets/showcase-plan-compact.png": {
+      "length": 133053,
+      "sha256": "d400e5399151b0f5b4c17679381c7656eedea79547e2e2dcf21a3c4591e22022"
+    },
+    "landing/dist/assets/showcase-plan.png": {
+      "length": 239007,
+      "sha256": "1cddabe40f5e55e3549d89ffa84632e3be13ee54b084627ea76ee250dd9866fa"
+    },
+    "landing/dist/assets/showcase-profile-compact.png": {
+      "length": 147751,
+      "sha256": "fedbb59a307811b3d3da0de3f4cd752a1451b4605fc808899ddc3477392790c2"
+    },
+    "landing/dist/assets/showcase-profile.png": {
+      "length": 204854,
+      "sha256": "e2542ff9f9eccb502efc686c03d8363c7a392441b69a2777e88982b31c829d8a"
+    },
+    "landing/dist/assets/showcase-progress-compact.png": {
+      "length": 163944,
+      "sha256": "23dc1f917759e335706a5840f2101a7ee7c73c7baea022f57e81d3075b480645"
+    },
+    "landing/dist/assets/showcase-progress.png": {
+      "length": 282912,
+      "sha256": "9b8d12cf0011a9e8c3a1da11c45b34ef667af4362cfa70d8fe972dae8f713f70"
+    },
+    "landing/dist/assets/showcase-today-compact.png": {
+      "length": 131816,
+      "sha256": "3a45a589555a5de030dab91b910985c35bf8c3f16d51725bf50210a641f2f0e2"
+    },
+    "landing/dist/assets/showcase-today.png": {
+      "length": 213174,
+      "sha256": "a9f4da435f46a1bc954e57ef4e16d9598bb23166bb5e8411aeb1bf0f5532e1ba"
+    },
+    "landing/dist/assets/workspace.png": {
+      "length": 107817,
+      "sha256": "5726c097e21263d7cbf5f9f28e4c3ff0709bd43acdbcb844c67bb5bb270de650"
+    },
+    "landing/dist/index.html": {
+      "length": 19945,
+      "sha256": "a9066ca2fb5ff6648f1ff52fa4b3c706e8e22f546d2d3c0d317f76a3b71a25b5"
+    },
+    "landing/dist/overview.js": {
+      "length": 2491,
+      "sha256": "eacd886e9b5ff83a04ed290892cc86a49ff93474c623329e4913d4c2d6fc6d19"
+    },
+    "landing/dist/style.css": {
+      "length": 28808,
+      "sha256": "4165805790e3e16f9456426c5ccbc0538b4ac984b91afe97c2d160fa95f96949"
+    },
+    "landing/dist/workspace.js": {
+      "length": 2554,
+      "sha256": "9713db9375db16eec825c3d53441115fafd72f6fcea4202a4d720d3dfeaf12ae"
+    }
+  },
+  "releaseCommit": "1cc2360bcf11c662d874e596c38a0177c2402e44",
+  "releaseTag": "v1.1.3",
+  "repository": "mrDisa/Focuselle",
+  "schema": "dev.focuselle.landing-attestation.v1",
+  "siteCommit": "180edd75dc20cce63894802b90509454b4dfdb96"
+}
