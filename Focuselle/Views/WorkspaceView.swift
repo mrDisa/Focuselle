@@ -29,49 +29,52 @@ struct WorkspaceView: View {
             let minimal = state.screen == .focus && (geometry.size.width < 390 || geometry.size.height < 560)
             let contentWidth = max(0, geometry.size.width - sidebarWidth)
             Group {
-            if state.showsAccountAuth {
-                AccountAuthPage(state: state, account: state.account, palette: palette)
-            } else {
-            HStack(spacing: 0) {
-                navigation.zIndex(1)
-                VStack(spacing: 0) {
-                    if minimal {
-                        minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
-                    } else if state.screen == .planner {
-                        ActivityPlannerView(state: state, contentHeight: geometry.size.height, wide: contentWidth >= 724,
-                                            catalogWidth: contentWidth * 0.39)
-                            .padding(.horizontal, contentWidth < 440 ? 16 : 24)
-                            .padding(.vertical, geometry.size.height < 500 ? 12 : 24)
-                            .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
-                        if state.hasOpenInterval { timerDock }
-                    } else if state.screen == .settings {
-                        header.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, contentWidth < 480 ? 16 : 24)
-                            .frame(width: min(920, contentWidth))
-                            .padding(.top, geometry.size.height < 500 ? 12 : 24)
-                        SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
-                            .id(state.settingsRequest)
-                            .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
-                        if state.timer.isRunning || state.hasProgress { timerDock }
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 28) {
-                                if state.screen != .home && state.screen != .focus { header }
-                                if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
-                                StorageStatusView(state: state)
-                                content(contentWidth: contentWidth, contentHeight: geometry.size.height)
+                if state.showsAccountAuth {
+                    AccountAuthPage(state: state, account: state.account, palette: palette)
+                } else {
+                    HStack(spacing: 0) {
+                        navigation.zIndex(1)
+                        VStack(spacing: 0) {
+                            if state.showsAccountProfile {
+                                AccountProfilePage(state: state, account: state.account, palette: palette)
+                                if state.hasOpenInterval { timerDock }
+                            } else if minimal {
+                                minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
+                            } else if state.screen == .planner {
+                                ActivityPlannerView(state: state, contentHeight: geometry.size.height, wide: contentWidth >= 724,
+                                                    catalogWidth: contentWidth * 0.39)
+                                    .padding(.horizontal, contentWidth < 440 ? 16 : 24)
+                                    .padding(.vertical, geometry.size.height < 500 ? 12 : 24)
+                                    .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
+                                if state.hasOpenInterval { timerDock }
+                            } else if state.screen == .settings {
+                                header.frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, contentWidth < 480 ? 16 : 24)
+                                    .frame(width: min(920, contentWidth))
+                                    .padding(.top, geometry.size.height < 500 ? 12 : 24)
+                                SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
+                                    .id(state.settingsRequest)
+                                    .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
+                                if state.timer.isRunning || state.hasProgress { timerDock }
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 28) {
+                                        if state.screen != .home && state.screen != .focus { header }
+                                        if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
+                                        StorageStatusView(state: state)
+                                        content(contentWidth: contentWidth, contentHeight: geometry.size.height)
+                                    }
+                                    .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
+                                    .frame(width: min(1120, contentWidth), alignment: .leading)
+                                    .frame(maxWidth: .infinity)
+                                    .background(QuietScrollStyle())
+                                }.id(state.screen)
+                                if state.screen != .focus && state.hasOpenInterval &&
+                                    (state.screen != .home || state.day.active != nil) { timerDock }
                             }
-                            .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
-                            .frame(width: min(1120, contentWidth), alignment: .leading)
-                            .frame(maxWidth: .infinity)
-                            .background(QuietScrollStyle())
-                        }.id(state.screen)
-                        if state.screen != .focus && state.hasOpenInterval &&
-                            (state.screen != .home || state.day.active != nil) { timerDock }
+                        }
                     }
                 }
-            }
-            }
             }
             .background(palette.background.ignoresSafeArea())
             .toolbar {
@@ -85,6 +88,7 @@ struct WorkspaceView: View {
         .frame(minWidth: 340, minHeight: 400)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
+        .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountProfile)
         .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
     }
 
@@ -107,7 +111,7 @@ struct WorkspaceView: View {
     }
 
     private func navigationButton(_ screen: Screen) -> some View {
-        let active = state.screen == screen
+        let active = !state.showsAccountProfile && state.screen == screen
         return Button {
             if screen == .planner { state.openPlanner() }
             else { state.screen = screen }

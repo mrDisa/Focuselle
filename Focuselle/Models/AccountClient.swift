@@ -221,17 +221,24 @@ final class AccountController: ObservableObject {
         do {
             if let cloud {
                 if register {
-                    switch try await cloud.signUp(email: identity, password: password) {
+                    let registration = try await cloud.signUp(email: identity, password: password)
+                    try Task.checkCancellation()
+                    switch registration {
                     case .confirmationRequired: confirmationEmail = identity
                     case .session(let new): accept(new)
                     }
                 } else {
-                    accept(try await cloud.signIn(email: identity, password: password))
+                    let new = try await cloud.signIn(email: identity, password: password)
+                    try Task.checkCancellation(); accept(new)
                 }
             } else if let client {
-                session = try await client.authenticate(.init(username: identity, password: password), register: register)
+                let new = try await client.authenticate(.init(username: identity, password: password), register: register)
+                try Task.checkCancellation(); session = new
             }
+        } catch is CancellationError {
+            // The user left the sign-in page; do not activate a late session.
         } catch let error as AccountFailure {
+            if Task.isCancelled { return }
             if isCloud && error == .emailNotConfirmed { confirmationEmail = identity }
             failure = error
         } catch { failure = .unavailable }
@@ -244,7 +251,9 @@ final class AccountController: ObservableObject {
         do {
             let attempt = try cloud.startTelegram()
             let callback = try await openBrowser(attempt.authorizationURL, SupabaseAuthClient.OAuthAttempt.callbackScheme)
-            accept(try await cloud.finishTelegram(attempt, callback: callback))
+            try Task.checkCancellation()
+            let new = try await cloud.finishTelegram(attempt, callback: callback)
+            try Task.checkCancellation(); accept(new)
         } catch is CancellationError {
             // User canceled the system authentication session.
         } catch let error as AccountFailure { failure = error }
@@ -255,8 +264,11 @@ final class AccountController: ObservableObject {
         guard let cloud, let email = confirmationEmail, !busy else { return }
         busy = true; failure = nil; resendNotice = false
         defer { busy = false }
-        do { accept(try await cloud.verify(email: email, code: code)) }
-        catch let error as AccountFailure { failure = error }
+        do {
+            let new = try await cloud.verify(email: email, code: code)
+            try Task.checkCancellation(); accept(new)
+        } catch is CancellationError {}
+        catch let error as AccountFailure { if !Task.isCancelled { failure = error } }
         catch { failure = .unavailable }
     }
 
@@ -264,13 +276,13 @@ final class AccountController: ObservableObject {
         guard let cloud, let email = confirmationEmail, !busy else { return }
         busy = true; failure = nil; resendNotice = false
         defer { busy = false }
-        do { try await cloud.resend(email: email); resendNotice = true }
-        catch let error as AccountFailure { failure = error }
+        do { try await cloud.resend(email: email); try Task.checkCancellation(); resendNotice = true }
+        catch is CancellationError {}
+        catch let error as AccountFailure { if !Task.isCancelled { failure = error } }
         catch { failure = .unavailable }
     }
 
     func cancelConfirmation() {
-        guard !busy else { return }
         confirmationEmail = nil; resendNotice = false; failure = nil
     }
 

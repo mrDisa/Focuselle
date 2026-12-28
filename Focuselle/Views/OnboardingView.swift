@@ -5,9 +5,15 @@ private typealias WelcomeState<Value> = SwiftUI.State<Value>
 struct FocuselleRoot: View {
     @ObservedObject var state: AppState
     let showMini: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if state.showsOnboarding {
+        if state.showsInitialAccountAuth {
+            AccountAuthPage(state: state, account: state.account,
+                            palette: FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle),
+                            initial: true)
+                .frame(minWidth: 340, minHeight: 400)
+        } else if state.showsOnboarding {
             OnboardingView(state: state)
                 .frame(minWidth: 340, minHeight: 400)
         } else {

@@ -6,7 +6,6 @@ struct SettingsView: View {
     enum Area: String, CaseIterable {
         case general = "generalSettings"
         case routine = "profile"
-        case account = "accountTitle"
         case timer = "focusTitle"
         case tracking = "activityRecordingTitle"
         case shortcuts = "desktopKeys"
@@ -53,7 +52,6 @@ struct SettingsView: View {
                                         switch item {
                                         case .general: general
                                         case .routine: ProfileView(state: state, palette: palette)
-                                        case .account: AccountView(state: state, account: state.account, palette: palette)
                                         case .timer: timer
                                         case .tracking: tracking
                                         case .shortcuts: shortcuts

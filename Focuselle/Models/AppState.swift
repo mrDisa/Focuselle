@@ -104,9 +104,20 @@ final class AppState: ObservableObject {
     let catalog: DayCatalog
     let accountBrandImage: NSImage?
     @Published var showsOnboarding = false
+    @Published private(set) var showsInitialAccountAuth = false
+
+    /// A separate persisted first-launch gate: closing/skipping account creation
+    /// advances to onboarding, not past it. Existing installations are untouched.
+    func completeInitialAccountPrompt() {
+        guard showsInitialAccountAuth else { return }
+        defaults.set(false, forKey: "initialAccountPromptPending")
+        showsInitialAccountAuth = false
+    }
 
     func closeOnboarding() {
         defaults.set(false, forKey: "onboardingPending")
+        defaults.set(false, forKey: "initialAccountPromptPending")
+        showsInitialAccountAuth = false
         showsOnboarding = false
     }
 
@@ -120,13 +131,28 @@ final class AppState: ObservableObject {
     }
 
     @Published var screen: Screen = .home {
-        didSet { showsAccountAuth = false; if screen != .planner { plannerCatalogOpen = false } }
+        didSet {
+            showsAccountAuth = false
+            showsAccountProfile = false
+            if screen != .planner { plannerCatalogOpen = false }
+        }
     }
-    @Published var showsAccountAuth = false
+    @Published private(set) var showsAccountAuth = false
+    @Published private(set) var showsAccountProfile = false
 
     func openAccountProfile() {
-        if account.session == nil { showsAccountAuth = true }
-        else { openSettings(.account) }
+        showsAccountAuth = false
+        showsAccountProfile = true
+    }
+
+    func openAccountAuth() {
+        showsAccountProfile = true
+        showsAccountAuth = true
+    }
+
+    func finishAccountAuth(initial: Bool) {
+        if initial { completeInitialAccountPrompt() }
+        else { showsAccountAuth = false }
     }
 
     @Published private(set) var settingsArea: SettingsView.Area = .general
@@ -239,11 +265,16 @@ final class AppState: ObservableObject {
         let url = storageURL ?? (try? FocusStore.defaultURL())
         let fresh = saved == nil && url.map { !FileManager.default.fileExists(atPath: $0.path) } == true
         let pending = defaults.object(forKey: "onboardingPending") as? Bool ?? fresh
+        let firstAccountPending = defaults.object(forKey: "initialAccountPromptPending") as? Bool ?? fresh
         openStorage()
         if pending && storageReady && !dayError && !day.configured && goals.isEmpty &&
             tasks.isEmpty && sessions.isEmpty && day.active == nil && !hasOpenInterval {
             defaults.set(true, forKey: "onboardingPending")
             showsOnboarding = true
+            if firstAccountPending {
+                defaults.set(true, forKey: "initialAccountPromptPending")
+                showsInitialAccountAuth = true
+            }
         }
         browser.setActivityEnabled(activity.enabled)
         activity.browserSnapshot = { [weak self] id, date in self?.browser.snapshot(for: id, at: date) }

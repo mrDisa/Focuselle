@@ -14,6 +14,7 @@ struct AccountView: View {
     @AccountViewState<String> private var password = ""
     @AccountViewState<String> private var confirmation = ""
     @AccountViewState<String> private var code = ""
+    @AccountViewState<Task<Void, Never>?> private var authTask = nil
     init(state: AppState, account: AccountController, palette: FocusPalette, authPage: Bool = false,
          initialEmail: Bool = false) {
         self.state = state; self.account = account; self.palette = palette; self.authPage = authPage
@@ -67,7 +68,7 @@ struct AccountView: View {
                             }.disabled(account.busy)
                         }
                     } else if !authPage {
-                        primaryButton("accountOpenAuth", enabled: true) { state.showsAccountAuth = true }
+                        primaryButton("accountOpenAuth", enabled: true) { state.openAccountAuth() }
                     } else if let email = account.confirmationEmail {
                         confirmationForm(email)
                     } else {
@@ -92,7 +93,10 @@ struct AccountView: View {
         .task {
             await account.restoreOrRefresh()
         }
-        .onDisappear { password = ""; confirmation = ""; code = "" }
+        .onDisappear {
+            authTask?.cancel(); authTask = nil
+            password = ""; confirmation = ""; code = ""
+        }
     }
 
     private var authChoices: some View {
@@ -106,7 +110,7 @@ struct AccountView: View {
                 credentialsForm
             } else {
                 Button {
-                    Task {
+                    authTask = Task {
                         await account.signInWithTelegram { url, scheme in
                             try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
                         }
@@ -166,7 +170,7 @@ struct AccountView: View {
             primaryButton(registering ? "accountRegister" : "accountSignIn", enabled: valid) {
                 let identity = username, enteredPassword = password, create = registering
                 password = ""; confirmation = ""
-                Task { await account.authenticate(username: identity, password: enteredPassword, register: create) }
+                authTask = Task { await account.authenticate(username: identity, password: enteredPassword, register: create) }
             }
         }.disabled(account.busy)
     }
@@ -181,12 +185,12 @@ struct AccountView: View {
                 .onChange(of: code) { _, new in code = String(new.filter { $0.isASCII && $0.isNumber }.prefix(6)) }
             primaryButton("accountVerify", enabled: SupabaseCredentials.otpValid(code)) {
                 let token = code; code = ""
-                Task { await account.confirm(code: token) }
+                authTask = Task { await account.confirm(code: token) }
             }
             if account.resendNotice {
                 Text(state.text("accountResendNotice")).font(.caption).foregroundStyle(palette.secondary)
             }
-            Button(state.text("accountResend")) { Task { await account.resendConfirmation() } }
+            Button(state.text("accountResend")) { authTask = Task { await account.resendConfirmation() } }
             Button(state.text("accountReturnToSignIn")) {
                 username = email; registering = false; code = ""; account.cancelConfirmation()
             }
@@ -212,49 +216,169 @@ struct AccountAuthPage: View {
     @ObservedObject var account: AccountController
     let palette: FocusPalette
     var initialEmail = false
+    var initial = false
+
+    private func leave() {
+        account.cancelConfirmation()
+        state.finishAccountAuth(initial: initial)
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .center, spacing: 24) {
-                HStack {
-                    Button {
-                        account.cancelConfirmation()
-                        state.showsAccountAuth = false
-                    } label: {
+        VStack(spacing: 0) {
+            HStack {
+                if !initial {
+                    Button(action: leave) {
                         Label(state.text("accountPageBack"), systemImage: "chevron.left")
                             .font(.system(size: 13, weight: .medium))
                     }.buttonStyle(.plain)
                         .keyboardShortcut(.cancelAction)
                         .disabled(account.busy)
-                    Spacer()
                 }
-                VStack(spacing: 10) {
-                    if let icon = state.accountBrandImage {
-                        Image(nsImage: icon).resizable().interpolation(.high)
-                            .frame(width: 56, height: 56)
-                    } else {
-                        Image(systemName: "person.crop.circle").font(.system(size: 40))
-                    }
-                    Text(state.text("accountWelcome")).font(.system(size: 30, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                    Text(state.text("accountWelcomeDetail")).font(.callout)
-                        .foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+                Spacer()
+                if initial {
+                    Button(state.text("accountSkip"), action: leave)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(palette.secondary)
+                        .keyboardShortcut(.cancelAction)
                 }
-                AccountView(state: state, account: account, palette: palette, authPage: true, initialEmail: initialEmail)
-                    .frame(maxWidth: 430)
-                Button(state.text("accountContinueLocal")) {
-                    account.cancelConfirmation(); state.showsAccountAuth = false
-                }
-                .buttonStyle(.plain).foregroundStyle(palette.secondary).disabled(account.busy)
             }
-            .padding(.horizontal, 22).padding(.vertical, 24)
+            .padding(.horizontal, 22).padding(.vertical, 16)
             .frame(maxWidth: 540)
-            .frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(alignment: .center, spacing: 24) {
+                    VStack(spacing: 10) {
+                        if let icon = state.accountBrandImage {
+                            Image(nsImage: icon).resizable().interpolation(.high)
+                                .frame(width: 56, height: 56)
+                        } else {
+                            Image(systemName: "person.crop.circle").font(.system(size: 40))
+                        }
+                        Text(state.text("accountWelcome")).font(.system(size: 30, weight: .semibold))
+                            .multilineTextAlignment(.center)
+                        Text(state.text("accountWelcomeDetail")).font(.callout)
+                            .foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+                    }
+                    AccountView(state: state, account: account, palette: palette, authPage: true, initialEmail: initialEmail)
+                        .frame(maxWidth: 430)
+                    if !initial {
+                        Button(state.text("accountContinueLocal"), action: leave)
+                            .buttonStyle(.plain).foregroundStyle(palette.secondary)
+                            .disabled(account.busy)
+                    }
+                }
+                .padding(.horizontal, 22).padding(.bottom, 24)
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
+            }
         }
         .background(palette.background)
-        .onChange(of: account.session?.account.id) { _, id in
-            if id != nil { state.openSettings(.account) }
+        .onChange(of: account.session != nil && !account.offline, initial: true) { _, verified in
+            if verified && (initial ? state.showsInitialAccountAuth : state.showsAccountAuth) {
+                state.finishAccountAuth(initial: initial)
+            }
         }
+    }
+}
+
+/// Separate internal profile, entered from the avatar menu and independent of
+/// general settings, with a guest path and no fabricated cloud data.
+struct AccountProfilePage: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+
+    private var providerLabel: String {
+        switch account.session?.account.provider {
+        case "custom:telegram": return "Telegram"
+        case "email": return state.text("accountEmail")
+        default: return state.text(account.session == nil ? "accountLocal" : "accountTestMode")
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                Text(state.text("accountMenuProfile"))
+                    .font(.system(size: 34, weight: .medium))
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: 11) {
+                    ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 76)
+                    Text(account.session?.account.username ?? state.text("accountMenuGuest"))
+                        .font(.system(size: 23, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Circle().fill(account.session != nil && !account.offline ? palette.accent : palette.secondary)
+                            .frame(width: 6, height: 6)
+                        Text(state.text(account.menuDetailKey)).font(.callout)
+                    }.foregroundStyle(palette.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+
+                SettingsSection(title: state.text("accountTitle"), palette: palette) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Image(systemName: account.session?.account.provider == "custom:telegram" ? "paperplane" : "person.crop.circle")
+                                .font(.system(size: 16)).foregroundStyle(palette.secondary)
+                            Text(state.text("accountProfileMethod")).font(.system(size: 14, weight: .medium))
+                            Spacer(minLength: 4)
+                            Text(providerLabel).font(.system(size: 13)).foregroundStyle(palette.secondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        if account.session == nil {
+                            Text(state.text("accountProfileGuestDetail"))
+                                .font(.callout).foregroundStyle(palette.secondary)
+                            Button {
+                                state.openAccountAuth()
+                            } label: {
+                                Text(state.text("accountOpenAuth"))
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(palette.buttonInk)
+                                    .padding(.horizontal, 18).frame(height: 38)
+                                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 10))
+                            }.buttonStyle(FocusPressStyle()).disabled(account.busy)
+                        } else {
+                            Divider()
+                            Text(state.text(account.isCloud ?
+                                (account.offline ? "accountOfflineDetail" :
+                                 account.persistent ? "accountCloudSessionDetail" : "accountMemorySession") :
+                                "accountSessionDetail"))
+                                .font(.callout).foregroundStyle(palette.secondary)
+                            if account.isCloud && account.offline {
+                                Button(state.text("accountRetry")) { Task { await account.restoreOrRefresh() } }
+                                    .disabled(account.busy)
+                            }
+                            Button {
+                                Task { await account.logout() }
+                            } label: {
+                                Label(state.text("accountSignOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 13, weight: .medium))
+                            }.disabled(account.busy)
+                        }
+                        if account.busy { ProgressView().controlSize(.small).accessibilityLabel(state.text("accountWorking")) }
+                        if let failure = account.failure {
+                            Text(state.text(failure.textKey)).font(.callout)
+                                .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.padding(.vertical, 12)
+                }
+
+                SettingsSection(title: state.text("accountProfileData"), palette: palette) {
+                    Label(state.text("accountPrivacy"), systemImage: "lock")
+                        .font(.callout).foregroundStyle(palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 12)
+                }
+            }
+            .padding(.horizontal, 22).padding(.vertical, 24)
+            .frame(maxWidth: 620, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .background(QuietScrollStyle())
+        }
+        .background(palette.background)
+        .task { await account.restoreOrRefresh() }
     }
 }
 
@@ -277,9 +401,11 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
     }
 
     func authenticate(_ url: URL, scheme: String) async throws -> URL {
+        try Task.checkCancellation()
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw AccountFailure.oauthCallback }
         anchor = window
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { continuation in
             completion = continuation
             let active = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
                 Task { @MainActor in
@@ -293,10 +419,16 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
                     }
                 }
             }
-            session = active
-            active.presentationContextProvider = self
-            if !active.start() { finish(.failure(AccountFailure.oauthCallback)) }
-        }
+                session = active
+                active.presentationContextProvider = self
+                if !active.start() { finish(.failure(AccountFailure.oauthCallback)) }
+            }
+        }, onCancel: { [weak self] in
+            Task { @MainActor in
+                self?.session?.cancel()
+                self?.finish(.failure(CancellationError()))
+            }
+        })
     }
 }
 
@@ -308,10 +440,6 @@ enum ProfileMenuEntry: CaseIterable {
     var symbol: String {
         switch self { case .profile: "person.crop.circle"; case .general: "slider.horizontal.3" }
     }
-    var destination: SettingsView.Area {
-        switch self { case .profile: .account; case .general: .general }
-    }
-
     @MainActor func open(in state: AppState) {
         if self == .profile { state.openAccountProfile() }
         else { state.openSettings(.general) }
@@ -372,7 +500,7 @@ struct ProfileMenuButton: View {
         } label: {
             ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 31)
                 .frame(width: 40, height: 40)
-                .background(state.screen == .settings || menuOpen ? palette.selected : .clear,
+                .background(state.showsAccountProfile || state.screen == .settings || menuOpen ? palette.selected : .clear,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
         }
@@ -380,7 +508,7 @@ struct ProfileMenuButton: View {
         .help(state.text("accountMenuTitle"))
         .accessibilityLabel(state.text("accountMenuTitle"))
         .accessibilityValue(account.session?.account.username ?? state.text("accountLocal"))
-        .accessibilityAddTraits(state.screen == .settings ? .isSelected : [])
+        .accessibilityAddTraits(state.showsAccountProfile || state.screen == .settings ? .isSelected : [])
         .popover(isPresented: $menuOpen, arrowEdge: .leading) {
             ProfileMenuContent(state: state, account: account, palette: palette) { entry in
                 menuOpen = false
