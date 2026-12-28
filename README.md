@@ -170,7 +170,7 @@ Focuselle помогает спланировать день, поработат
 python3 -m http.server 4173 --bind 127.0.0.1 --directory landing/dist
 ```
 
-Открой http://127.0.0.1:4173/. Публикация на **GitHub Pages** настроена в [deploy-pages.yml](.github/workflows/deploy-pages.yml): готовые архивы собираются и подписываются локально на Mac. После публикации неизменяемых release assets локальный скрипт запускает CI: тесты на macOS (Apple Silicon), проверка исходников, скачанных архивов и публичной подписи, затем деплой сайта. Закрытый ключ в CI не передаётся; метаданные опубликованной сборки доступны в `release.json` на сайте.
+Открой http://127.0.0.1:4173/. Публикация на **GitHub Pages** настроена в [deploy-pages.yml](.github/workflows/deploy-pages.yml): готовые архивы собираются и подписываются локально на Mac. Перед публикацией полный набор тестов macOS (Apple Silicon), проверка DMG/ZIP и подписанный манифест выполняются локально. Linux CI независимо проверяет подписи, контрольные суммы, точный исходный коммит, appcast и архивы перед деплоем. Отдельная ручная проверка на macOS сохраняется. Закрытый ключ в CI не передаётся; метаданные опубликованной сборки доступны в `release.json` на сайте.
 
 <details>
 <summary>Локальные данные и восстановление</summary>
@@ -246,14 +246,14 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory landing/dist
 
 Начиная с 0.4.0, Pages публикует вместе DMG, ZIP обновления и подписанную ленту Sparkle. Номер версии, номер сборки и ссылки лендинга повышаются перед релизом.
 
-Закрытый Ed25519-ключ остаётся на Mac владельца. `scripts/package-update.sh` подписывает ZIP локально; `scripts/publish-github-release.sh` проверяет DMG/ZIP и публичную подпись, публикует неизменяемые assets и запускает workflow деплоя. GitHub получает архивы, контрольные суммы и публичную подпись — без закрытого ключа и без его зашифрованной копии. Старый CI-handoff отключён.
+Закрытый Ed25519-ключ остаётся на Mac владельца. `scripts/package-update.sh` подписывает ZIP локально; `scripts/publish-github-release.sh` проверяет DMG/ZIP и публичную подпись, публикует неизменяемые assets и запускает workflow деплоя. GitHub получает архивы, контрольные суммы, публичные подписи и подписанный манифест точного исходного коммита, версии, appcast и лендинга — без закрытого ключа и без его зашифрованной копии. Старый CI-handoff отключён.
 
 Пример после повышения версии/build и проверки локального кандидата:
 
 ```sh
 ./scripts/package-dmg.sh
 FOCUS_SIGNING_KEY_FILE=/absolute/private/key-file ./scripts/package-update.sh
-GITHUB_REPOSITORY=mrDisa/Focuselle GITHUB_SHA=$(git rev-parse HEAD) ./scripts/publish-github-release.sh
+FOCUS_SIGNING_KEY_FILE=/absolute/private/key-file GITHUB_REPOSITORY=mrDisa/Focuselle GITHUB_SHA=$(git rev-parse HEAD) ./scripts/publish-github-release.sh
 ```
 
 Сначала запушите исходный коммит в `main`. При ошибке запуска деплоя после успешного создания релиза повторять публикацию assets не нужно: используйте `gh workflow run deploy-pages.yml --repo mrDisa/Focuselle --ref main`. Workflow доступен только для явного запуска, не создаёт releases и не обращается к signing-секретам.
