@@ -15,10 +15,11 @@ final class SupabaseAuthMock: URLProtocol {
     static var expiry: TimeInterval = 3600
     static var revoked = false
     static var expectedChallenge: String?
+    static var pictureURL: String?
 
     static func reset() {
         handler = nil; networkUnavailable = false; provider = "email"
-        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil
+        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil
     }
     static func json(_ value: [String: Any]) -> Data {
         try! JSONSerialization.data(withJSONObject: value)
@@ -30,7 +31,9 @@ final class SupabaseAuthMock: URLProtocol {
             user["email_confirmed_at"] = "2026-12-28T15:00:00Z"
         } else {
             user["email"] = ""
-            user["user_metadata"] = ["preferred_username": "testtelegram", "name": "Test Profile"]
+            var metadata = ["preferred_username": "testtelegram", "name": "Test Profile"]
+            metadata["picture"] = pictureURL
+            user["user_metadata"] = metadata
         }
         return user
     }

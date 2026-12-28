@@ -101,8 +101,11 @@ The native app uses ASWebAuthenticationSession with a fresh random PKCE verifier
 accepts only its exact callback scheme/host/path and a single code parameter,
 then exchanges the code on the same HTTPS Supabase project. Supabase performs the
 provider-side state/nonce/token validation, including Telegram's JWKS; no Telegram
-secret or provider ID token enters the native app. Phone access, bot messaging and
-external photo downloads are not requested. We display account name/initials only.
+secret or provider ID token enters the native app. Phone access and bot messaging are not requested. The native app displays the
+profile photo from the OIDC snapshot only when its URL belongs to Telegram's
+allowlisted CDN, with bounded raster decoding and an in-memory cache; otherwise
+it displays initials. For truly current photos and a possible bot-chat login, see
+[the separate server design](TELEGRAM-BOT-DESIGN.md).
 Supabase Auth versions before v2.196.0 had a Telegram signing-algorithm issue; verify
 the hosted provider accepts the current signing algorithm before activation.
 

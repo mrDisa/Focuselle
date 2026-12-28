@@ -1,12 +1,15 @@
 import Foundation
 import Combine
+import CoreGraphics
 
 struct AccountIdentity: Codable, Equatable {
     let id: String
     let username: String
     let provider: String?
-    init(id: String, username: String, provider: String? = nil) {
+    let pictureURL: URL?
+    init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil) {
         self.id = id; self.username = username; self.provider = provider
+        self.pictureURL = provider == "custom:telegram" ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
     }
 }
 
@@ -157,6 +160,13 @@ final class AccountController: ObservableObject {
     private let client: AccountClient?
     private let cloud: SupabaseAuthClient?
     private let store: AccountSessionStore?
+    private let avatarClient: TelegramAvatarClient?
+    private struct AvatarSource: Equatable { let accountID: String; let url: URL }
+    private var avatarSource: AvatarSource?
+    private var avatarTask: Task<Void, Never>?
+    private var avatarGeneration = 0
+    private var avatarLastAttempt = Date.distantPast
+    @Published private(set) var avatar: CGImage?
     private var restored = false
     @Published private(set) var session: AccountSession?
     @Published private(set) var busy = false
@@ -176,12 +186,14 @@ final class AccountController: ObservableObject {
     }
 
     init(configuration: AccountConfiguration?, project: SupabaseProject? = nil,
-         cloudClient: SupabaseAuthClient? = nil, sessionStore: AccountSessionStore? = nil) {
+         cloudClient: SupabaseAuthClient? = nil, sessionStore: AccountSessionStore? = nil,
+         avatarClient: TelegramAvatarClient? = nil) {
         self.project = project
         self.configuration = project == nil ? configuration : nil
         client = self.configuration.map(AccountClient.init)
         cloud = project.map { cloudClient ?? SupabaseAuthClient(project: $0) }
         store = project.map { sessionStore ?? KeychainAccountSessionStore(namespace: $0.namespace) }
+        self.avatarClient = project.map { _ in avatarClient ?? TelegramAvatarClient() }
     }
 
     func restore() async {
@@ -273,6 +285,40 @@ final class AccountController: ObservableObject {
                 persistent = false; failure = .secureStore
             }
         }
+        updateAvatar(new.account)
+    }
+
+    private func clearAvatar() {
+        avatarGeneration += 1
+        avatarTask?.cancel(); avatarTask = nil
+        avatarSource = nil; avatarLastAttempt = .distantPast; avatar = nil
+    }
+
+    /// Only call after a server-verified session/profile. Photos remain an
+    /// in-memory decoration, never a credential or a productivity export.
+    private func updateAvatar(_ identity: AccountIdentity) {
+        guard identity.provider == "custom:telegram", let client = avatarClient,
+              let url = TelegramAvatarURL.validated(identity.pictureURL?.absoluteString)
+        else { clearAvatar(); return }
+
+        let source = AvatarSource(accountID: identity.id, url: url)
+        if avatarSource != source {
+            clearAvatar()
+            avatarSource = source
+        }
+        // Debounce duplicate UI activation/profile requests; use no disk cache.
+        guard avatarTask == nil, Date().timeIntervalSince(avatarLastAttempt) >= 60 else { return }
+        avatarLastAttempt = Date()
+        let generation = avatarGeneration
+        avatarTask = Task { [weak self] in
+            let image = await client.fetch(url)
+            guard !Task.isCancelled, let self,
+                  self.avatarGeneration == generation, self.avatarSource == source else { return }
+            self.avatarTask = nil
+            // A transient CDN/network error retains the previously verified
+            // in-memory photo only for the same account and same source URL.
+            if let image { self.avatar = image }
+        }
     }
 
     func refresh() async {
@@ -292,6 +338,7 @@ final class AccountController: ObservableObject {
                             accept(AccountSession(token: current.token, expiresAt: current.expiresAt,
                                                   account: identity, refreshToken: current.refreshToken))
                         }
+                        updateAvatar(identity)
                         offline = false
                         if persistent { failure = nil }
                     } catch AccountFailure.invalidSession {
@@ -307,7 +354,7 @@ final class AccountController: ObservableObject {
             }
         } catch let error as AccountFailure {
             if error == .invalidSession || error == .emailNotConfirmed {
-                do { try store?.clear(); session = nil; offline = false; failure = .invalidSession }
+                do { try store?.clear(); session = nil; clearAvatar(); offline = false; failure = .invalidSession }
                 catch { offline = true; failure = .secureStore; persistent = false }
             } else {
                 if isCloud { offline = true }
@@ -327,7 +374,7 @@ final class AccountController: ObservableObject {
             // restore a cached credential after a failed deletion.
             do { try store?.clear() }
             catch { failure = .secureStore; persistent = false; return }
-            session = nil; offline = false; confirmationEmail = nil; persistent = true
+            session = nil; clearAvatar(); offline = false; confirmationEmail = nil; persistent = true
             do {
                 if current.isExpired {
                     let renewed = try await cloud.refresh(current)

@@ -239,7 +239,18 @@ final class SupabaseAuthClient {
 
     private struct UserResponse: Decodable {
         struct AppMetadata: Decodable { let provider: String?; let providers: [String]? }
-        struct UserMetadata: Decodable { let preferred_username: String?; let name: String? }
+        struct UserMetadata: Decodable {
+            let preferred_username: String?
+            let name: String?
+            let picture: String?
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                preferred_username = try? values.decode(String.self, forKey: .preferred_username)
+                name = try? values.decode(String.self, forKey: .name)
+                picture = try? values.decode(String.self, forKey: .picture)
+            }
+            enum CodingKeys: String, CodingKey { case preferred_username, name, picture }
+        }
         let id: String
         let email: String?
         let email_confirmed_at: String?
@@ -257,7 +268,7 @@ final class SupabaseAuthClient {
                     !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0)
                 }.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
                 return AccountIdentity(id: id.lowercased(), username: safe.isEmpty ? "Telegram" : safe,
-                                       provider: provider)
+                                       provider: provider, pictureURL: TelegramAvatarURL.validated(user_metadata?.picture))
             }
             guard provider == "email", let email, SupabaseCredentials.emailValid(email),
                   let confirmed = email_confirmed_at, !confirmed.isEmpty else { throw AccountFailure.emailNotConfirmed }

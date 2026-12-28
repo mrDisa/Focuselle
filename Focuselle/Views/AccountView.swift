@@ -41,7 +41,7 @@ struct AccountView: View {
         SettingsSection(palette: palette) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 12) {
-                    ProfileAvatar(identity: account.session?.account, palette: palette, size: 38)
+                    ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(state.text(titleKey)).font(.system(size: 16, weight: .semibold))
                         Text(state.text(detailKey)).font(.callout).foregroundStyle(palette.secondary)
@@ -322,6 +322,7 @@ enum ProfileMenuEntry: CaseIterable {
 /// from the account service. It never consults macOS contacts or profile photos.
 struct ProfileAvatar: View {
     let identity: AccountIdentity?
+    var image: CGImage? = nil
     let palette: FocusPalette
     let size: CGFloat
 
@@ -338,7 +339,12 @@ struct ProfileAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(identity == nil ? palette.selected : palette.accent)
-            if let identity {
+            if identity?.provider == "custom:telegram", let image {
+                Image(decorative: image, scale: 1)
+                    .resizable().scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else if let identity {
                 Text(Self.initials(for: identity.username))
                     .font(.system(size: size * 0.39, weight: .semibold))
                     .foregroundStyle(palette.buttonInk)
@@ -364,7 +370,7 @@ struct ProfileMenuButton: View {
         Button {
             menuOpen.toggle()
         } label: {
-            ProfileAvatar(identity: account.session?.account, palette: palette, size: 31)
+            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 31)
                 .frame(width: 40, height: 40)
                 .background(state.screen == .settings || menuOpen ? palette.selected : .clear,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -382,6 +388,9 @@ struct ProfileMenuButton: View {
             }
         }
         .onChange(of: state.screen) { _, _ in menuOpen = false }
+        .onChange(of: menuOpen) { _, open in
+            if open { Task { await account.restoreOrRefresh() } }
+        }
     }
 }
 
@@ -395,7 +404,7 @@ struct ProfileMenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
-                ProfileAvatar(identity: account.session?.account, palette: palette, size: 35)
+                ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 35)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(account.session?.account.username ?? state.text("accountMenuGuest"))
                         .font(.system(size: 13, weight: .semibold))

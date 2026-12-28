@@ -198,9 +198,10 @@ final class AppState: ObservableObject {
     init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main,
          accountConfiguration: AccountConfiguration? = .development(ProcessInfo.processInfo.environment),
          supabaseProject: SupabaseProject? = .configured(ProcessInfo.processInfo.environment),
-         cloudClient: SupabaseAuthClient? = nil, accountSessionStore: AccountSessionStore? = nil) {
+         cloudClient: SupabaseAuthClient? = nil, accountSessionStore: AccountSessionStore? = nil,
+         accountAvatarClient: TelegramAvatarClient? = nil) {
         account = AccountController(configuration: accountConfiguration, project: supabaseProject,
-                                    cloudClient: cloudClient, sessionStore: accountSessionStore)
+                                    cloudClient: cloudClient, sessionStore: accountSessionStore, avatarClient: accountAvatarClient)
         self.resourceBundle = resourceBundle
         accountBrandImage = resourceBundle.url(forResource: "AppIconLight", withExtension: "png")
             .flatMap { NSImage(contentsOf: $0) }

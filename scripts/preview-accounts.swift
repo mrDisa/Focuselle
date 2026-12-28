@@ -90,9 +90,10 @@ struct AccountPreview {
         let cloudProject = SupabaseAuthMock.project
         let cloud = SupabaseAuthClient(project: cloudProject, protocolClasses: [SupabaseAuthMock.self])
         let memory = MemoryAccountSessionStore()
+        let photoClient = TelegramAvatarClient(protocolClasses: [TelegramAvatarMock.self])
         let online = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("local.sqlite"),
                               resourceBundle: bundle, accountConfiguration: nil, supabaseProject: cloudProject,
-                              cloudClient: cloud, accountSessionStore: memory)
+                              cloudClient: cloud, accountSessionStore: memory, accountAvatarClient: photoClient)
         online.language = "ru"
         ProfileMenuEntry.profile.open(in: online)
         precondition(online.showsAccountAuth)
@@ -114,12 +115,19 @@ struct AccountPreview {
         precondition(online.settingsArea == .account && !online.showsAccountAuth)
         await online.account.logout()
         SupabaseAuthMock.reset()
+        TelegramAvatarMock.reset()
+        SupabaseAuthMock.pictureURL = TelegramAvatarMock.first.absoluteString
         await online.account.signInWithTelegram { url, _ in
             SupabaseAuthMock.expectedChallenge = URLComponents(url: url, resolvingAgainstBaseURL: false)!
                 .queryItems!.first(where: { $0.name == "code_challenge" })!.value
             return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
         }
         precondition(online.account.session?.account.provider == "custom:telegram")
+        for _ in 0..<100 {
+            if online.account.avatar != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(online.account.avatar?.width == 96)
         ProfileMenuEntry.profile.open(in: online)
         try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("telegram-profile.png"), dark: true)
@@ -127,6 +135,12 @@ struct AccountPreview {
             $0.open(in: online)
         }, size: CGSize(width: 252, height: 155), to: output.appendingPathComponent("telegram-avatar.png"))
         precondition(online.tasks.map(\.id) == before.map(\.id))
+        SupabaseAuthMock.pictureURL = nil
+        await online.account.refresh()
+        precondition(online.account.avatar == nil)
+        try await render(ProfileMenuContent(state: online, account: online.account, palette: lightPalette) {
+            $0.open(in: online)
+        }, size: CGSize(width: 252, height: 155), to: output.appendingPathComponent("telegram-avatar-initials.png"))
         await online.account.logout()
         precondition(online.account.session == nil && online.tasks.map(\.id) == before.map(\.id))
         print("PASS: native profile/guest, Telegram-first page, secondary email confirmation, authenticated Telegram profile, unchanged local tasks")
