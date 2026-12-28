@@ -214,3 +214,50 @@ for 60 seconds between meaningful refreshes; a rotated token cancels stale work
 and a change of identity or logout clears the photo and cancels outstanding
 work. The photo is never written to disk. Changes made while Focuselle remains
 open are picked up at the next eligible account refresh, not continuously polled.
+
+## Account synchronization (first stage, opt-in)
+
+Sync is disabled until a verified Focuselle account explicitly chooses to enable
+it. There are two choices: a separate clean account workspace, or *copy* existing
+local tasks, subtasks, goals, completed/interrupted focus sessions, visits and goal
+history. Guest SQLite and preferences are never moved/deleted. Copy removes device
+app/site automation associations from the transmitted goals. An existing account
+cache is not overwritten by an import with differing local IDs. Subsequent login
+reopens only the explicitly enabled account's cache, including offline use after
+prior verified sign-in; sign-out/disable returns to the guest workspace, preserving
+both copies. Active timer state is device-local and saved/paused when leaving a
+scope; sync and conflict apply defer whenever a timer/activity is active. The
+first-stage `DayBook` (activity plans, custom activities, habits, activity history)
+is scoped locally but **not synchronized**; neither are time blocks, presets,
+active timer state, passive browser/app history, app/site rules, preferences or
+secrets. Today's goal snapshot is recomputed locally; historical daily goal totals
+are transferred as one aggregated record per day and goal (no app/site identifiers,
+no sum of two device totals). Conflicting snapshots require explicit choice.
+
+Each record revision is checked by one authenticated RPC; deletes are durable
+null-payload tombstones. A conflict rejects the whole write batch and preserves
+local records. Explicit resolution keeps either local or server versions only
+for conflict keys; unrelated local edits survive. Triple divergence during network
+round trips is also a conflict. A later retry is idempotent if a request committed
+but its response was lost. Remote snapshots are verified before atomic SQLite
+apply with revision checkpoint; deleted task references are normalized using the
+existing foreign keys while history retains its recorded title. No account data
+is sent while signed out or before opt-in. The sync client only contacts the
+configured project's `/rest/v1/rpc/focuselle_sync_exchange` with the active user
+Bearer and publishable apikey; never use service role in an app. All server rows
+are scoped to `auth.uid()`, direct table access is revoked and RLS is enabled.
+The bounded first-stage full-history protocol rejects more than 10,000 rows or
+oversize payloads rather than silently truncating (which could imply deletions).
+
+Before enabling a production UI: review and test
+`account-service/telegram-broker/supabase/migrations/20261228233000_focuselle_account_sync.sql`
+in a disposable PostgreSQL/Supabase instance, verify RLS and authenticated RPC
+isolation with two users, and only then explicitly apply to the dedicated
+Focuselle project (never a different project). Review the updated opt-in copy and
+privacy notice. The migration is additive; disabling the client UI does not delete
+cloud records. No cloud migration is applied by the native development slice.
+
+Run `./scripts/test-account-sync.sh` for the real AppState two-device integration
+against injected HTTPS mocks and disposable SQLite/defaults. It tests explicit
+opt-in, copy versus clean guest, goal/task/session/visit/day snapshots, conflict
+resolution, tombstones, logout/disable scope isolation and concurrent changes.
