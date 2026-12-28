@@ -30,7 +30,8 @@ disposable planner database:
 
 It renders settings (local-only, signed-in, compact and test form) under
 `.build/account-previews` and verifies that sign-in and logout do not change a
-pre-existing local task.
+pre-existing local task. It also checks the guest and signed-in avatar actions,
+including switching directly between Profile and General settings.
 
 For additional development on the API, start the service in one terminal:
 
@@ -41,7 +42,8 @@ python3 account-service/server.py --db .build/account-test/accounts.sqlite --por
 
 Use a dedicated isolated preview or test application data directory when testing,
 not the installed release. Enable the UI using `FOCUS_ACCOUNT_TEST_PORT=8765`
-for the test process. Open Settings → Account. The released build with no explicit
+for the test process. Open the sidebar avatar → Profile, or press ⌘, and select
+Account in settings. The released build with no explicit
 test port shows the local-only state and provides no sign-in or registration form.
 
 ## Production integration (not implemented)

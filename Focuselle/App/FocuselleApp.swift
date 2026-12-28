@@ -102,7 +102,7 @@ struct FocuselleApp: App {
             }
             CommandGroup(replacing: .appSettings) {
                 Button(state.text("settings") + "…") {
-                    state.screen = .settings
+                    state.openSettings()
                     revealMainWindow()
                 }.keyboardShortcut(KeyEquivalent(Screen.settings.shortcutKey), modifiers: .command)
                     .disabled(state.showsOnboarding)

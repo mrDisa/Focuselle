@@ -89,3 +89,147 @@ struct AccountView: View {
         .onDisappear { password = ""; confirmation = "" }
     }
 }
+
+
+enum ProfileMenuEntry: CaseIterable {
+    case profile, general
+    var titleKey: String {
+        switch self { case .profile: "accountMenuProfile"; case .general: "accountMenuSettings" }
+    }
+    var symbol: String {
+        switch self { case .profile: "person.crop.circle"; case .general: "slider.horizontal.3" }
+    }
+    var destination: SettingsView.Area {
+        switch self { case .profile: .account; case .general: .general }
+    }
+
+    @MainActor func open(in state: AppState) { state.openSettings(destination) }
+}
+
+/// The avatar deliberately uses only the authenticated username already available
+/// from the account service. It never consults macOS contacts or profile photos.
+struct ProfileAvatar: View {
+    let identity: AccountIdentity?
+    let palette: FocusPalette
+    let size: CGFloat
+
+    static func initials(for username: String) -> String {
+        let words = username.split(whereSeparator: { $0 == "_" })
+        if words.count >= 2 {
+            return (String(words[0].prefix(1)) + String(words[1].prefix(1))).uppercased()
+        }
+        let mono = String(words.first?.prefix(2) ?? "").uppercased()
+        return mono.isEmpty ? "?" : mono
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().fill(identity == nil ? palette.selected : palette.accent)
+            if let identity {
+                Text(Self.initials(for: identity.username))
+                    .font(.system(size: size * 0.39, weight: .semibold))
+                    .foregroundStyle(palette.buttonInk)
+                    .lineLimit(1)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.46, weight: .medium))
+                    .foregroundStyle(palette.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ProfileMenuButton: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    @AccountViewState<Bool> private var menuOpen = false
+
+    var body: some View {
+        Button {
+            menuOpen.toggle()
+        } label: {
+            ProfileAvatar(identity: account.session?.account, palette: palette, size: 31)
+                .frame(width: 40, height: 40)
+                .background(state.screen == .settings || menuOpen ? palette.selected : .clear,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceRowStyle(palette: palette))
+        .help(state.text("accountMenuTitle"))
+        .accessibilityLabel(state.text("accountMenuTitle"))
+        .accessibilityValue(account.session?.account.username ?? state.text("accountLocal"))
+        .accessibilityAddTraits(state.screen == .settings ? .isSelected : [])
+        .popover(isPresented: $menuOpen, arrowEdge: .leading) {
+            ProfileMenuContent(state: state, account: account, palette: palette) { entry in
+                menuOpen = false
+                entry.open(in: state)
+            }
+        }
+        .onChange(of: state.screen) { _, _ in menuOpen = false }
+    }
+}
+
+/// A compact macOS popover: identity, then the two independent destinations.
+struct ProfileMenuContent: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    let select: (ProfileMenuEntry) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                ProfileAvatar(identity: account.session?.account, palette: palette, size: 35)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(account.session?.account.username ?? state.text("accountMenuGuest"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(state.text(account.session == nil ? "accountLocal" : "accountTestMode"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 7)
+            .accessibilityElement(children: .combine)
+
+            Divider().padding(.horizontal, 7)
+            ForEach(ProfileMenuEntry.allCases, id: \.self) { entry in
+                Button { select(entry) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: entry.symbol)
+                            .font(.system(size: 15))
+                            .frame(width: 22)
+                            .foregroundStyle(palette.secondary)
+                        Text(state.text(entry.titleKey))
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1)
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 0)
+                        if entry == .general {
+                            Text(Screen.settings.shortcut)
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(WorkspaceRowStyle(palette: palette))
+                .accessibilityHint(entry == .general ? Screen.settings.shortcut : "")
+            }
+        }
+        .padding(8)
+        .frame(width: 252)
+        .accessibilityElement(children: .contain)
+    }
+}

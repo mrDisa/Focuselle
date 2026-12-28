@@ -121,6 +121,15 @@ final class AppState: ObservableObject {
     @Published var screen: Screen = .home {
         didSet { if screen != .planner { plannerCatalogOpen = false } }
     }
+    @Published private(set) var settingsArea: SettingsView.Area = .general
+    @Published private(set) var settingsRequest = 0
+
+    func openSettings(_ area: SettingsView.Area = .general) {
+        settingsArea = area
+        settingsRequest += 1
+        screen = .settings
+    }
+
     @Published var plannerCatalogOpen = false
     @Published private(set) var catalogFocusRequest = 0
 

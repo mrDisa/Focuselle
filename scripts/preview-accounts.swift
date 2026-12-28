@@ -20,6 +20,27 @@ struct AccountPreview {
         local.language = "ru"
         local.addTask(title: "Локальный план")
         let before = local.tasks
+        precondition(ProfileAvatar.initials(for: "test_user") == "TU")
+        precondition(ProfileAvatar.initials(for: "tester") == "TE")
+        precondition(ProfileAvatar.initials(for: "___") == "?")
+        // Exercise the same destination action supplied to the popover rows,
+        // including a second destination while settings is already displayed.
+        let originalRequest = local.settingsRequest
+        ProfileMenuEntry.profile.open(in: local)
+        precondition(local.screen == .settings && local.settingsArea == .account)
+        precondition(local.settingsRequest == originalRequest + 1)
+        try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 940, height: 650),
+                   to: output.appendingPathComponent("avatar-guest-profile.png"))
+        ProfileMenuEntry.general.open(in: local)
+        precondition(local.screen == .settings && local.settingsArea == .general)
+        precondition(local.settingsRequest == originalRequest + 2)
+        try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 340, height: 650),
+                   to: output.appendingPathComponent("avatar-guest-general-compact.png"), dark: true)
+        let lightPalette = FocusPalette(phase: .focus, dark: false)
+        try await render(ProfileMenuContent(state: local, account: local.account, palette: lightPalette) {
+            $0.open(in: local)
+        }, size: CGSize(width: 252, height: 155),
+                   to: output.appendingPathComponent("avatar-menu-guest.png"))
         try await render(SettingsView(state: local, initialArea: .account), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("local-only.png"))
         guard let config = AccountConfiguration.development(ProcessInfo.processInfo.environment) else {
@@ -38,6 +59,21 @@ struct AccountPreview {
         await state.account.authenticate(username: username, password: "temporary-preview-password", register: true)
         precondition(state.account.session?.account.username == username)
         precondition(state.tasks.map(\.id) == before.map(\.id))
+        // Signed-in avatar derives only the actual username returned by the service.
+        precondition(ProfileAvatar.initials(for: username).first == "P")
+        let darkPalette = FocusPalette(phase: .focus, dark: true)
+        try await render(ProfileMenuContent(state: state, account: state.account, palette: darkPalette) {
+            $0.open(in: state)
+        }, size: CGSize(width: 252, height: 155),
+                   to: output.appendingPathComponent("avatar-menu-signed-in.png"), dark: true)
+        ProfileMenuEntry.profile.open(in: state)
+        precondition(state.settingsArea == .account)
+        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+                   to: output.appendingPathComponent("avatar-signed-in-profile.png"), dark: true)
+        ProfileMenuEntry.general.open(in: state)
+        precondition(state.settingsArea == .general)
+        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+                   to: output.appendingPathComponent("avatar-signed-in-general.png"))
         try await render(SettingsView(state: state, initialArea: .account), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("signed-in.png"))
         for _ in 0..<100 {
@@ -47,7 +83,7 @@ struct AccountPreview {
         precondition(!state.account.busy)
         await state.account.logout()
         precondition(state.account.session == nil && state.tasks.map(\.id) == before.map(\.id))
-        print("PASS: native settings account states and unchanged local task identity")
+        print("PASS: native settings account states, guest and signed-in avatar routes, unchanged local task identity")
     }
 
     @MainActor static func render<V: View>(_ view: V, size: CGSize, to url: URL, dark: Bool = false) async throws {

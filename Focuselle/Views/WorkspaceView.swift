@@ -45,7 +45,8 @@ struct WorkspaceView: View {
                             .padding(.horizontal, contentWidth < 480 ? 16 : 24)
                             .frame(width: min(920, contentWidth))
                             .padding(.top, geometry.size.height < 500 ? 12 : 24)
-                        SettingsView(state: state, compact: contentWidth < 480)
+                        SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
+                            .id(state.settingsRequest)
                             .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
                         if state.timer.isRunning || state.hasProgress { timerDock }
                     } else {
@@ -91,7 +92,7 @@ struct WorkspaceView: View {
                 }.buttonStyle(WorkspaceRowStyle(palette: palette))
                     .delayedIconLabel(state.text("updateAvailable"), palette: palette)
             }
-            navigationButton(.settings)
+            ProfileMenuButton(state: state, account: state.account, palette: palette)
         }.padding(.vertical, 16)
             .frame(width: sidebarWidth).frame(maxHeight: .infinity)
             .background(palette.navigationBackground)

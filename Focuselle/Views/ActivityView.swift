@@ -387,7 +387,7 @@ struct ActivityMenuControls: View {
                     }
                 }
             }
-            Button(state.text("settings")) { state.screen = .settings; open() }
+            Button(state.text("settings")) { state.openSettings(); open() }
 
         }
     }
