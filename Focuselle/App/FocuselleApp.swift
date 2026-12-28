@@ -55,6 +55,12 @@ struct FocuselleApp: App {
             FocuselleRoot(state: state, showMini: { delegate.showMini(state: state) })
                 .preferredColorScheme(state.theme.scheme)
                 .environment(\.locale, state.locale)
+                .task { await state.account.restore() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task {
+                        await state.account.restoreOrRefresh()
+                    }
+                }
                 .onAppear {
                     state.updates.start()
                     delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }

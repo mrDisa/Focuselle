@@ -58,3 +58,95 @@ import local data and define conflict resolution, offline changes, deterministic
 deduplication and per-account access controls. Activity syncing must have separate
 consent and remain off by default. Until these are implemented no productivity
 data is uploaded by Focuselle.
+
+## Hosted Supabase Auth and Telegram (native Mac)
+
+This branch includes a direct HTTPS client for the official Supabase Auth API
+without introducing new Swift package dependencies into the existing CLI build.
+There is no hosted project configured by default. The separate Focuselle project
+must be created and configured by its owner; never reuse another app's project.
+
+### Public application configuration
+
+For a development process set:
+
+- `FOCUSELLE_SUPABASE_URL`: `https://<20-character-project-ref>.supabase.co`
+- `FOCUSELLE_SUPABASE_PUBLISHABLE_KEY`: project publishable key (legacy anon JWT
+  accepted only if its role and project ref match).
+- `FOCUSELLE_TELEGRAM_ENABLED=1`: set only after the Telegram provider is configured
+  and tested. Otherwise its primary button is disabled honestly.
+
+For a signed Finder-launchable app the equivalent optional Info.plist keys are
+`FocuselleSupabaseURL`, `FocuselleSupabasePublishableKey`, and Boolean
+`FocuselleTelegramEnabled`. Configure them before signing; this change adds no real
+values. **Never** bundle a service_role or secret API key, Telegram bot token, OIDC
+client secret or private credential. The client rejects non-HTTPS and non-project hosts
+and refuses elevated keys.
+
+### Telegram primary login
+
+In BotFather's mini app choose the Focuselle bot → Login Widget → OpenID Connect.
+Add the exact Supabase callback `https://<project-ref>.supabase.co/auth/v1/callback`.
+Copy the Login Widget Client ID and Client Secret (not the general Bot API token)
+into the Supabase Dashboard's Custom OAuth/OIDC provider settings:
+
+- identifier: `custom:telegram`, type: OIDC, name: Telegram
+- issuer: `https://oauth.telegram.org`
+- scopes: `openid profile`, email optional: true, PKCE enabled
+- leave nonce validation on; use server-verified issuer/audience/signature
+- configure Supabase's application Redirect URLs with the exact native callback:
+  `dev.focuselle.auth://signin/callback`
+
+The native app uses ASWebAuthenticationSession with a fresh random PKCE verifier,
+accepts only its exact callback scheme/host/path and a single code parameter,
+then exchanges the code on the same HTTPS Supabase project. Supabase performs the
+provider-side state/nonce/token validation, including Telegram's JWKS; no Telegram
+secret or provider ID token enters the native app. Phone access, bot messaging and
+external photo downloads are not requested. We display account name/initials only.
+Supabase Auth versions before v2.196.0 had a Telegram signing-algorithm issue; verify
+the hosted provider accepts the current signing algorithm before activation.
+
+### Secondary email login
+
+Enable Email/password and Confirm email in Supabase; configure Site URL to the
+Focuselle landing page. Registration sends an email request and does not sign in an
+unconfirmed user. Following a standard confirmation link verifies the address; return
+to Focuselle and sign in using the password. PKCE protects browser link redirects
+from leaking bearer tokens; the native app does not import email-link callbacks.
+If a signup confirmation template includes `{{ .Token }}`, the native six-digit
+code option verifies it directly. The default SMTP service only serves authorized
+team addresses with tight limits. New Free projects cannot customize built-in email
+templates without custom SMTP, a Send Email hook, or an upgrade. Configure a real
+sender and test both email confirmation and recovery before public rollout.
+
+### Sessions and privacy
+
+Project-namespaced macOS Keychain stores only the Supabase access/refresh session,
+never passwords, OTP codes or productivity records. The app verifies restored
+sessions online, refreshes near expiry, persists rotating tokens, and identifies
+offline cached profiles honestly. Logout deletes local credentials and revokes
+only the current server session when possible; offline revocation is reported as
+unconfirmed. No cloud task/goal/settings/activity API calls or profile tables exist.
+No RLS migration is needed for Auth's own verified user identity. Account recovery,
+deletion, identity linking and consent-based productivity synchronization remain
+separate release gates.
+
+Official references:
+- [Supabase Custom OAuth/OIDC Providers](https://supabase.com/docs/guides/auth/custom-oauth-providers)
+- [Supabase Telegram configuration example](https://supabase.com/docs/guides/self-hosting/self-hosted-custom-oauth-providers)
+- [Telegram Login OIDC](https://core.telegram.org/bots/telegram-login)
+- [Supabase PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow)
+- [Supabase Auth REST](https://supabase.com/docs/reference/self-hosting-auth)
+- [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
+- [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+- [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+
+Run the hosted API contract tests with the existing `./scripts/test-accounts.sh`.
+They use an HTTPS URLProtocol mock that intercepts every request; no email,
+Telegram browser session, live project or real password is needed. An optional
+`FOCUSELLE_KEYCHAIN_TEST=1 ./scripts/test-accounts.sh` exercises one random,
+disposable Keychain namespace and deletes it immediately. This verifies the actual
+Keychain API on the developer Mac; persistence across separately signed production
+upgrades still needs acceptance. `./scripts/preview-accounts.sh` captures the
+Telegram-first page (wide light and compact dark), secondary email flow and a
+mock-authenticated Telegram profile with unchanged local records.

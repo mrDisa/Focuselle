@@ -28,6 +28,10 @@ struct WorkspaceView: View {
         GeometryReader { geometry in
             let minimal = state.screen == .focus && (geometry.size.width < 390 || geometry.size.height < 560)
             let contentWidth = max(0, geometry.size.width - sidebarWidth)
+            Group {
+            if state.showsAccountAuth {
+                AccountAuthPage(state: state, account: state.account, palette: palette)
+            } else {
             HStack(spacing: 0) {
                 navigation.zIndex(1)
                 VStack(spacing: 0) {
@@ -67,6 +71,8 @@ struct WorkspaceView: View {
                     }
                 }
             }
+            }
+            }
             .background(palette.background.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -78,6 +84,7 @@ struct WorkspaceView: View {
         .controlSize(.regular).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
+        .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
         .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
     }
 

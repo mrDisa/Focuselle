@@ -1,0 +1,412 @@
+import Foundation
+import Security
+import CryptoKit
+import LocalAuthentication
+
+/// Public, project-scoped configuration. A service-role/secret key is never accepted.
+/// Hosted Focuselle projects only: no arbitrary redirects, hosts or HTTP credentials.
+struct SupabaseProject: Equatable {
+    let origin: URL
+    let publicKey: String
+    let telegramEnabled: Bool
+    var namespace: String { "dev.focuselle.auth." + origin.host! }
+
+    init?(url: String, key: String, telegramEnabled: Bool = false) {
+        guard let components = URLComponents(string: url),
+              components.scheme == "https",
+              let host = components.host,
+              host.range(of: "^[a-z0-9]{20}\\.supabase\\.co$", options: .regularExpression) != nil,
+              components.port == nil, components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.path.isEmpty || components.path == "/",
+              let canonical = URL(string: "https://" + host),
+              Self.isPublic(key, host: host) else { return nil }
+        origin = canonical
+        publicKey = key
+        self.telegramEnabled = telegramEnabled
+    }
+
+    static func configured(_ environment: [String: String], bundle: Bundle = .main) -> Self? {
+        // Intentionally namespaced to Focuselle; do not read generic project env
+        // variables that may belong to another application.
+        if environment["FOCUSELLE_SUPABASE_URL"] != nil || environment["FOCUSELLE_SUPABASE_PUBLISHABLE_KEY"] != nil {
+            return Self(url: environment["FOCUSELLE_SUPABASE_URL"] ?? "",
+                        key: environment["FOCUSELLE_SUPABASE_PUBLISHABLE_KEY"] ?? "",
+                        telegramEnabled: environment["FOCUSELLE_TELEGRAM_ENABLED"] == "1")
+        }
+        guard let url = bundle.object(forInfoDictionaryKey: "FocuselleSupabaseURL") as? String,
+              let key = bundle.object(forInfoDictionaryKey: "FocuselleSupabasePublishableKey") as? String else { return nil }
+        return Self(url: url, key: key, telegramEnabled: bundle.object(forInfoDictionaryKey: "FocuselleTelegramEnabled") as? Bool == true)
+    }
+
+    private static func isPublic(_ key: String, host: String) -> Bool {
+        guard key.utf8.count <= 4096,
+              key.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                                  (48...57).contains($0) || $0 == 45 || $0 == 95 || $0 == 46 }) else { return false }
+        if key.hasPrefix("sb_publishable_") {
+            return key.utf8.count > "sb_publishable_".count
+        }
+        let parts = key.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else { return false }
+        var encoded = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+        guard let data = Data(base64Encoded: encoded),
+              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              payload["role"] as? String == "anon",
+              let ref = payload["ref"] as? String, host == ref + ".supabase.co" else { return false }
+        // This is a key-type safety guard, not a local JWT authentication check.
+        // Supabase's gateway verifies its signature before accepting it.
+        return true
+    }
+}
+
+struct SupabaseCredentials {
+    static func emailValid(_ email: String) -> Bool {
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        return (3...254).contains(email.utf8.count) && parts.count == 2 &&
+            !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasPrefix(".") &&
+            !parts[1].hasSuffix(".") && email.unicodeScalars.allSatisfy {
+                !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0)
+            }
+    }
+    static func valid(email: String, password: String, register: Bool) -> Bool {
+        emailValid(email) && !password.isEmpty && password.utf8.count <= 72 &&
+            (!register || password.unicodeScalars.count >= 12)
+    }
+    static func otpValid(_ code: String) -> Bool {
+        code.utf8.count == 6 && code.utf8.allSatisfy { (48...57).contains($0) }
+    }
+}
+
+enum SupabaseSignupResult {
+    case confirmationRequired
+    case session(AccountSession)
+}
+
+/// GoTrue HTTP API on the Supabase project's hosted /auth/v1 endpoint.
+/// A freshly generated PKCE challenge protects browser email links from
+/// exposing bearer/refresh tokens. Focuselle does not consume callbacks;
+/// after following a link the user signs in with their password.
+final class SupabaseAuthClient {
+    let project: SupabaseProject
+    private let network: URLSession
+
+    init(project: SupabaseProject, protocolClasses: [AnyClass]? = nil) {
+        self.project = project
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 25
+        if let protocolClasses { config.protocolClasses = protocolClasses }
+        network = URLSession(configuration: config, delegate: AccountRedirectGuard(), delegateQueue: nil)
+    }
+
+    deinit { network.invalidateAndCancel() }
+
+    private func verifier() throws -> String {
+        var random = Data(count: 32)
+        let result = random.withUnsafeMutableBytes { bytes in
+            SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
+        }
+        guard result == errSecSuccess else { throw AccountFailure.unavailable }
+        func url64(_ data: Data) -> String {
+            data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        }
+        return url64(random)
+    }
+
+    private func challenge(for verifier: String? = nil) throws -> String {
+        let value = try verifier ?? self.verifier()
+        return Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    struct OAuthAttempt {
+        let authorizationURL: URL
+        fileprivate let verifier: String
+        static let callbackScheme = "dev.focuselle.auth"
+        static let callbackURL = URL(string: "dev.focuselle.auth://signin/callback")!
+        static func code(from callback: URL) throws -> String {
+            guard let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+                  parts.scheme == callbackScheme, parts.host == "signin", parts.path == "/callback",
+                  parts.port == nil, parts.user == nil, parts.password == nil, parts.fragment == nil,
+                  let fields = parts.queryItems, fields.count == 1, fields.first?.name == "code",
+                  let code = fields.first?.value, !code.isEmpty, code.utf8.count <= 1024,
+                  code.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                                        (48...57).contains($0) || $0 == 45 || $0 == 95 }) else {
+                throw AccountFailure.oauthCallback
+            }
+            return code
+        }
+    }
+
+    func startTelegram() throws -> OAuthAttempt {
+        guard project.telegramEnabled else { throw AccountFailure.registrationUnavailable }
+        let verifier = try self.verifier()
+        guard var url = URLComponents(url: project.origin.appendingPathComponent("auth/v1/authorize"),
+                                      resolvingAgainstBaseURL: false) else { throw AccountFailure.unavailable }
+        // Supabase controls provider state, nonce, issuer, audience and signature
+        // validation; the native browser session accepts only its callback and
+        // exchanges the code with the secret verifier held in this attempt.
+        url.queryItems = [
+            .init(name: "provider", value: "custom:telegram"),
+            .init(name: "scopes", value: "openid profile"),
+            .init(name: "redirect_to", value: OAuthAttempt.callbackURL.absoluteString),
+            .init(name: "code_challenge", value: try challenge(for: verifier)),
+            .init(name: "code_challenge_method", value: "s256")
+        ]
+        guard let endpoint = url.url else { throw AccountFailure.unavailable }
+        return OAuthAttempt(authorizationURL: endpoint, verifier: verifier)
+    }
+
+    func finishTelegram(_ attempt: OAuthAttempt, callback: URL) async throws -> AccountSession {
+        let code = try OAuthAttempt.code(from: callback)
+        let data = try await request("token", query: [.init(name: "grant_type", value: "pkce")],
+                                     body: ["auth_code": code, "code_verifier": attempt.verifier])
+        return try decodeSession(data, email: nil, provider: "custom:telegram")
+    }
+
+    func signUp(email: String, password: String) async throws -> SupabaseSignupResult {
+        guard SupabaseCredentials.valid(email: email, password: password, register: true) else {
+            throw AccountFailure.invalidCredentials
+        }
+        let data = try await request("signup", body: ["email": email, "password": password,
+            "code_challenge": try challenge(), "code_challenge_method": "s256"])
+        // Confirm-email may return a user-shaped or deliberately obfuscated response.
+        // Never display this as a session; only a verified token response can sign in.
+        if let payload = try? JSONDecoder().decode(TokenResponse.self, from: data) {
+            return .session(try payload.session(expectedEmail: email, provider: "email"))
+        }
+        guard let user = try? JSONDecoder().decode(UserResponse.self, from: data), UUID(uuidString: user.id) != nil
+        else { throw AccountFailure.unavailable }
+        return .confirmationRequired
+    }
+
+    func signIn(email: String, password: String) async throws -> AccountSession {
+        guard SupabaseCredentials.valid(email: email, password: password, register: false) else {
+            throw AccountFailure.invalidCredentials
+        }
+        let data = try await request("token", query: [URLQueryItem(name: "grant_type", value: "password")],
+                                     body: ["email": email, "password": password])
+        return try decodeSession(data, email: email, provider: "email")
+    }
+
+    func verify(email: String, code: String) async throws -> AccountSession {
+        guard SupabaseCredentials.emailValid(email), SupabaseCredentials.otpValid(code) else {
+            throw AccountFailure.invalidCode
+        }
+        let data = try await request("verify", body: ["type": "signup", "email": email, "token": code])
+        return try decodeSession(data, email: email, provider: "email")
+    }
+
+    func resend(email: String) async throws {
+        guard SupabaseCredentials.emailValid(email) else { throw AccountFailure.invalidCredentials }
+        _ = try await request("resend", body: ["type": "signup", "email": email,
+            "code_challenge": try challenge(), "code_challenge_method": "s256"])
+    }
+
+    func refresh(_ current: AccountSession) async throws -> AccountSession {
+        guard let refresh = current.refreshToken, !refresh.isEmpty else { throw AccountFailure.invalidSession }
+        let data = try await request("token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
+                                     body: ["refresh_token": refresh], refreshing: true)
+        let next = try decodeSession(data, email: nil, provider: current.account.provider ?? "email")
+        guard next.account.id == current.account.id else { throw AccountFailure.invalidSession }
+        return next
+    }
+
+    func profile(token: String, provider: String) async throws -> AccountIdentity {
+        let data = try await request("user", method: "GET", token: token)
+        guard let user = try? JSONDecoder().decode(UserResponse.self, from: data) else { throw AccountFailure.unavailable }
+        return try user.identity(provider: provider)
+    }
+
+    func logout(token: String) async throws {
+        // Only revoke this device's session; do not sign out a user's other devices.
+        _ = try await request("logout", query: [URLQueryItem(name: "scope", value: "local")], token: token)
+    }
+
+    private func decodeSession(_ data: Data, email: String?, provider: String) throws -> AccountSession {
+        guard let payload = try? JSONDecoder().decode(TokenResponse.self, from: data) else {
+            throw AccountFailure.unavailable
+        }
+        return try payload.session(expectedEmail: email, provider: provider)
+    }
+
+    private struct UserResponse: Decodable {
+        struct AppMetadata: Decodable { let provider: String?; let providers: [String]? }
+        struct UserMetadata: Decodable { let preferred_username: String?; let name: String? }
+        let id: String
+        let email: String?
+        let email_confirmed_at: String?
+        let app_metadata: AppMetadata?
+        let user_metadata: UserMetadata?
+
+        func identity(provider: String) throws -> AccountIdentity {
+            guard UUID(uuidString: id) != nil else { throw AccountFailure.invalidSession }
+            if provider == "custom:telegram" {
+                // App metadata is managed by Auth, unlike editable user metadata.
+                guard app_metadata?.provider == provider || app_metadata?.providers?.contains(provider) == true
+                else { throw AccountFailure.invalidSession }
+                let candidate = user_metadata?.name ?? user_metadata?.preferred_username ?? "Telegram"
+                let safe = String(candidate.unicodeScalars.filter {
+                    !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0)
+                }.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return AccountIdentity(id: id.lowercased(), username: safe.isEmpty ? "Telegram" : safe,
+                                       provider: provider)
+            }
+            guard provider == "email", let email, SupabaseCredentials.emailValid(email),
+                  let confirmed = email_confirmed_at, !confirmed.isEmpty else { throw AccountFailure.emailNotConfirmed }
+            return AccountIdentity(id: id.lowercased(), username: email.lowercased(), provider: "email")
+        }
+    }
+
+    private struct TokenResponse: Decodable {
+        let access_token: String
+        let refresh_token: String
+        let token_type: String
+        let expires_at: TimeInterval?
+        let expires_in: TimeInterval?
+        let user: UserResponse
+        func session(expectedEmail: String?, provider: String) throws -> AccountSession {
+            let identity = try user.identity(provider: provider)
+            let now = Date().timeIntervalSince1970
+            let expiry = expires_at ?? now + (expires_in ?? 0)
+            guard (expectedEmail == nil || identity.username == expectedEmail?.lowercased()), token_type.lowercased() == "bearer",
+                  Self.tokenValid(access_token), Self.tokenValid(refresh_token),
+                  expiry.isFinite, expiry > now else { throw AccountFailure.invalidSession }
+            return AccountSession(token: access_token, expiresAt: expiry, account: identity, refreshToken: refresh_token)
+        }
+        static func tokenValid(_ value: String) -> Bool {
+            !value.isEmpty && value.utf8.count <= 32_768 &&
+            value.utf8.allSatisfy { (33...126).contains($0) }
+        }
+    }
+
+    private struct APIError: Decodable {
+        let error_code: String?
+        let code: String?
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            error_code = try? values.decode(String.self, forKey: .error_code)
+            code = try? values.decode(String.self, forKey: .code)
+        }
+        enum CodingKeys: String, CodingKey { case error_code, code }
+    }
+
+    private func request(_ path: String, method: String = "POST", query: [URLQueryItem] = [],
+                         body: [String: String]? = nil, token: String? = nil,
+                         refreshing: Bool = false) async throws -> Data {
+        guard var url = URLComponents(url: project.origin.appendingPathComponent("auth/v1").appendingPathComponent(path),
+                                      resolvingAgainstBaseURL: false) else { throw AccountFailure.unavailable }
+        if !query.isEmpty { url.queryItems = query }
+        guard let endpoint = url.url else { throw AccountFailure.unavailable }
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = method
+        req.setValue(project.publicKey, forHTTPHeaderField: "apikey")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        if let token {
+            guard TokenResponse.tokenValid(token) else { throw AccountFailure.invalidSession }
+            req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        }
+        if let body {
+            req.httpBody = try JSONEncoder().encode(body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let received: (Data, URLResponse)
+        do { received = try await network.data(for: req) }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw AccountFailure.unavailable
+        }
+        guard let http = received.1 as? HTTPURLResponse, http.url == endpoint,
+              received.0.count <= 131_072 else { throw AccountFailure.unavailable }
+        if (200...299).contains(http.statusCode) { return received.0 }
+        let decoded = try? JSONDecoder().decode(APIError.self, from: received.0)
+        let errorCode = decoded?.error_code ?? decoded?.code ?? ""
+        if http.statusCode == 429 || errorCode.hasPrefix("over_") { throw AccountFailure.tryLater }
+        switch errorCode {
+        case "email_not_confirmed": throw AccountFailure.emailNotConfirmed
+        case "otp_expired", "otp_disabled": throw AccountFailure.invalidCode
+        case "bad_code_verifier", "flow_state_expired", "flow_state_not_found": throw AccountFailure.oauthCallback
+        case "weak_password": throw AccountFailure.weakPassword
+        case "user_already_exists", "email_exists": throw AccountFailure.registrationUnavailable
+        case "email_address_not_authorized", "email_provider_disabled", "signup_disabled", "captcha_failed":
+            throw AccountFailure.registrationUnavailable
+        case "refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired",
+             "user_not_found", "user_banned", "bad_jwt": throw AccountFailure.invalidSession
+        default:
+            if refreshing && (http.statusCode == 400 || http.statusCode == 401 || http.statusCode == 403) {
+                throw AccountFailure.invalidSession
+            }
+            if token != nil && (http.statusCode == 401 || http.statusCode == 403) { throw AccountFailure.invalidSession }
+            if path == "verify" && (400...499).contains(http.statusCode) { throw AccountFailure.invalidCode }
+            if path == "signup" || path == "resend", (400...499).contains(http.statusCode) {
+                throw AccountFailure.registrationUnavailable
+            }
+            if path == "token" && http.statusCode == 400 { throw AccountFailure.invalidCredentials }
+            throw AccountFailure.unavailable
+        }
+    }
+}
+
+/// Storage contains only the cloud session (including the rotating refresh token),
+/// never passwords, OTP codes or productivity records.
+protocol AccountSessionStore {
+    func load() throws -> AccountSession?
+    func save(_ session: AccountSession) throws
+    func clear() throws
+}
+
+struct KeychainAccountSessionStore: AccountSessionStore {
+    let namespace: String
+
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: namespace,
+         kSecAttrAccount as String: "session-v1",
+         kSecAttrSynchronizable as String: false]
+    }
+
+    func load() throws -> AccountSession? {
+        var params = query
+        params[kSecReturnData as String] = true
+        params[kSecMatchLimit as String] = kSecMatchLimitOne
+        let context = LAContext(); context.interactionNotAllowed = true
+        params[kSecUseAuthenticationContext as String] = context
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(params as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let bytes = item as? Data,
+              let session = try? JSONDecoder().decode(AccountSession.self, from: bytes),
+              let refresh = session.refreshToken, !refresh.isEmpty else { throw AccountFailure.secureStore }
+        return session
+    }
+
+    func save(_ session: AccountSession) throws {
+        let bytes = try JSONEncoder().encode(session)
+        var params = query
+        let context = LAContext(); context.interactionNotAllowed = true
+        params[kSecUseAuthenticationContext as String] = context
+        let attributes = [kSecValueData as String: bytes]
+        var status = SecItemUpdate(params as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            params[kSecValueData as String] = bytes
+            status = SecItemAdd(params as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw AccountFailure.secureStore }
+    }
+
+    func clear() throws {
+        var params = query
+        let context = LAContext(); context.interactionNotAllowed = true
+        params[kSecUseAuthenticationContext as String] = context
+        let status = SecItemDelete(params as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw AccountFailure.secureStore }
+    }
+}

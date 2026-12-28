@@ -5,6 +5,10 @@
     <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string><string>ja</string><string>zh-Hans</string><string>ko</string><string>de</string><string>fr</string><string>es</string><string>pt-BR</string></array>
     <key>CFBundleExecutable</key><string>Focuselle</string>
     <key>CFBundleIdentifier</key><string>dev.focuselle.local</string>
+    <key>CFBundleURLTypes</key><array><dict>
+        <key>CFBundleURLName</key><string>dev.focuselle.auth</string>
+        <key>CFBundleURLSchemes</key><array><string>dev.focuselle.auth</string></array>
+    </dict></array>
     <key>CFBundleName</key><string>Focuselle</string>
     <key>CFBundleDisplayName</key><string>Focuselle</string>
     <key>CFBundlePackageType</key><string>APPL</string>

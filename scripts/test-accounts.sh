@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 python3 Tests/AccountServiceTests.py
 mkdir -p .build/module-cache
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.build/module-cache" \
-    Focuselle/Models/AccountClient.swift Tests/AccountClientTests.swift -o .build/AccountClientTests
+    Focuselle/Models/AccountClient.swift Focuselle/Models/SupabaseAccount.swift Tests/AccountClientTests.swift -o .build/AccountClientTests
 test_dir=$(mktemp -d)
 pid=""
 cleanup() {
@@ -22,3 +22,14 @@ done
 port=$(sed -n 's|^Focuselle TEST account service: http://127.0.0.1:||p' "$test_dir/server.log")
 [[ "$port" =~ ^[0-9]+$ ]]
 FOCUS_ACCOUNT_TEST_PORT="$port" .build/AccountClientTests
+xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/AccountClient.swift Focuselle/Models/SupabaseAccount.swift Tests/SupabaseAuthMock.swift \
+    Tests/SupabaseAuthTests.swift -o .build/SupabaseAuthTests
+.build/SupabaseAuthTests
+# Optional real Keychain check, only on an explicitly enabled developer machine.
+if [[ "${FOCUSELLE_KEYCHAIN_TEST:-0}" == 1 ]]; then
+    xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.build/module-cache" \
+      Focuselle/Models/AccountClient.swift Focuselle/Models/SupabaseAccount.swift Tests/KeychainAccountTests.swift \
+      -o .build/KeychainAccountTests
+    .build/KeychainAccountTests
+fi

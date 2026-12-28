@@ -16,7 +16,7 @@ struct AccountPreview {
         defer { defaults.removePersistentDomain(forName: suite) }
         let bundle = Bundle(path: root.appendingPathComponent(".build/Focuselle.app").path)!
         let local = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("local.sqlite"),
-                             resourceBundle: bundle, accountConfiguration: nil)
+                             resourceBundle: bundle, accountConfiguration: nil, supabaseProject: nil)
         local.language = "ru"
         local.addTask(title: "Локальный план")
         let before = local.tasks
@@ -27,13 +27,13 @@ struct AccountPreview {
         // including a second destination while settings is already displayed.
         let originalRequest = local.settingsRequest
         ProfileMenuEntry.profile.open(in: local)
-        precondition(local.screen == .settings && local.settingsArea == .account)
-        precondition(local.settingsRequest == originalRequest + 1)
+        precondition(local.showsAccountAuth)
+        precondition(local.settingsRequest == originalRequest)
         try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("avatar-guest-profile.png"))
         ProfileMenuEntry.general.open(in: local)
         precondition(local.screen == .settings && local.settingsArea == .general)
-        precondition(local.settingsRequest == originalRequest + 2)
+        precondition(local.settingsRequest == originalRequest + 1 && !local.showsAccountAuth)
         try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 340, height: 650),
                    to: output.appendingPathComponent("avatar-guest-general-compact.png"), dark: true)
         let lightPalette = FocusPalette(phase: .focus, dark: false)
@@ -47,13 +47,14 @@ struct AccountPreview {
             fatalError("Run with a disposable test server")
         }
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("local.sqlite"),
-                             resourceBundle: bundle, accountConfiguration: config)
+                             resourceBundle: bundle, accountConfiguration: config, supabaseProject: nil)
         state.language = "ru"
         precondition(state.tasks.map(\.id) == before.map(\.id))
         try await render(SettingsView(state: state, initialArea: .account), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("sign-in.png"), dark: true)
-        try await render(AccountView(state: state, account: state.account, palette: FocusPalette(phase: .focus, dark: false))
-                    .padding(12), size: CGSize(width: 340, height: 410),
+        try await render(AccountAuthPage(state: state, account: state.account,
+                                         palette: FocusPalette(phase: .focus, dark: false), initialEmail: true),
+                    size: CGSize(width: 340, height: 650),
                    to: output.appendingPathComponent("compact-sign-in.png"))
         let username = "preview_" + UUID().uuidString.lowercased().prefix(12).replacingOccurrences(of: "-", with: "")
         await state.account.authenticate(username: username, password: "temporary-preview-password", register: true)
@@ -83,7 +84,52 @@ struct AccountPreview {
         precondition(!state.account.busy)
         await state.account.logout()
         precondition(state.account.session == nil && state.tasks.map(\.id) == before.map(\.id))
-        print("PASS: native settings account states, guest and signed-in avatar routes, unchanged local task identity")
+        // Hosted API contract is intercepted by URLProtocol; no real email, browser,
+        // service or user Keychain is touched during preview.
+        SupabaseAuthMock.reset()
+        let cloudProject = SupabaseAuthMock.project
+        let cloud = SupabaseAuthClient(project: cloudProject, protocolClasses: [SupabaseAuthMock.self])
+        let memory = MemoryAccountSessionStore()
+        let online = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("local.sqlite"),
+                              resourceBundle: bundle, accountConfiguration: nil, supabaseProject: cloudProject,
+                              cloudClient: cloud, accountSessionStore: memory)
+        online.language = "ru"
+        ProfileMenuEntry.profile.open(in: online)
+        precondition(online.showsAccountAuth)
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
+                         to: output.appendingPathComponent("telegram-auth-light.png"))
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 340, height: 700),
+                         to: output.appendingPathComponent("telegram-auth-compact-dark.png"), dark: true)
+        try await render(AccountAuthPage(state: online, account: online.account,
+                                         palette: FocusPalette(phase: .focus, dark: false), initialEmail: true),
+                         size: CGSize(width: 940, height: 700),
+                         to: output.appendingPathComponent("email-sign-in.png"))
+        await online.account.authenticate(username: SupabaseAuthMock.email, password: "temporary-test-password", register: true)
+        precondition(online.account.confirmationEmail != nil)
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 760),
+                         to: output.appendingPathComponent("email-verification.png"), dark: true)
+        await online.account.confirm(code: "123456")
+        precondition(online.account.session?.account.provider == "email")
+        online.openAccountProfile()
+        precondition(online.settingsArea == .account && !online.showsAccountAuth)
+        await online.account.logout()
+        SupabaseAuthMock.reset()
+        await online.account.signInWithTelegram { url, _ in
+            SupabaseAuthMock.expectedChallenge = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+                .queryItems!.first(where: { $0.name == "code_challenge" })!.value
+            return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
+        }
+        precondition(online.account.session?.account.provider == "custom:telegram")
+        ProfileMenuEntry.profile.open(in: online)
+        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
+                         to: output.appendingPathComponent("telegram-profile.png"), dark: true)
+        try await render(ProfileMenuContent(state: online, account: online.account, palette: lightPalette) {
+            $0.open(in: online)
+        }, size: CGSize(width: 252, height: 155), to: output.appendingPathComponent("telegram-avatar.png"))
+        precondition(online.tasks.map(\.id) == before.map(\.id))
+        await online.account.logout()
+        precondition(online.account.session == nil && online.tasks.map(\.id) == before.map(\.id))
+        print("PASS: native profile/guest, Telegram-first page, secondary email confirmation, authenticated Telegram profile, unchanged local tasks")
     }
 
     @MainActor static func render<V: View>(_ view: V, size: CGSize, to url: URL, dark: Bool = false) async throws {

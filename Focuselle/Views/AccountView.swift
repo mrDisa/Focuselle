@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 
 private typealias AccountViewState<Value> = SwiftUI.State<Value>
 
@@ -6,78 +7,81 @@ struct AccountView: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
     let palette: FocusPalette
+    var authPage = false
+    @AccountViewState<Bool> private var showEmail = false
     @AccountViewState<Bool> private var registering = false
     @AccountViewState<String> private var username = ""
     @AccountViewState<String> private var password = ""
     @AccountViewState<String> private var confirmation = ""
+    @AccountViewState<String> private var code = ""
+    init(state: AppState, account: AccountController, palette: FocusPalette, authPage: Bool = false,
+         initialEmail: Bool = false) {
+        self.state = state; self.account = account; self.palette = palette; self.authPage = authPage
+        _showEmail = AccountViewState(initialValue: initialEmail)
+    }
     private var valid: Bool {
-        AccountCredentials.valid(username: username, password: password) && (!registering || password == confirmation)
+        let identity = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let credentials = account.isCloud
+            ? SupabaseCredentials.valid(email: identity, password: password, register: registering)
+            : AccountCredentials.valid(username: identity, password: password)
+        return credentials && (!registering || password == confirmation)
+    }
+    private var titleKey: String {
+        if account.session != nil { return account.menuDetailKey }
+        if account.isCloud { return "accountCloudTitle" }
+        return account.available ? "accountTestMode" : "accountLocal"
+    }
+    private var detailKey: String {
+        if !account.available { return "accountLocalDetail" }
+        if account.isCloud { return "accountCloudDetail" }
+        return "accountTestDetail"
     }
 
     var body: some View {
         SettingsSection(palette: palette) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "person.crop.circle")
-                        .font(.system(size: 30, weight: .light))
-                        .foregroundStyle(palette.secondary)
-                        .accessibilityHidden(true)
+                    ProfileAvatar(identity: account.session?.account, palette: palette, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(state.text(account.configuration == nil ? "accountLocal" : "accountTestMode"))
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(state.text(account.configuration == nil ? "accountLocalDetail" : "accountTestDetail"))
-                            .font(.callout).foregroundStyle(palette.secondary)
+                        Text(state.text(titleKey)).font(.system(size: 16, weight: .semibold))
+                        Text(state.text(detailKey)).font(.callout).foregroundStyle(palette.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if account.configuration != nil {
+                if account.available {
                     Divider()
                     if let session = account.session {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(session.account.username).font(.system(size: 19, weight: .medium))
-                            Text(state.text("accountSessionDetail"))
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            Text(state.text(account.isCloud ?
+                                (account.offline ? "accountOfflineDetail" :
+                                 account.persistent ? "accountCloudSessionDetail" : "accountMemorySession") :
+                                "accountSessionDetail"))
                                 .font(.callout).foregroundStyle(palette.secondary)
+                            if account.isCloud && account.offline {
+                                Button(state.text("accountRetry")) { Task { await account.refresh() } }.disabled(account.busy)
+                            }
                             Button(state.text("accountSignOut")) {
                                 Task { await account.logout() }
                             }.disabled(account.busy)
                         }
+                    } else if !authPage {
+                        primaryButton("accountOpenAuth", enabled: true) { state.showsAccountAuth = true }
+                    } else if let email = account.confirmationEmail {
+                        confirmationForm(email)
                     } else {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Picker("", selection: $registering) {
-                                Text(state.text("accountSignIn")).tag(false)
-                                Text(state.text("accountRegister")).tag(true)
-                            }.pickerStyle(.segmented).labelsHidden()
-                                .accessibilityLabel(state.text("accountMethod"))
-                                .onChange(of: registering) { _, _ in password = ""; confirmation = ""; account.clearFailure() }
-                            TextField(state.text("accountUsername"), text: $username)
-                                .textFieldStyle(.roundedBorder)
-                            SecureField(state.text("accountPassword"), text: $password)
-                                .textFieldStyle(.roundedBorder)
-                            if registering {
-                                SecureField(state.text("accountConfirmPassword"), text: $confirmation)
-                                    .textFieldStyle(.roundedBorder)
-                            }
-                            Text(state.text("accountInputHint")).font(.caption).foregroundStyle(palette.secondary)
-                            Button {
-                                let enteredUsername = username, enteredPassword = password, create = registering
-                                password = ""; confirmation = ""
-                                Task { await account.authenticate(username: enteredUsername, password: enteredPassword, register: create) }
-                            } label: {
-                                Text(state.text(registering ? "accountRegister" : "accountSignIn"))
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(palette.buttonInk)
-                                    .padding(.horizontal, 18).frame(height: 34)
-                                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 9))
-                            }
-                            .buttonStyle(FocusPressStyle())
-                            .disabled(account.busy || !valid)
-                        }.disabled(account.busy)
+                        authChoices
                     }
                     if account.busy { ProgressView().controlSize(.small).accessibilityLabel(state.text("accountWorking")) }
                     if let failure = account.failure {
                         Text(state.text(failure.textKey)).font(.callout)
                             .foregroundStyle(palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if authPage {
+                    Divider()
+                    authChoices
                 }
                 Divider()
                 Label(state.text("accountPrivacy"), systemImage: "lock")
@@ -85,11 +89,216 @@ struct AccountView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }.padding(.vertical, 12)
         }
-        .task { await account.refresh() }
-        .onDisappear { password = ""; confirmation = "" }
+        .task {
+            await account.restoreOrRefresh()
+        }
+        .onDisappear { password = ""; confirmation = ""; code = "" }
+    }
+
+    private var authChoices: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if showEmail {
+                Button {
+                    showEmail = false; password = ""; confirmation = ""; account.clearFailure()
+                } label: {
+                    Label(state.text("accountAuthBack"), systemImage: "chevron.left")
+                }.buttonStyle(.plain)
+                credentialsForm
+            } else {
+                Button {
+                    Task {
+                        await account.signInWithTelegram { url, scheme in
+                            try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "paperplane.fill").font(.system(size: 16, weight: .semibold))
+                        Text(state.text("accountTelegram")).font(.system(size: 15, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .foregroundStyle(palette.buttonInk)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FocusPressStyle()).disabled(!account.telegramAvailable || account.busy)
+                if !account.telegramAvailable {
+                    Text(state.text("accountTelegramUnavailable")).font(.caption).foregroundStyle(palette.secondary)
+                }
+                Button {
+                    showEmail = true; account.clearFailure()
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: account.isCloud ? "envelope" : "person.crop.circle")
+                        Text(state.text(account.configuration != nil ? "accountTestAlternate" : "accountEmailAlternate"))
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.ink)
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .background(palette.selected, in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FocusPressStyle()).disabled(!account.available || account.busy)
+            }
+        }
+    }
+
+    private var credentialsForm: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("", selection: $registering) {
+                Text(state.text("accountSignIn")).tag(false)
+                Text(state.text("accountRegister")).tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+                .accessibilityLabel(state.text("accountMethod"))
+                .onChange(of: registering) { _, _ in password = ""; confirmation = ""; account.clearFailure() }
+            TextField(state.text(account.isCloud ? "accountEmail" : "accountUsername"), text: $username)
+                .textFieldStyle(.roundedBorder)
+            SecureField(state.text("accountPassword"), text: $password)
+                .textFieldStyle(.roundedBorder)
+            if registering {
+                SecureField(state.text("accountConfirmPassword"), text: $confirmation).textFieldStyle(.roundedBorder)
+            }
+            if registering || !account.isCloud {
+                Text(state.text(account.isCloud ? "accountCloudInputHint" : "accountInputHint"))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            primaryButton(registering ? "accountRegister" : "accountSignIn", enabled: valid) {
+                let identity = username, enteredPassword = password, create = registering
+                password = ""; confirmation = ""
+                Task { await account.authenticate(username: identity, password: enteredPassword, register: create) }
+            }
+        }.disabled(account.busy)
+    }
+
+    private func confirmationForm(_ email: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(state.text("accountVerifyTitle")).font(.system(size: 17, weight: .semibold))
+            Text(email).font(.system(size: 14, weight: .medium)).textSelection(.enabled)
+            Text(state.text("accountVerifyDetail")).font(.callout).foregroundStyle(palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField(state.text("accountOTP"), text: $code).textFieldStyle(.roundedBorder)
+                .onChange(of: code) { _, new in code = String(new.filter { $0.isASCII && $0.isNumber }.prefix(6)) }
+            primaryButton("accountVerify", enabled: SupabaseCredentials.otpValid(code)) {
+                let token = code; code = ""
+                Task { await account.confirm(code: token) }
+            }
+            if account.resendNotice {
+                Text(state.text("accountResendNotice")).font(.caption).foregroundStyle(palette.secondary)
+            }
+            Button(state.text("accountResend")) { Task { await account.resendConfirmation() } }
+            Button(state.text("accountReturnToSignIn")) {
+                username = email; registering = false; code = ""; account.cancelConfirmation()
+            }
+        }.disabled(account.busy)
+    }
+
+    private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(state.text(title)).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(palette.buttonInk)
+                .padding(.horizontal, 18).frame(height: 34)
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(FocusPressStyle())
+        .disabled(account.busy || !enabled)
     }
 }
 
+/// Full native page, not a settings sheet. Closing it returns to the same local
+/// workspace; sign-in is optional even if the user has never created an account.
+struct AccountAuthPage: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    var initialEmail = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .center, spacing: 24) {
+                HStack {
+                    Button {
+                        account.cancelConfirmation()
+                        state.showsAccountAuth = false
+                    } label: {
+                        Label(state.text("accountPageBack"), systemImage: "chevron.left")
+                            .font(.system(size: 13, weight: .medium))
+                    }.buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(account.busy)
+                    Spacer()
+                }
+                VStack(spacing: 10) {
+                    if let icon = state.accountBrandImage {
+                        Image(nsImage: icon).resizable().interpolation(.high)
+                            .frame(width: 56, height: 56)
+                    } else {
+                        Image(systemName: "person.crop.circle").font(.system(size: 40))
+                    }
+                    Text(state.text("accountWelcome")).font(.system(size: 30, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                    Text(state.text("accountWelcomeDetail")).font(.callout)
+                        .foregroundStyle(palette.secondary).multilineTextAlignment(.center)
+                }
+                AccountView(state: state, account: account, palette: palette, authPage: true, initialEmail: initialEmail)
+                    .frame(maxWidth: 430)
+                Button(state.text("accountContinueLocal")) {
+                    account.cancelConfirmation(); state.showsAccountAuth = false
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.secondary).disabled(account.busy)
+            }
+            .padding(.horizontal, 22).padding(.vertical, 24)
+            .frame(maxWidth: 540)
+            .frame(maxWidth: .infinity)
+        }
+        .background(palette.background)
+        .onChange(of: account.session?.account.id) { _, id in
+            if id != nil { state.openSettings(.account) }
+        }
+    }
+}
+
+/// ASWebAuthenticationSession uses the OS/browser's authentication surface, not
+/// an app-owned WebView. This object retains the session until it finishes.
+@MainActor
+private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+    private var anchor: NSWindow?
+    private var completion: CheckedContinuation<URL, Error>?
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        anchor!
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        guard let continuation = completion else { return }
+        completion = nil; session = nil; anchor = nil
+        continuation.resume(with: result)
+    }
+
+    func authenticate(_ url: URL, scheme: String) async throws -> URL {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { throw AccountFailure.oauthCallback }
+        anchor = window
+        return try await withCheckedThrowingContinuation { continuation in
+            completion = continuation
+            let active = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                        self.finish(.failure(CancellationError()))
+                    } else if let callback {
+                        self.finish(.success(callback))
+                    } else {
+                        self.finish(.failure(AccountFailure.oauthCallback))
+                    }
+                }
+            }
+            session = active
+            active.presentationContextProvider = self
+            if !active.start() { finish(.failure(AccountFailure.oauthCallback)) }
+        }
+    }
+}
 
 enum ProfileMenuEntry: CaseIterable {
     case profile, general
@@ -103,7 +312,10 @@ enum ProfileMenuEntry: CaseIterable {
         switch self { case .profile: .account; case .general: .general }
     }
 
-    @MainActor func open(in state: AppState) { state.openSettings(destination) }
+    @MainActor func open(in state: AppState) {
+        if self == .profile { state.openAccountProfile() }
+        else { state.openSettings(.general) }
+    }
 }
 
 /// The avatar deliberately uses only the authenticated username already available
@@ -114,7 +326,8 @@ struct ProfileAvatar: View {
     let size: CGFloat
 
     static func initials(for username: String) -> String {
-        let words = username.split(whereSeparator: { $0 == "_" })
+        let localPart = username.split(separator: "@", maxSplits: 1).first.map(String.init) ?? username
+        let words = localPart.split(whereSeparator: { $0 == "_" || $0 == "." || $0 == "-" || $0 == " " })
         if words.count >= 2 {
             return (String(words[0].prefix(1)) + String(words[1].prefix(1))).uppercased()
         }
@@ -189,7 +402,7 @@ struct ProfileMenuContent: View {
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(state.text(account.session == nil ? "accountLocal" : "accountTestMode"))
+                    Text(state.text(account.menuDetailKey))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.secondary)
                         .lineLimit(1)

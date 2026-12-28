@@ -1,0 +1,139 @@
+import Foundation
+import CryptoKit
+
+/// All HTTPS requests from the test client are intercepted locally. No real
+/// provider, key, credential, email delivery or network access is involved.
+final class SupabaseAuthMock: URLProtocol {
+    static let project = SupabaseProject(url: "https://abcdefghijklmnopqrst.supabase.co",
+                                         key: "sb_publishable_fake_test_key", telegramEnabled: true)!
+    static let email = "focuselle-test@example.invalid"
+    static let id = "40b9848d-ad4f-4d7b-b3e8-69f2e21ff72b"
+    static var handler: ((URLRequest, [String: String]) -> (Int, Data))?
+    static var networkUnavailable = false
+    static var provider = "email"
+    static var lastRefresh = "refresh_test_1"
+    static var expiry: TimeInterval = 3600
+    static var revoked = false
+    static var expectedChallenge: String?
+
+    static func reset() {
+        handler = nil; networkUnavailable = false; provider = "email"
+        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil
+    }
+    static func json(_ value: [String: Any]) -> Data {
+        try! JSONSerialization.data(withJSONObject: value)
+    }
+    static func user(provider: String) -> [String: Any] {
+        var user: [String: Any] = ["id": id, "app_metadata": ["provider": provider, "providers": [provider]]]
+        if provider == "email" {
+            user["email"] = email
+            user["email_confirmed_at"] = "2026-12-28T15:00:00Z"
+        } else {
+            user["email"] = ""
+            user["user_metadata"] = ["preferred_username": "testtelegram", "name": "Test Profile"]
+        }
+        return user
+    }
+    static func session(provider: String) -> Data {
+        json(["access_token": "test_access_token", "refresh_token": lastRefresh, "token_type": "bearer",
+              "expires_at": Date().timeIntervalSince1970 + expiry, "user": user(provider: provider)])
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, url.scheme == "https", url.host == Self.project.origin.host,
+              url.path.hasPrefix("/auth/v1/"), request.value(forHTTPHeaderField: "apikey") == Self.project.publicKey
+        else { fatalError("Unexpected network destination in mock") }
+        if Self.networkUnavailable {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
+        }
+        var body = request.httpBody ?? Data()
+        if body.isEmpty, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+            defer { buffer.deallocate() }
+            while stream.hasBytesAvailable {
+                let read = stream.read(buffer, maxLength: 4096)
+                if read <= 0 { break }
+                body.append(buffer, count: read)
+            }
+        }
+        let fields = (try? JSONSerialization.jsonObject(with: body) as? [String: String]) ?? [:]
+        let result: (Int, Data)
+        if let custom = Self.handler {
+            result = custom(request, fields)
+        } else {
+            switch url.lastPathComponent {
+            case "signup":
+                precondition(Set(fields.keys) == Set(["email","password","code_challenge","code_challenge_method"]))
+                precondition(fields["code_challenge"]?.count == 43 && fields["code_challenge_method"] == "s256")
+                result = (200, Self.json(["id": Self.id, "email": Self.email]))
+            case "resend":
+                precondition(fields["email"] == Self.email && fields["type"] == "signup" &&
+                             fields["code_challenge_method"] == "s256")
+                result = (200, Self.json([:]))
+            case "verify":
+                precondition(Set(fields.keys) == Set(["email","token","type"]))
+                precondition(fields["email"] == Self.email && fields["type"] == "signup")
+                result = fields["token"] == "123456" ? (200, Self.session(provider: "email")) :
+                    (422, Self.json(["error_code": "otp_expired", "code": 422]))
+            case "token":
+                let grant = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
+                if grant == "pkce" {
+                    precondition(fields["auth_code"] == "mock-oauth-code")
+                    let verifier = fields["code_verifier"]!
+                    let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+                        .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                        .replacingOccurrences(of: "=", with: "")
+                    precondition(challenge == Self.expectedChallenge, "PKCE verifier must match the browser attempt")
+                    Self.provider = "custom:telegram"
+                    result = (200, Self.session(provider: Self.provider))
+                } else if grant == "refresh_token" {
+                    precondition(Set(fields.keys) == ["refresh_token"])
+                    if Self.revoked || fields["refresh_token"] != Self.lastRefresh {
+                        result = (400, Self.json(["error_code":"refresh_token_not_found"]))
+                    } else {
+                        Self.lastRefresh += "_rotated"
+                        result = (200, Self.session(provider: Self.provider))
+                    }
+                } else {
+                    precondition(grant == "password" && Set(fields.keys) == Set(["email","password"]))
+                    if fields["password"] == "wrong-password" {
+                        result = (400, Self.json(["error_code":"invalid_credentials"]))
+                    } else if fields["password"] == "unconfirmed-password" {
+                        result = (400, Self.json(["error_code":"email_not_confirmed"]))
+                    } else { Self.provider = "email"; result = (200, Self.session(provider: "email")) }
+                }
+            case "user":
+                precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == "Bearer test_access_token")
+                result = Self.revoked ? (401, Self.json(["error_code":"bad_jwt"])) : (200, Self.json(Self.user(provider: Self.provider)))
+            case "logout":
+                precondition(url.query == "scope=local" && request.value(forHTTPHeaderField: "Authorization") == "Bearer test_access_token")
+                Self.revoked = true
+                result = (204, Data())
+            default: fatalError("Unexpected Auth route")
+            }
+        }
+        let response = HTTPURLResponse(url: url, statusCode: result.0, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type":"application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: result.1)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+final class MemoryAccountSessionStore: AccountSessionStore {
+    var value: AccountSession?
+    var failWrite = false
+    var failClear = false
+    func load() throws -> AccountSession? { value }
+    func save(_ session: AccountSession) throws {
+        if failWrite { throw AccountFailure.secureStore }
+        value = session
+    }
+    func clear() throws {
+        if failClear { throw AccountFailure.secureStore }
+        value = nil
+    }
+}

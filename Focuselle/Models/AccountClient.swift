@@ -4,17 +4,26 @@ import Combine
 struct AccountIdentity: Codable, Equatable {
     let id: String
     let username: String
+    let provider: String?
+    init(id: String, username: String, provider: String? = nil) {
+        self.id = id; self.username = username; self.provider = provider
+    }
 }
 
 struct AccountSession: Codable, Equatable {
     let token: String
     let expiresAt: TimeInterval
     let account: AccountIdentity
+    let refreshToken: String?
+    init(token: String, expiresAt: TimeInterval, account: AccountIdentity, refreshToken: String? = nil) {
+        self.token = token; self.expiresAt = expiresAt; self.account = account; self.refreshToken = refreshToken
+    }
     var isExpired: Bool { expiresAt <= Date().timeIntervalSince1970 }
 }
 
 enum AccountFailure: Error, Equatable {
     case unavailable, invalidCredentials, usernameUnavailable, invalidSession, tryLater
+    case emailNotConfirmed, invalidCode, weakPassword, registrationUnavailable, secureStore, logoutOffline, oauthCallback
     var textKey: String {
         switch self {
         case .unavailable: "accountUnavailable"
@@ -22,6 +31,13 @@ enum AccountFailure: Error, Equatable {
         case .usernameUnavailable: "accountUsernameUnavailable"
         case .invalidSession: "accountInvalidSession"
         case .tryLater: "accountTryLater"
+        case .emailNotConfirmed: "accountEmailNotConfirmed"
+        case .invalidCode: "accountInvalidCode"
+        case .weakPassword: "accountWeakPassword"
+        case .registrationUnavailable: "accountRegistrationUnavailable"
+        case .secureStore: "accountSecureStoreFailure"
+        case .logoutOffline: "accountLogoutOffline"
+        case .oauthCallback: "accountOAuthFailure"
         }
     }
 }
@@ -47,7 +63,7 @@ struct AccountConfiguration: Equatable {
     var origin: URL { URL(string: "http://127.0.0.1:\(port)")! }
 }
 
-private final class AccountRedirectGuard: NSObject, URLSessionTaskDelegate {
+final class AccountRedirectGuard: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -132,60 +148,210 @@ final class AccountClient {
     }
 }
 
-/// Test sessions live in memory only. Passwords and tokens are never written to
-/// preferences, the activity database, or exported planner records.
+/// Local test accounts use in-memory tokens only; configured cloud accounts
+/// persist server sessions in a project-specific macOS Keychain item.
 @MainActor
 final class AccountController: ObservableObject {
     let configuration: AccountConfiguration?
+    let project: SupabaseProject?
     private let client: AccountClient?
+    private let cloud: SupabaseAuthClient?
+    private let store: AccountSessionStore?
+    private var restored = false
     @Published private(set) var session: AccountSession?
     @Published private(set) var busy = false
     @Published private(set) var failure: AccountFailure?
+    @Published private(set) var confirmationEmail: String?
+    @Published private(set) var offline = false
+    @Published private(set) var persistent = true
+    @Published private(set) var resendNotice = false
 
-    init(configuration: AccountConfiguration?) {
-        self.configuration = configuration
-        client = configuration.map(AccountClient.init)
+    var isCloud: Bool { project != nil }
+    var telegramAvailable: Bool { project?.telegramEnabled == true }
+    var available: Bool { isCloud || configuration != nil }
+    var menuDetailKey: String {
+        guard session != nil else { return "accountLocal" }
+        if offline { return "accountOffline" }
+        return isCloud ? "accountCloudSignedIn" : "accountTestMode"
+    }
+
+    init(configuration: AccountConfiguration?, project: SupabaseProject? = nil,
+         cloudClient: SupabaseAuthClient? = nil, sessionStore: AccountSessionStore? = nil) {
+        self.project = project
+        self.configuration = project == nil ? configuration : nil
+        client = self.configuration.map(AccountClient.init)
+        cloud = project.map { cloudClient ?? SupabaseAuthClient(project: $0) }
+        store = project.map { sessionStore ?? KeychainAccountSessionStore(namespace: $0.namespace) }
+    }
+
+    func restore() async {
+        guard !restored, let store, !busy else { return }
+        restored = true
+        do {
+            session = try store.load()
+            if session != nil {
+                offline = true // not yet verified by the server
+                await refresh()
+            }
+        } catch { failure = .secureStore; persistent = false; restored = false }
+    }
+
+    func restoreOrRefresh() async {
+        if restored || !isCloud { await refresh() }
+        else { await restore() }
     }
 
     func authenticate(username: String, password: String, register: Bool) async {
-        guard let client, !busy, session == nil else { return }
+        guard available, !busy, session == nil else { return }
+        busy = true; failure = nil; resendNotice = false
+        defer { busy = false }
+        let identity = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            if let cloud {
+                if register {
+                    switch try await cloud.signUp(email: identity, password: password) {
+                    case .confirmationRequired: confirmationEmail = identity
+                    case .session(let new): accept(new)
+                    }
+                } else {
+                    accept(try await cloud.signIn(email: identity, password: password))
+                }
+            } else if let client {
+                session = try await client.authenticate(.init(username: identity, password: password), register: register)
+            }
+        } catch let error as AccountFailure {
+            if isCloud && error == .emailNotConfirmed { confirmationEmail = identity }
+            failure = error
+        } catch { failure = .unavailable }
+    }
+
+    func signInWithTelegram(openBrowser: (URL, String) async throws -> URL) async {
+        guard let cloud, telegramAvailable, !busy, session == nil else { return }
         busy = true; failure = nil
         defer { busy = false }
-        do { session = try await client.authenticate(.init(username: username, password: password), register: register) }
+        do {
+            let attempt = try cloud.startTelegram()
+            let callback = try await openBrowser(attempt.authorizationURL, SupabaseAuthClient.OAuthAttempt.callbackScheme)
+            accept(try await cloud.finishTelegram(attempt, callback: callback))
+        } catch is CancellationError {
+            // User canceled the system authentication session.
+        } catch let error as AccountFailure { failure = error }
+        catch { failure = .oauthCallback }
+    }
+
+    func confirm(code: String) async {
+        guard let cloud, let email = confirmationEmail, !busy else { return }
+        busy = true; failure = nil; resendNotice = false
+        defer { busy = false }
+        do { accept(try await cloud.verify(email: email, code: code)) }
         catch let error as AccountFailure { failure = error }
         catch { failure = .unavailable }
     }
 
+    func resendConfirmation() async {
+        guard let cloud, let email = confirmationEmail, !busy else { return }
+        busy = true; failure = nil; resendNotice = false
+        defer { busy = false }
+        do { try await cloud.resend(email: email); resendNotice = true }
+        catch let error as AccountFailure { failure = error }
+        catch { failure = .unavailable }
+    }
+
+    func cancelConfirmation() {
+        guard !busy else { return }
+        confirmationEmail = nil; resendNotice = false; failure = nil
+    }
+
+    private func accept(_ new: AccountSession) {
+        session = new; offline = false; confirmationEmail = nil; failure = nil; restored = true
+        if let store {
+            do { try store.save(new); persistent = true }
+            catch {
+                // Refuse to fall back to preferences. Remove stale rotating refresh
+                // credentials if possible; current verified session can work in RAM.
+                try? store.clear()
+                persistent = false; failure = .secureStore
+            }
+        }
+    }
+
     func refresh() async {
-        guard let client, let current = session, !busy else { return }
-        if current.isExpired { session = nil; failure = .invalidSession; return }
+        guard let current = session, !busy else { return }
+        if !isCloud && current.isExpired { session = nil; failure = .invalidSession; return }
         busy = true
         defer { busy = false }
         do {
-            let identity = try await client.profile(token: current.token)
-            guard identity == current.account else {
-                session = nil; failure = .invalidSession; return
+            if let cloud {
+                if current.expiresAt <= Date().timeIntervalSince1970 + 60 {
+                    accept(try await cloud.refresh(current))
+                } else {
+                    do {
+                        let identity = try await cloud.profile(token: current.token, provider: current.account.provider ?? "email")
+                        guard identity.id == current.account.id else { throw AccountFailure.invalidSession }
+                        if identity != current.account {
+                            accept(AccountSession(token: current.token, expiresAt: current.expiresAt,
+                                                  account: identity, refreshToken: current.refreshToken))
+                        }
+                        offline = false
+                        if persistent { failure = nil }
+                    } catch AccountFailure.invalidSession {
+                        // An access token may have expired or been revoked server-side.
+                        // Exactly one refresh attempt, serialized by busy.
+                        accept(try await cloud.refresh(current))
+                    }
+                }
+            } else if let client {
+                let identity = try await client.profile(token: current.token)
+                guard identity == current.account else { throw AccountFailure.invalidSession }
+                failure = nil
             }
-            failure = nil
         } catch let error as AccountFailure {
-            if error == .invalidSession { session = nil }
-            failure = error
+            if error == .invalidSession || error == .emailNotConfirmed {
+                do { try store?.clear(); session = nil; offline = false; failure = .invalidSession }
+                catch { offline = true; failure = .secureStore; persistent = false }
+            } else {
+                if isCloud { offline = true }
+                failure = error
+            }
         } catch is CancellationError {
             // Leaving settings cancels its refresh task, not the existing session.
-        } catch { failure = .unavailable }
+        } catch { if isCloud { offline = true }; failure = .unavailable }
     }
 
     func logout() async {
-        guard let client, let current = session, !busy else { return }
+        guard let current = session, !busy else { return }
         busy = true; failure = nil
         defer { busy = false }
-        do {
-            try await client.logout(token: current.token)
-            session = nil
-        } catch let error as AccountFailure {
-            if error == .invalidSession { session = nil }
-            failure = error
-        } catch { failure = .unavailable }
+        if let cloud {
+            // Clear secure local storage before claiming sign-out. Do not silently
+            // restore a cached credential after a failed deletion.
+            do { try store?.clear() }
+            catch { failure = .secureStore; persistent = false; return }
+            session = nil; offline = false; confirmationEmail = nil; persistent = true
+            do {
+                if current.isExpired {
+                    let renewed = try await cloud.refresh(current)
+                    try await cloud.logout(token: renewed.token)
+                } else {
+                    do { try await cloud.logout(token: current.token) }
+                    catch AccountFailure.invalidSession {
+                        // An access token rejection alone does not establish that
+                        // its refresh token was revoked. Try it once before saying
+                        // the server session is gone.
+                        let renewed = try await cloud.refresh(current)
+                        try await cloud.logout(token: renewed.token)
+                    }
+                }
+            } catch AccountFailure.invalidSession {
+                // Refresh credential no longer valid; local storage is gone.
+            } catch { failure = .logoutOffline }
+        } else if let client {
+            do { try await client.logout(token: current.token); session = nil }
+            catch let error as AccountFailure {
+                if error == .invalidSession { session = nil }
+                failure = error
+            } catch { failure = .unavailable }
+        }
     }
 
     func clearFailure() { failure = nil }

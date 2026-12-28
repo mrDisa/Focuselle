@@ -102,6 +102,7 @@ final class AppState: ObservableObject {
     let updates = UpdateController()
     let account: AccountController
     let catalog: DayCatalog
+    let accountBrandImage: NSImage?
     @Published var showsOnboarding = false
 
     func closeOnboarding() {
@@ -119,12 +120,20 @@ final class AppState: ObservableObject {
     }
 
     @Published var screen: Screen = .home {
-        didSet { if screen != .planner { plannerCatalogOpen = false } }
+        didSet { showsAccountAuth = false; if screen != .planner { plannerCatalogOpen = false } }
     }
+    @Published var showsAccountAuth = false
+
+    func openAccountProfile() {
+        if account.session == nil { showsAccountAuth = true }
+        else { openSettings(.account) }
+    }
+
     @Published private(set) var settingsArea: SettingsView.Area = .general
     @Published private(set) var settingsRequest = 0
 
     func openSettings(_ area: SettingsView.Area = .general) {
+        showsAccountAuth = false
         settingsArea = area
         settingsRequest += 1
         screen = .settings
@@ -187,9 +196,14 @@ final class AppState: ObservableObject {
     private var automaticGoalSelection = true
 
     init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main,
-         accountConfiguration: AccountConfiguration? = .development(ProcessInfo.processInfo.environment)) {
-        account = AccountController(configuration: accountConfiguration)
+         accountConfiguration: AccountConfiguration? = .development(ProcessInfo.processInfo.environment),
+         supabaseProject: SupabaseProject? = .configured(ProcessInfo.processInfo.environment),
+         cloudClient: SupabaseAuthClient? = nil, accountSessionStore: AccountSessionStore? = nil) {
+        account = AccountController(configuration: accountConfiguration, project: supabaseProject,
+                                    cloudClient: cloudClient, sessionStore: accountSessionStore)
         self.resourceBundle = resourceBundle
+        accountBrandImage = resourceBundle.url(forResource: "AppIconLight", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0) }
         self.databaseURL = storageURL
         self.defaults = defaults
         let decoder = JSONDecoder()
