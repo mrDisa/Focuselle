@@ -139,6 +139,32 @@ enum SyncMerge {
             return local != old && remote != old && local != remote
         })
     }
+    /// A remote task deletion also affects its subtasks and recorded references.
+    /// If one of those records was edited locally, do not advance the checkpoint
+    /// or let SQLite's FK cascade quietly erase that work. Both related records
+    /// must be part of the explicit conflict decision.
+    static func dependencyConflicts(base: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord], desired: [SyncKey: SyncRecord]) throws -> Set<SyncKey> {
+        var conflicts = Set<SyncKey>()
+        for (key, value) in current where value.payload != base[key]?.payload {
+            guard let raw = value.payload else { continue }
+            let parents: [SyncKey]
+            switch key.kind {
+            case .subtask:
+                parents = [SyncKey(kind: .task, id: try SyncCodec.decode(Subtask.self, raw).taskID)]
+            case .session:
+                let session = try SyncCodec.decode(FocusSession.self, raw)
+                parents = [session.taskID.map { SyncKey(kind: .task, id: $0) },
+                           session.goalID.map { SyncKey(kind: .goal, id: $0) }].compactMap { $0 }
+            case .goal:
+                parents = try SyncCodec.decode(SyncGoal.self, raw).taskIDs.map { SyncKey(kind: .task, id: $0) }
+            default: continue
+            }
+            for parent in parents where current[parent]?.payload != nil && desired[parent]?.payload == nil {
+                conflicts.insert(key); conflicts.insert(parent)
+            }
+        }
+        return conflicts
+    }
     static func merge(sent: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord],
                       latest: [SyncKey: SyncRecord]) -> [SyncKey: SyncRecord] {
         var result = current

@@ -238,7 +238,10 @@ Each record revision is checked by one authenticated RPC; deletes are durable
 null-payload tombstones. A conflict rejects the whole write batch and preserves
 local records. Explicit resolution keeps either local or server versions only
 for conflict keys; unrelated local edits survive. Triple divergence during network
-round trips is also a conflict. A later retry is idempotent if a request committed
+round trips is also a conflict. A remotely deleted task/goal with a locally edited
+subtask, recorded session or goal association is a related-record conflict, so a
+foreign-key cascade cannot silently erase the local work. Choosing the local side
+may explicitly restore the deleted parent; the server side retains the deletion. A later retry is idempotent if a request committed
 but its response was lost. Remote snapshots are verified before atomic SQLite
 apply with revision checkpoint; deleted task references are normalized using the
 existing foreign keys while history retains its recorded title. No account data
@@ -260,4 +263,6 @@ cloud records. No cloud migration is applied by the native development slice.
 Run `./scripts/test-account-sync.sh` for the real AppState two-device integration
 against injected HTTPS mocks and disposable SQLite/defaults. It tests explicit
 opt-in, copy versus clean guest, goal/task/session/visit/day snapshots, conflict
-resolution, tombstones, logout/disable scope isolation and concurrent changes.
+resolution, related-record conflict (new subtask and recorded time versus deleted
+parent), tombstones, logout/disable scope isolation, corrupted destination cache
+fail-closed handling and concurrent changes.

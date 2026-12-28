@@ -792,6 +792,13 @@ final class AppState: ObservableObject {
             if let scope = activeSyncScope { try opened.prepareAccountSync(scope) }
             try opened.pruneGoalActivity(now: Date())
             let restored = try SessionController(store: opened)
+            if controller == nil && storageError != nil {
+                let raw = defaults.data(forKey: syncDayKey)
+                let decoded = raw.flatMap { try? JSONDecoder().decode(DayBook.self, from: $0) }
+                dayError = catalog.items.isEmpty || (raw != nil && decoded == nil)
+                day = decoded ?? DayBook()
+                profileVisitDays = try activeSyncScope.map { try opened.syncVisits($0) } ?? Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
+            }
             store = opened
             controller = restored
             try reload()
@@ -850,6 +857,11 @@ final class AppState: ObservableObject {
         if activeSyncScope == scope { queueAccountSync(); return true }
         guard activeSyncScope == nil else { return false }
         do {
+            // Reject a corrupted account-local DayBook before even copying
+            // guest records into its cache (which remains untouched).
+            if let bytes = defaults.data(forKey: "dayBook.v1.sync." + scope.identifier) {
+                _ = try JSONDecoder().decode(DayBook.self, from: bytes)
+            }
             let target = try FocusStore(url: scope.databaseURL(near: guestURL))
             try target.prepareAccountSync(scope)
             if importExisting {
@@ -924,7 +936,8 @@ final class AppState: ObservableObject {
         let nextDay: DayBook
         if let bytes { nextDay = try JSONDecoder().decode(DayBook.self, from: bytes) } else { nextDay = DayBook() }
         let nextVisits = try scope.map { try opened.syncVisits($0) } ?? Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
-        _ = try opened.tasks(); _ = try opened.goals(); _ = try opened.sessions()
+        let nextTasks = try opened.tasks(), nextGoals = try opened.goals(), nextSessions = try opened.sessions()
+        let nextPresets = try opened.presets(), nextActivity = try opened.goalActivity(), nextPlans = try opened.dailyGoalPlans()
         activity.settleGoalRules()
         if let controller { try controller.pause(now: ProcessInfo.processInfo.systemUptime, date: Date()) }
         cancelAccountExchange()
@@ -934,7 +947,15 @@ final class AppState: ObservableObject {
         // day.didSet writes to the new scoped key only.
         dayError = catalog.items.isEmpty; day = nextDay
         profileVisitDays = nextVisits; lastFinishedFocus = nil
-        try reload(); sync(); storageError = nil
+        // All potentially throwing reads and the old-scope checkpoint succeeded
+        // above. Publish the new scope without a partially applied reload.
+        tasks = nextTasks; goals = nextGoals; sessions = nextSessions; presets = nextPresets
+        goalActivity = nextActivity; dailyGoalPlans = nextPlans
+        lastPlanUpdate = .distantPast
+        sync(); storageError = nil
+        // Today's aggregate is derived from these newly loaded records. Failure
+        // to persist that derivative should not undo or mix two valid scopes.
+        do { try refreshDailyGoalPlans() } catch { storageError = error.localizedDescription }
     }
     private func leaveAccountStorage() {
         cancelAccountExchange()
@@ -997,12 +1018,13 @@ final class AppState: ObservableObject {
                       next.revision != previous.revision || next.payload == previous.payload else { throw SyncFailure.invalid }
             }
             let current = try store.syncSnapshot(visits: store.syncVisits(scope))
-            let conflicts = Set(response.conflicts).union(SyncMerge.concurrentConflicts(sent: sent, current: current, latest: remote))
+            let desired = SyncMerge.merge(sent: sent, current: current, latest: remote)
+            let dependency = try SyncMerge.dependencyConflicts(base: base, current: current, desired: desired)
+            let conflicts = Set(response.conflicts).union(SyncMerge.concurrentConflicts(sent: sent, current: current, latest: remote)).union(dependency)
             if !conflicts.isEmpty {
                 pendingSyncConflict = (remote, conflicts); accountSyncConflictCount = conflicts.count
                 accountSyncStatus = .conflict; return
             }
-            let desired = SyncMerge.merge(sent: sent, current: current, latest: remote)
             try store.applyAccountSync(desired, remote: remote, scope: scope)
             profileVisitDays = try store.syncVisits(scope)
             try reload(); sync(); accountSyncLastSync = .now; accountSyncStatus = .synced

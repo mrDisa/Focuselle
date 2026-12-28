@@ -89,12 +89,35 @@ final class AccountSyncMock: URLProtocol {
         precondition(b.goals[0].title == "Local B" && b.accountSyncConflictCount == 1)
         precondition(b.resolveAccountSyncConflict(keepingLocal: false))
         try await wait { b.accountSyncStatus == .synced && b.goals[0].title == "Remote A" }
+        // A stale device creates a child + an explicit recorded-time entry while
+        // the other device deletes their parent. Do not lose either local row to
+        // SQLite's FK cascade; require explicit local-vs-remote decision.
+        let bScope = SyncScope(project: project, session: b.account.session!)!
+        let bAccountStore = try FocusStore(url: bScope.databaseURL(near: temp.appendingPathComponent("B/guest.sqlite")))
+        let child = Subtask(taskID: task.id, title: "Unsynced child")
+        try bAccountStore.saveSubtask(child)
+        try bAccountStore.recordTaskTime(taskID: task.id, totalSeconds: 120, goal: b.goals[0], complete: false)
+        a.deleteTask(a.tasks[0])
+        try await wait { a.accountSyncStatus == .synced && AccountSyncMock.rows["Bearer test_access_token"]?[SyncKey(kind:.task,id:task.id)]?.payload == nil }
+        b.syncAccountNow(); try await wait { b.accountSyncStatus == .conflict }
+        precondition(b.accountSyncConflictCount >= 3)
+        precondition(try! bAccountStore.tasks().first?.id == task.id && bAccountStore.subtasks(taskID: task.id).first?.id == child.id)
+        precondition(try! bAccountStore.sessions().contains { $0.taskID == task.id && $0.focusSeconds == 120 })
+        precondition(b.resolveAccountSyncConflict(keepingLocal: true))
+        try await wait { b.accountSyncStatus == .synced && AccountSyncMock.rows["Bearer test_access_token"]?[SyncKey(kind:.task,id:task.id)]?.payload != nil }
+        a.syncAccountNow(); try await wait { a.accountSyncStatus == .synced && a.tasks.first?.id == task.id }
+        precondition(a.sessions.contains { $0.focusSeconds == 120 })
         a.deleteTask(a.tasks[0]); try await wait { a.accountSyncStatus == .synced && AccountSyncMock.rows["Bearer test_access_token"]?[SyncKey(kind: .task,id: task.id)]?.payload == nil }
         b.syncAccountNow(); try await wait { b.accountSyncStatus == .synced && b.tasks.isEmpty }
-        precondition(b.goals[0].taskIDs.isEmpty && b.sessions.count == 1)
+        precondition(b.goals[0].taskIDs.isEmpty && b.sessions.count == 2)
         // Guest datasets are restored exactly, not mixed with account records.
         b.disableAccountSync()
         precondition(!b.accountSyncEnabled && b.tasks.map(\.title) == ["Guest B private"] && b.goals.isEmpty)
+        let corruptKey = "dayBook.v1.sync." + bScope.identifier
+        bDefaults.set(Data("not-json".utf8), forKey: corruptKey)
+        precondition(!b.enableAccountSync(importExisting: false))
+        precondition(!b.accountSyncEnabled && b.tasks.map(\.title) == ["Guest B private"] && bDefaults.data(forKey: corruptKey) == Data("not-json".utf8))
+        bDefaults.removeObject(forKey: corruptKey)
         await a.account.logout(); try await wait { !a.accountSyncEnabled }
         precondition(a.tasks.map(\.title) == ["Guest A task"] && a.goals.first?.applicationIDs == ["private.application"])
         let key = SyncKey(kind: .goal, id: goal.id)
