@@ -15,17 +15,19 @@ final class SupabaseAuthMock: URLProtocol {
     static var expiry: TimeInterval = 3600
     static var revoked = false
     static var expectedChallenge: String?
+    static var oauthResponseProvider = "custom:telegram"
+    static let botID = "675f97fc-95ad-45c1-8a67-238a45f88357"
     static var pictureURL: String?
 
     static func reset() {
         handler = nil; networkUnavailable = false; provider = "email"
-        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil
+        lastRefresh = "refresh_test_1"; expiry = 3600; revoked = false; expectedChallenge = nil; pictureURL = nil; oauthResponseProvider = "custom:telegram"
     }
     static func json(_ value: [String: Any]) -> Data {
         try! JSONSerialization.data(withJSONObject: value)
     }
     static func user(provider: String) -> [String: Any] {
-        var user: [String: Any] = ["id": id, "app_metadata": ["provider": provider, "providers": [provider]]]
+        var user: [String: Any] = ["id": provider == "custom:telegram-bot" ? botID : id, "app_metadata": ["provider": provider, "providers": [provider]]]
         if provider == "email" {
             user["email"] = email
             user["email_confirmed_at"] = "2026-12-28T15:00:00Z"
@@ -90,7 +92,7 @@ final class SupabaseAuthMock: URLProtocol {
                         .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
                         .replacingOccurrences(of: "=", with: "")
                     precondition(challenge == Self.expectedChallenge, "PKCE verifier must match the browser attempt")
-                    Self.provider = "custom:telegram"
+                    Self.provider = Self.oauthResponseProvider
                     result = (200, Self.session(provider: Self.provider))
                 } else if grant == "refresh_token" {
                     precondition(Set(fields.keys) == ["refresh_token"])

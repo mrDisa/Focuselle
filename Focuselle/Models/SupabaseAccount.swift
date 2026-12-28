@@ -5,13 +5,28 @@ import LocalAuthentication
 
 /// Public, project-scoped configuration. A service-role/secret key is never accepted.
 /// Hosted Focuselle projects only: no arbitrary redirects, hosts or HTTP credentials.
+enum TelegramLoginProvider: String {
+    case official = "custom:telegram"
+    case bot = "custom:telegram-bot"
+
+    static func matches(_ provider: String?) -> Bool {
+        provider == official.rawValue || provider == bot.rawValue
+    }
+}
+
 struct SupabaseProject: Equatable {
     let origin: URL
     let publicKey: String
     let telegramEnabled: Bool
+    let telegramBotEnabled: Bool
+    var primaryTelegramProvider: TelegramLoginProvider { telegramBotEnabled ? .bot : .official }
+
+    func permits(_ provider: TelegramLoginProvider) -> Bool {
+        provider == .bot ? telegramBotEnabled : telegramEnabled
+    }
     var namespace: String { "dev.focuselle.auth." + origin.host! }
 
-    init?(url: String, key: String, telegramEnabled: Bool = false) {
+    init?(url: String, key: String, telegramEnabled: Bool = false, telegramBotEnabled: Bool = false) {
         guard let components = URLComponents(string: url),
               components.scheme == "https",
               let host = components.host,
@@ -24,6 +39,7 @@ struct SupabaseProject: Equatable {
         origin = canonical
         publicKey = key
         self.telegramEnabled = telegramEnabled
+        self.telegramBotEnabled = telegramBotEnabled
     }
 
     static func configured(_ environment: [String: String], bundle: Bundle = .main) -> Self? {
@@ -32,11 +48,13 @@ struct SupabaseProject: Equatable {
         if environment["FOCUSELLE_SUPABASE_URL"] != nil || environment["FOCUSELLE_SUPABASE_PUBLISHABLE_KEY"] != nil {
             return Self(url: environment["FOCUSELLE_SUPABASE_URL"] ?? "",
                         key: environment["FOCUSELLE_SUPABASE_PUBLISHABLE_KEY"] ?? "",
-                        telegramEnabled: environment["FOCUSELLE_TELEGRAM_ENABLED"] == "1")
+                        telegramEnabled: environment["FOCUSELLE_TELEGRAM_ENABLED"] == "1",
+                        telegramBotEnabled: environment["FOCUSELLE_TELEGRAM_BOT_ENABLED"] == "1")
         }
         guard let url = bundle.object(forInfoDictionaryKey: "FocuselleSupabaseURL") as? String,
               let key = bundle.object(forInfoDictionaryKey: "FocuselleSupabasePublishableKey") as? String else { return nil }
-        return Self(url: url, key: key, telegramEnabled: bundle.object(forInfoDictionaryKey: "FocuselleTelegramEnabled") as? Bool == true)
+        return Self(url: url, key: key, telegramEnabled: bundle.object(forInfoDictionaryKey: "FocuselleTelegramEnabled") as? Bool == true,
+                    telegramBotEnabled: bundle.object(forInfoDictionaryKey: "FocuselleTelegramBotEnabled") as? Bool == true)
     }
 
     private static func isPublic(_ key: String, host: String) -> Bool {
@@ -129,6 +147,7 @@ final class SupabaseAuthClient {
     struct OAuthAttempt {
         let authorizationURL: URL
         fileprivate let verifier: String
+        fileprivate let provider: TelegramLoginProvider
         static let callbackScheme = "dev.focuselle.auth"
         static let callbackURL = URL(string: "dev.focuselle.auth://signin/callback")!
         static func code(from callback: URL) throws -> String {
@@ -145,8 +164,9 @@ final class SupabaseAuthClient {
         }
     }
 
-    func startTelegram() throws -> OAuthAttempt {
-        guard project.telegramEnabled else { throw AccountFailure.registrationUnavailable }
+    func startTelegram(provider requested: TelegramLoginProvider? = nil) throws -> OAuthAttempt {
+        let provider = requested ?? project.primaryTelegramProvider
+        guard project.permits(provider) else { throw AccountFailure.registrationUnavailable }
         let verifier = try self.verifier()
         guard var url = URLComponents(url: project.origin.appendingPathComponent("auth/v1/authorize"),
                                       resolvingAgainstBaseURL: false) else { throw AccountFailure.unavailable }
@@ -154,21 +174,21 @@ final class SupabaseAuthClient {
         // validation; the native browser session accepts only its callback and
         // exchanges the code with the secret verifier held in this attempt.
         url.queryItems = [
-            .init(name: "provider", value: "custom:telegram"),
+            .init(name: "provider", value: provider.rawValue),
             .init(name: "scopes", value: "openid profile"),
             .init(name: "redirect_to", value: OAuthAttempt.callbackURL.absoluteString),
             .init(name: "code_challenge", value: try challenge(for: verifier)),
             .init(name: "code_challenge_method", value: "s256")
         ]
         guard let endpoint = url.url else { throw AccountFailure.unavailable }
-        return OAuthAttempt(authorizationURL: endpoint, verifier: verifier)
+        return OAuthAttempt(authorizationURL: endpoint, verifier: verifier, provider: provider)
     }
 
     func finishTelegram(_ attempt: OAuthAttempt, callback: URL) async throws -> AccountSession {
         let code = try OAuthAttempt.code(from: callback)
         let data = try await request("token", query: [.init(name: "grant_type", value: "pkce")],
                                      body: ["auth_code": code, "code_verifier": attempt.verifier])
-        return try decodeSession(data, email: nil, provider: "custom:telegram")
+        return try decodeSession(data, email: nil, provider: attempt.provider.rawValue)
     }
 
     func signUp(email: String, password: String) async throws -> SupabaseSignupResult {
@@ -259,7 +279,7 @@ final class SupabaseAuthClient {
 
         func identity(provider: String) throws -> AccountIdentity {
             guard UUID(uuidString: id) != nil else { throw AccountFailure.invalidSession }
-            if provider == "custom:telegram" {
+            if TelegramLoginProvider.matches(provider) {
                 // App metadata is managed by Auth, unlike editable user metadata.
                 guard app_metadata?.provider == provider || app_metadata?.providers?.contains(provider) == true
                 else { throw AccountFailure.invalidSession }

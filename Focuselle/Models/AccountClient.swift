@@ -9,7 +9,7 @@ struct AccountIdentity: Codable, Equatable {
     let pictureURL: URL?
     init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil) {
         self.id = id; self.username = username; self.provider = provider
-        self.pictureURL = provider == "custom:telegram" ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
+        self.pictureURL = TelegramLoginProvider.matches(provider) ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
     }
 }
 
@@ -177,7 +177,9 @@ final class AccountController: ObservableObject {
     @Published private(set) var resendNotice = false
 
     var isCloud: Bool { project != nil }
-    var telegramAvailable: Bool { project?.telegramEnabled == true }
+    var telegramAvailable: Bool { project?.telegramEnabled == true || project?.telegramBotEnabled == true }
+    var telegramBotAvailable: Bool { project?.telegramBotEnabled == true }
+    var officialTelegramAvailable: Bool { project?.telegramEnabled == true }
     var available: Bool { isCloud || configuration != nil }
     var menuDetailKey: String {
         guard session != nil else { return "accountLocal" }
@@ -244,12 +246,12 @@ final class AccountController: ObservableObject {
         } catch { failure = .unavailable }
     }
 
-    func signInWithTelegram(openBrowser: (URL, String) async throws -> URL) async {
+    func signInWithTelegram(provider: TelegramLoginProvider? = nil, openBrowser: (URL, String) async throws -> URL) async {
         guard let cloud, telegramAvailable, !busy, session == nil else { return }
         busy = true; failure = nil
         defer { busy = false }
         do {
-            let attempt = try cloud.startTelegram()
+            let attempt = try cloud.startTelegram(provider: provider)
             let callback = try await openBrowser(attempt.authorizationURL, SupabaseAuthClient.OAuthAttempt.callbackScheme)
             try Task.checkCancellation()
             let new = try await cloud.finishTelegram(attempt, callback: callback)
@@ -309,7 +311,7 @@ final class AccountController: ObservableObject {
     /// Only call after a server-verified session/profile. Photos remain an
     /// in-memory decoration, never a credential or a productivity export.
     private func updateAvatar(_ identity: AccountIdentity) {
-        guard identity.provider == "custom:telegram", let client = avatarClient,
+        guard TelegramLoginProvider.matches(identity.provider), let client = avatarClient,
               let url = TelegramAvatarURL.validated(identity.pictureURL?.absoluteString)
         else { clearAvatar(); return }
 

@@ -77,11 +77,15 @@ For a development process set:
 - `FOCUSELLE_SUPABASE_PUBLISHABLE_KEY`: project publishable key (legacy anon JWT
   accepted only if its role and project ref match).
 - `FOCUSELLE_TELEGRAM_ENABLED=1`: set only after the Telegram provider is configured
-  and tested. Otherwise its primary button is disabled honestly.
+  and tested. Otherwise its button is disabled honestly.
+- `FOCUSELLE_TELEGRAM_BOT_ENABLED=1`: opt in only after configuring and end-to-end testing
+  the independent `custom:telegram-bot` provider. The same native PKCE flow uses that
+  provider as primary; regular `custom:telegram` stays available if enabled. No
+  auto-linking or fallback between identities is performed.
 
 For a signed Finder-launchable app the equivalent optional Info.plist keys are
 `FocuselleSupabaseURL`, `FocuselleSupabasePublishableKey`, and Boolean
-`FocuselleTelegramEnabled`. Configure them before signing; this change adds no real
+`FocuselleTelegramEnabled`, `FocuselleTelegramBotEnabled`. Configure them before signing; this change adds no real
 values. **Never** bundle a service_role or secret API key, Telegram bot token, OIDC
 client secret or private credential. The client rejects non-HTTPS and non-project hosts
 and refuses elevated keys.

@@ -81,6 +81,47 @@ struct SupabaseAuthTests {
         SupabaseAuthMock.networkUnavailable = true
         await telegram.logout()
         precondition(telegram.session == nil && store.value == nil && telegram.failure == .logoutOffline)
+        // Bot login is a separate, opt-in OAuth identity; never silently relabel
+        // an official token response as a bot account or replace an existing session.
+        SupabaseAuthMock.reset()
+        let both = SupabaseProject(url: project.origin.absoluteString, key: project.publicKey,
+                                   telegramEnabled: true, telegramBotEnabled: true)!
+        let botOnly = SupabaseProject(url: project.origin.absoluteString, key: project.publicKey,
+                                      telegramBotEnabled: true)!
+        precondition(project.primaryTelegramProvider == .official && !project.telegramBotEnabled)
+        precondition(botOnly.primaryTelegramProvider == .bot && !botOnly.permits(.official))
+        let configuration = SupabaseProject.configured(["FOCUSELLE_SUPABASE_URL": project.origin.absoluteString,
+            "FOCUSELLE_SUPABASE_PUBLISHABLE_KEY": project.publicKey, "FOCUSELLE_TELEGRAM_BOT_ENABLED": "1"])!
+        precondition(configuration.telegramBotEnabled && !configuration.telegramEnabled)
+        do { _ = try client.startTelegram(provider: .bot); fatalError("Bot default enabled") }
+        catch AccountFailure.registrationUnavailable {}
+        let botClient = SupabaseAuthClient(project: both, protocolClasses: [SupabaseAuthMock.self])
+        let botStore = MemoryAccountSessionStore()
+        let bot = AccountController(configuration: nil, project: both, cloudClient: botClient, sessionStore: botStore)
+        func browser(_ url: URL, _ scheme: String, expect: String) throws -> URL {
+            let fields = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
+            precondition(fields["provider"] == expect && fields["code_challenge"]?.count == 43)
+            SupabaseAuthMock.expectedChallenge = fields["code_challenge"]
+            return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
+        }
+        // Wrong provider response fails before persistence.
+        await bot.signInWithTelegram { url, scheme in try browser(url, scheme, expect: "custom:telegram-bot") }
+        precondition(bot.failure == .invalidSession && bot.session == nil && botStore.value == nil)
+        SupabaseAuthMock.oauthResponseProvider = "custom:telegram-bot"
+        await bot.signInWithTelegram { url, scheme in try browser(url, scheme, expect: "custom:telegram-bot") }
+        precondition(bot.session?.account.provider == "custom:telegram-bot" && bot.session?.account.id == SupabaseAuthMock.botID)
+        let botSession = bot.session
+        await bot.signInWithTelegram(provider: .official) { _, _ in fatalError("Opened login while signed in") }
+        precondition(bot.session == botSession)
+        await bot.refresh()
+        precondition(bot.session?.account.provider == "custom:telegram-bot" && !bot.offline)
+        await bot.logout()
+        SupabaseAuthMock.reset()
+        await bot.signInWithTelegram(provider: .official) { url, scheme in try browser(url, scheme, expect: "custom:telegram") }
+        precondition(bot.session?.account.provider == "custom:telegram" && bot.session?.account.id == SupabaseAuthMock.id)
+        precondition(bot.session?.account.id != botSession?.account.id)
+        await bot.logout()
+        print("PASS: explicit bot opt-in, independent provider identity, mismatch rejection, official fallback and no session replacement")
         print("PASS: mock HTTPS email/OTP, Keychain contract, rotation, offline, scoped logout, Telegram PKCE and strict callback validation")
     }
 }

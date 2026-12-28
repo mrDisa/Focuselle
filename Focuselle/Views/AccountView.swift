@@ -10,15 +10,19 @@ struct AccountView: View {
     var authPage = false
     @AccountViewState<Bool> private var showEmail = false
     @AccountViewState<Bool> private var registering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var activeField: CredentialField?
+    private enum CredentialField: Hashable { case identity, password, confirmation, code }
     @AccountViewState<String> private var username = ""
     @AccountViewState<String> private var password = ""
     @AccountViewState<String> private var confirmation = ""
     @AccountViewState<String> private var code = ""
     @AccountViewState<Task<Void, Never>?> private var authTask = nil
     init(state: AppState, account: AccountController, palette: FocusPalette, authPage: Bool = false,
-         initialEmail: Bool = false) {
+         initialEmail: Bool = false, initialRegister: Bool = false) {
         self.state = state; self.account = account; self.palette = palette; self.authPage = authPage
         _showEmail = AccountViewState(initialValue: initialEmail)
+        _registering = AccountViewState(initialValue: initialRegister)
     }
     private var valid: Bool {
         let identity = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,16 +45,18 @@ struct AccountView: View {
     var body: some View {
         SettingsSection(palette: palette) {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 12) {
+                if !(authPage && (showEmail || account.confirmationEmail != nil) && account.session == nil) {
+                    HStack(alignment: .top, spacing: 12) {
                     ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 38)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(state.text(titleKey)).font(.system(size: 16, weight: .semibold))
                         Text(state.text(detailKey)).font(.callout).foregroundStyle(palette.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    }
                 }
                 if account.available {
-                    Divider()
+                    if !(authPage && (showEmail || account.confirmationEmail != nil) && account.session == nil) { Divider() }
                     if let session = account.session {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(session.account.username).font(.system(size: 19, weight: .medium))
@@ -103,10 +109,14 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: 14) {
             if showEmail {
                 Button {
-                    showEmail = false; password = ""; confirmation = ""; account.clearFailure()
+                    activeField = nil; password = ""; confirmation = ""; account.clearFailure()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { showEmail = false }
                 } label: {
                     Label(state.text("accountAuthBack"), systemImage: "chevron.left")
-                }.buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.secondary)
+                        .frame(minHeight: 34, alignment: .leading)
+                }.buttonStyle(.plain).disabled(account.busy)
                 credentialsForm
             } else {
                 Button {
@@ -128,9 +138,28 @@ struct AccountView: View {
                 .buttonStyle(FocusPressStyle()).disabled(!account.telegramAvailable || account.busy)
                 if !account.telegramAvailable {
                     Text(state.text("accountTelegramUnavailable")).font(.caption).foregroundStyle(palette.secondary)
+                } else if account.telegramBotAvailable {
+                    Text(state.text("accountTelegramBotHint"))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    if account.officialTelegramAvailable {
+                        Button {
+                            authTask = Task {
+                                await account.signInWithTelegram(provider: .official) { url, scheme in
+                                    try await TelegramBrowserLogin().authenticate(url, scheme: scheme)
+                                }
+                            }
+                        } label: {
+                            Text(state.text("accountTelegramOfficial"))
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(palette.ink)
+                        .disabled(account.busy)
+                    }
                 }
                 Button {
-                    showEmail = true; account.clearFailure()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { showEmail = true }
+                    account.clearFailure()
                 } label: {
                     HStack(spacing: 9) {
                         Image(systemName: account.isCloud ? "envelope" : "person.crop.circle")
@@ -148,26 +177,87 @@ struct AccountView: View {
         }
     }
 
+    private func modeButton(_ key: String, register: Bool) -> some View {
+        Button {
+            guard registering != register else { return }
+            activeField = nil; password = ""; confirmation = ""; account.clearFailure()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { registering = register }
+        } label: {
+            Text(state.text(key)).font(.system(size: 13, weight: registering == register ? .semibold : .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(registering == register ? palette.ink : palette.secondary)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .padding(.horizontal, 4)
+                .background(registering == register ? palette.panel : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .overlay {
+                    if registering == register {
+                        RoundedRectangle(cornerRadius: 9).strokeBorder(palette.border, lineWidth: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FocusPressStyle())
+        .accessibilityAddTraits(registering == register ? .isSelected : [])
+    }
+
+    private func credentialInput(_ key: String, field: CredentialField, value: Binding<String>, secure: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(state.text(key)).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.ink)
+                .accessibilityHidden(true)
+            Group {
+                if secure {
+                    SecureField("", text: value)
+                } else {
+                    TextField("", text: value)
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(.system(size: field == .code ? 19 : 15, weight: .regular, design: field == .code ? .monospaced : .default))
+            .foregroundStyle(palette.ink)
+            .tint(palette.ink)
+            .focused($activeField, equals: field)
+            .accessibilityLabel(state.text(key))
+            .padding(.horizontal, 13).frame(minHeight: 46)
+            .frame(maxWidth: .infinity)
+            .background(palette.selected, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(activeField == field ? palette.ink : palette.border, lineWidth: activeField == field ? 1.4 : 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
     private var credentialsForm: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("", selection: $registering) {
-                Text(state.text("accountSignIn")).tag(false)
-                Text(state.text("accountRegister")).tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
-                .accessibilityLabel(state.text("accountMethod"))
-                .onChange(of: registering) { _, _ in password = ""; confirmation = ""; account.clearFailure() }
-            TextField(state.text(account.isCloud ? "accountEmail" : "accountUsername"), text: $username)
-                .textFieldStyle(.roundedBorder)
-            SecureField(state.text("accountPassword"), text: $password)
-                .textFieldStyle(.roundedBorder)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.text(registering ? "accountRegister" : "accountSignIn"))
+                .font(.system(size: 24, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 4) {
+                modeButton("accountSignIn", register: false)
+                modeButton("accountRegister", register: true)
+            }
+            .padding(4)
+            .background(palette.selected, in: RoundedRectangle(cornerRadius: 13))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(state.text("accountMethod"))
+            credentialInput(account.isCloud ? "accountEmail" : "accountUsername", field: .identity, value: $username)
+            credentialInput("accountPassword", field: .password, value: $password, secure: true)
             if registering {
-                SecureField(state.text("accountConfirmPassword"), text: $confirmation).textFieldStyle(.roundedBorder)
+                credentialInput("accountConfirmPassword", field: .confirmation, value: $confirmation, secure: true)
             }
             if registering || !account.isCloud {
                 Text(state.text(account.isCloud ? "accountCloudInputHint" : "accountInputHint"))
                     .font(.caption).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if registering && !confirmation.isEmpty && password != confirmation {
+                Label(state.text("accountPasswordMismatch"), systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(palette.ink)
             }
             primaryButton(registering ? "accountRegister" : "accountSignIn", enabled: valid) {
+                activeField = nil
                 let identity = username, enteredPassword = password, create = registering
                 password = ""; confirmation = ""
                 authTask = Task { await account.authenticate(username: identity, password: enteredPassword, register: create) }
@@ -176,33 +266,42 @@ struct AccountView: View {
     }
 
     private func confirmationForm(_ email: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(state.text("accountVerifyTitle")).font(.system(size: 17, weight: .semibold))
+        VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: "envelope.badge.shield.half.filled")
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(palette.ink)
+            Text(state.text("accountVerifyTitle")).font(.system(size: 24, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
             Text(email).font(.system(size: 14, weight: .medium)).textSelection(.enabled)
             Text(state.text("accountVerifyDetail")).font(.callout).foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            TextField(state.text("accountOTP"), text: $code).textFieldStyle(.roundedBorder)
+            credentialInput("accountOTP", field: .code, value: $code)
                 .onChange(of: code) { _, new in code = String(new.filter { $0.isASCII && $0.isNumber }.prefix(6)) }
             primaryButton("accountVerify", enabled: SupabaseCredentials.otpValid(code)) {
-                let token = code; code = ""
+                activeField = nil; let token = code; code = ""
                 authTask = Task { await account.confirm(code: token) }
             }
             if account.resendNotice {
                 Text(state.text("accountResendNotice")).font(.caption).foregroundStyle(palette.secondary)
             }
             Button(state.text("accountResend")) { authTask = Task { await account.resendConfirmation() } }
+                .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 36)
             Button(state.text("accountReturnToSignIn")) {
-                username = email; registering = false; code = ""; account.cancelConfirmation()
+                activeField = nil; username = email; registering = false; code = ""; showEmail = true; account.cancelConfirmation()
             }
+            .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.secondary)
+            .frame(maxWidth: .infinity, minHeight: 32)
         }.disabled(account.busy)
     }
 
     private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(state.text(title)).font(.system(size: 13, weight: .semibold))
+            Text(state.text(title)).font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(palette.buttonInk)
-                .padding(.horizontal, 18).frame(height: 34)
-                .background(palette.accent, in: RoundedRectangle(cornerRadius: 9))
+                .padding(.horizontal, 18).frame(maxWidth: .infinity, minHeight: 46)
+                .background(palette.accent, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
         }
         .buttonStyle(FocusPressStyle())
         .disabled(account.busy || !enabled)
@@ -216,6 +315,7 @@ struct AccountAuthPage: View {
     @ObservedObject var account: AccountController
     let palette: FocusPalette
     var initialEmail = false
+    var initialRegister = false
     var initial = false
 
     private func leave() {
@@ -258,7 +358,7 @@ struct AccountAuthPage: View {
                         Text(state.text("accountWelcomeDetail")).font(.callout)
                             .foregroundStyle(palette.secondary).multilineTextAlignment(.center)
                     }
-                    AccountView(state: state, account: account, palette: palette, authPage: true, initialEmail: initialEmail)
+                    AccountView(state: state, account: account, palette: palette, authPage: true, initialEmail: initialEmail, initialRegister: initialRegister)
                         .frame(maxWidth: 430)
                     if !initial {
                         Button(state.text("accountContinueLocal"), action: leave)
@@ -290,6 +390,7 @@ struct AccountProfilePage: View {
     private var providerLabel: String {
         switch account.session?.account.provider {
         case "custom:telegram": return "Telegram"
+        case "custom:telegram-bot": return state.text("accountTelegramBotMethod")
         case "email": return state.text("accountEmail")
         default: return state.text(account.session == nil ? "accountLocal" : "accountTestMode")
         }
@@ -320,7 +421,7 @@ struct AccountProfilePage: View {
                 SettingsSection(title: state.text("accountTitle"), palette: palette) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Image(systemName: account.session?.account.provider == "custom:telegram" ? "paperplane" : "person.crop.circle")
+                            Image(systemName: TelegramLoginProvider.matches(account.session?.account.provider) ? "paperplane" : "person.crop.circle")
                                 .font(.system(size: 16)).foregroundStyle(palette.secondary)
                             Text(state.text("accountProfileMethod")).font(.system(size: 14, weight: .medium))
                             Spacer(minLength: 4)
@@ -467,7 +568,7 @@ struct ProfileAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(identity == nil ? palette.selected : palette.accent)
-            if identity?.provider == "custom:telegram", let image {
+            if TelegramLoginProvider.matches(identity?.provider), let image {
                 Image(decorative: image, scale: 1)
                     .resizable().scaledToFill()
                     .frame(width: size, height: size)

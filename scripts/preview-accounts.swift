@@ -127,6 +127,14 @@ struct AccountPreview {
                                          palette: FocusPalette(phase: .focus, dark: false), initialEmail: true),
                          size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("email-sign-in.png"))
+        try await render(AccountAuthPage(state: online, account: online.account,
+                                         palette: FocusPalette(phase: .focus, dark: true), initialEmail: true),
+                         size: CGSize(width: 340, height: 700),
+                         to: output.appendingPathComponent("email-sign-in-compact-dark.png"), dark: true)
+        try await render(AccountAuthPage(state: online, account: online.account,
+                                         palette: FocusPalette(phase: .focus, dark: true), initialEmail: true, initialRegister: true),
+                         size: CGSize(width: 940, height: 820),
+                         to: output.appendingPathComponent("email-register-dark.png"), dark: true)
         await online.account.authenticate(username: SupabaseAuthMock.email, password: "temporary-test-password", register: true)
         precondition(online.account.confirmationEmail != nil)
         try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 760),
