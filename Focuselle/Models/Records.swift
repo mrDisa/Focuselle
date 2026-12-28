@@ -293,7 +293,7 @@ struct ReportRange: Equatable {
 }
 
 
-struct DailyGoalPlan: Identifiable, Equatable {
+struct DailyGoalPlan: Identifiable, Equatable, Codable {
     var day: String
     var goalID: String
     var title: String
