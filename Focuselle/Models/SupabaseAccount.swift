@@ -175,7 +175,7 @@ final class SupabaseAuthClient {
         // exchanges the code with the secret verifier held in this attempt.
         url.queryItems = [
             .init(name: "provider", value: provider.rawValue),
-            .init(name: "scopes", value: "openid profile"),
+            .init(name: "scopes", value: provider == .bot ? "profile" : "openid profile"),
             .init(name: "redirect_to", value: OAuthAttempt.callbackURL.absoluteString),
             .init(name: "code_challenge", value: try challenge(for: verifier)),
             .init(name: "code_challenge_method", value: "s256")

@@ -101,6 +101,7 @@ struct SupabaseAuthTests {
         func browser(_ url: URL, _ scheme: String, expect: String) throws -> URL {
             let fields = Dictionary(uniqueKeysWithValues: URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
             precondition(fields["provider"] == expect && fields["code_challenge"]?.count == 43)
+            precondition(fields["scopes"] == (expect == "custom:telegram-bot" ? "profile" : "openid profile"))
             SupabaseAuthMock.expectedChallenge = fields["code_challenge"]
             return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
         }
