@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import * as c from "../pwa/account-sync.js";
+const item={id:"test",category:"work",resource:"none",minutes:30,energy:1,name:"Learn"};
+const G="33333333-3333-3333-3333-333333333333";
+const S="44444444-4444-4444-4444-444444444444";
+const today=new Date().toDateString();
+const row=(kind,id,value,revision=0)=>({kind,id,payload:value===null?null:c.payload(value),revision});
+const state=()=>({own:[],plans:[],goals:[],habits:[],history:[],favorites:[],hidden:[],cloud:{dayBase:[],focusBase:[],assignments:[],focusRecords:[]}});
+let base=state();base.own=[item];base.plans=[{id:"p1",date:today,time:"09:00",item}];base.habits=[{item,checks:[today]}];base.goals=[{item,target:60,cloudID:G}];base.history=[{id:S,item,start:Date.now(),elapsed:300000,focus:true,activity:true,finished:true,complete:true,sessionID:"group1",planID:"p1"}];
+const first=c.snapshots(base,[]);assert.equal(first.day.size,6);assert.equal(first.focus.size,3);
+assert(first.day.has("focusLink\0"+S));assert(first.focus.has("session\0"+S));
+let remote={day:new Map([...first.day].map(([k,v])=>[k,{...v,revision:1}])),focus:new Map([...first.focus].map(([k,v])=>[k,{...v,revision:1}]))};
+let round=c.applySnapshots(state(),remote.day,remote.focus,[]);
+const second=c.snapshots(round,[]);
+assert.equal(c.mutations(second.day,remote.day).length,0);
+assert.equal(c.mutations(second.focus,remote.focus).length,0);
+assert.equal(round.history.length,1);assert.equal(round.history[0].planID,"p1");assert.equal(round.history[0].elapsed,300000);
+assert.equal(round.plans[0].actual,5);
+const newLocal=row("plan","phone",{id:"phone",item,day:"2026-12-29"});
+const newRemote=row("plan","mac",{id:"mac",item,day:"2026-12-30"},1);
+const local=new Map(remote.day);local.set("plan\0phone",newLocal);
+const newer=new Map(remote.day);newer.set("plan\0mac",newRemote);newer.set("plan\0phone",{...newLocal,revision:1});
+const merged=c.reconcile(local,local,remote.day,{records:[...newer.values()],conflicts:[]},c.mutations(local,remote.day),c.dayKinds);
+assert.equal(merged.conflicts.size,0);assert(merged.desired.has("plan\0mac")&&merged.desired.has("plan\0phone"));
+// Conflict stops entire batch and gives an explicit choice; unrelated local additions remain.
+const localEdit=row("plan","p1",{id:"p1",item:{...item,name:"Phone edit"},day:"2026-12-29"});
+const remoteEdit=row("plan","p1",{id:"p1",item:{...item,name:"Mac edit"},day:"2026-12-29"},2);
+const l=new Map(local);l.set("plan\0p1",localEdit);
+const r=new Map(remote.day);r.set("plan\0p1",remoteEdit);r.set("plan\0mac",newRemote);
+const conflict=c.reconcile(l,l,remote.day,{records:[...r.values()],conflicts:[{kind:"plan",id:"p1"}]},c.mutations(l,remote.day),c.dayKinds);
+assert.equal(conflict.conflicts.size,1);
+for(const keep of [true,false]) {
+ const resolved=c.resolve(l,remote.day,r,conflict.conflicts,keep);
+ assert.equal(JSON.parse(resolved.get("plan\0p1").payload).item.name,keep?"Phone edit":"Mac edit");
+ assert(resolved.has("plan\0phone")&&resolved.has("plan\0mac"));
+}
+assert.throws(()=>c.reconcile(l,l,remote.day,{records:[],conflicts:[]},[],c.dayKinds));
+const tomb={kind:"plan",id:"p1",payload:null,revision:2};
+const deleted=new Map(remote.day);deleted.set("plan\0p1",tomb);
+const pull=c.reconcile(remote.day,remote.day,remote.day,{records:[...deleted.values()],conflicts:[]},[],c.dayKinds);
+assert(!pull.desired.has("plan\0p1"));
+const corrupt=[{kind:"other",id:"x",payload:"{}",revision:1}];assert.throws(()=>c.rows(corrupt,c.dayKinds,true));
+console.log("PASS JS: Mac-compatible snapshots, exact round-trip, time counted once, separate edits merge, explicit conflict, tombstones and truncated responses");

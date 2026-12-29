@@ -13,6 +13,7 @@ const types = {
   webmanifest: "application/manifest+json",
   json: "application/json",
   png: "image/png",
+  woff2: "font/woff2",
 };
 let updated = false;
 const server = http.createServer((request, response) => {
@@ -113,7 +114,7 @@ async function release(browser, url) {
       controller: navigator.serviceWorker.controller?.scriptURL,
     };
   });
-  assert.equal(version.size, 8);
+  assert.equal(version.size, 16);
   assert.equal(version.controller, url + "sw.js");
   await clickTab(p, 2);
   await setMinutes(p, 60);
@@ -616,7 +617,7 @@ async function activityFlow(browser, url) {
     browser =
       engine === "webkit"
         ? await webkit.launch()
-        : await chromium.launch({ channel: "chrome" });
+        : await chromium.launch((process.env.PWA_CHROMIUM ? {executablePath:process.env.PWA_CHROMIUM} : { channel: "chrome" }));
     await activityFlow(browser, url);
     await release(browser, url);
     updated = false;

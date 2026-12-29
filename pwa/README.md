@@ -1,6 +1,6 @@
 # Focuselle PWA
 
-Мобильный планировщик и таймер фокуса. Каталог [day.json](day.json) общий с приложением для macOS. Записи хранятся в IndexedDB на устройстве. План можно переносить между устройствами через JSON. Фоновой синхронизации нет.
+Мобильный планировщик и таймер фокуса. Каталог [day.json](day.json) общий с приложением для macOS. Без входа записи хранятся в гостевом разделе IndexedDB. После входа и выбора «Открыть данные аккаунта» используется отдельный раздел, привязанный к Supabase UUID; гостевые данные копируются только по явному выбору. Новая синхронизация требует серверной миграции и совместимой сборки Mac (см. [условия выпуска](../account-service/telegram-broker/WORKSPACE-SYNC.md)).
 
 ## Локальный запуск
 
@@ -53,3 +53,25 @@ done
 Сборщик записывает идентификатор версии в service worker и проверяет ZIP. Тесты запускают распакованную сборку на временных локальных адресах. Снимки сохраняются в `.build/`.
 
 Для установки на телефоне разверните содержимое `.build/mobile/Focuselle-PWA.zip` в отдельном каталоге HTTPS. Сохраняйте адрес при обновлении. Установленная версия сменится после закрытия всех её окон. Перед выпуском на iPhone проверьте добавление на экран «Домой», офлайн-запуск, клавиатуру, VoiceOver и возврат к таймеру после блокировки экрана.
+
+### 29 December mobile preview branch
+
+This isolated branch contains the mobile client and its required server source
+and test fixtures. It does not change the native application, published
+installer, landing page, signing policy, release tags, or live database.
+
+To reproduce the bundle, use `python3 scripts/package-pwa.py` and verify
+`.build/mobile/Focuselle-PWA.zip.sha256`. The entire bundle (including ES
+modules and licensed fallback fonts) is required, not a manually selected
+subset. The existing signed release workflow must not be bypassed or a
+release tag rewritten.
+
+**Deployment prerequisites:** see
+`account-service/telegram-broker/WORKSPACE-SYNC.md` and
+`account-service/telegram-broker/PRO-ENTITLEMENT.md`. Verify the workspace and
+entitlement migrations with disposable accounts, the exact OAuth callback
+and storage isolation on a physical installed iPhone, and the existing Mac
+client's compatibility before deployment. No migration or provider setting is
+applied by this branch. Payment enrollment remains disabled. A public Pages
+update requires the existing signed-release gate or a separately approved,
+independently authenticated PWA-only publication path.

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile,mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {createRequire} from "node:module";
+const {chromium,webkit}=createRequire(import.meta.url)("playwright");
+const root=process.env.PWA_ROOT;
+assert(root,"Run scripts/package-pwa.py and set PWA_ROOT");
+const out=process.env.VISUAL_SHOTS||join(process.cwd(),".build",process.argv.includes("--webkit")?"period-webkit":"period-chrome");
+const types={html:"text/html",js:"text/javascript",css:"text/css",json:"application/json",png:"image/png",woff2:"font/woff2",webmanifest:"application/manifest+json"};
+const server=createServer(async (req,res)=>{const name=new URL(req.url,"http://localhost").pathname.replace(/^\/mobile\/?/,"")||"index.html";try{res.setHeader("Content-Type",types[name.split(".").at(-1)]||"application/octet-stream");res.end(await readFile(join(root,name)));}catch{res.writeHead(404).end();}});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));await mkdir(out,{recursive:true});
+const safari=process.argv.includes("--webkit");
+const browser=await (safari?webkit:chromium).launch(safari?{}:process.env.PWA_CHROMIUM?{executablePath:process.env.PWA_CHROMIUM}:{channel:"chrome"});
+const ctx=await browser.newContext({locale:"ru-RU",timezoneId:"Europe/Moscow",viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+const page=await ctx.newPage();
+try{
+ await page.clock.setFixedTime(new Date("2026-12-29T11:30:00Z"));
+ await page.goto("http://127.0.0.1:"+server.address().port+"/mobile/");await page.waitForSelector(".hero");
+ await page.evaluate(async()=>{
+  const db=await new Promise((r,j)=>{const q=indexedDB.open("focuselle",1);q.onsuccess=()=>r(q.result);q.onerror=j;});
+  const now=new Date(),d=now.toDateString();
+  const item=(id,name,category,minutes)=>({id,name,category,minutes,energy:1,resource:"none"});
+  const work=item("project","Работа над проектом","work",45),reading=item("reading","Чтение","learn",30), english=item("english","Английский","learn",30),walk=item("walk","Прогулка","move",20),rest=item("rest","Время без экрана","rest",15);
+  const history=[];
+  for(let i=0;i<12;i++){const date=new Date(now);date.setDate(now.getDate()-i);date.setHours(10,0,0,0);history.push({item:work,start:+date,elapsed:(i===0?45:30+i%3*10)*60000});if(i%3!==1)history.push({item:reading,start:+date+7200000,elapsed:25*60000});}
+  const check=[0,1,2,4,5,6].map(i=>{const date=new Date(now);date.setDate(now.getDate()-i);return date.toDateString();});
+  const tx=db.transaction("day","readwrite"), store=tx.objectStore("day"), req=store.get("v1");
+  req.onsuccess=()=>store.put({...req.result,theme:"darkMode",appearance:"classic",nativeAppearance:1,own:[work,reading,english,walk,rest],goals:[{item:work,target:60},{item:reading,target:30}],habits:[{item:reading,checks:check},{item:walk,checks:check.slice(0,4)},{item:english,checks:check.slice(1)}],plans:[{id:"work",item:work,date:d,time:"10:00",done:true,actual:45},{id:"read",item:reading,date:d,time:"18:00"},{id:"english",item:english,date:d,time:"19:00"},{id:"rest",item:rest,date:d,time:""}],history},"v1");
+  await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=j;});db.close();
+ });await page.reload();await page.waitForSelector(".goal-summary");
+ const click=async(sel)=>{const l=page.locator(sel).first();await l.waitFor({state:"visible"});if(safari){await l.evaluate(e=>e.scrollIntoView({block:"center",inline:"center"}));const r=await l.boundingBox();assert(r);await page.touchscreen.tap(r.x+r.width/2,r.y+r.height/2);}else await l.click();await page.waitForTimeout(200);};
+ async function shot(n){await page.waitForTimeout(500);await page.screenshot({path:join(out,n+".png")});}
+ await click('nav [data-action="go:3"]');
+ assert.match(await page.locator(".report-period-menu").innerText(),/Сегодня/);
+ assert.equal(await page.locator(".segments").count(),0);
+ await click(".report-period-menu");await shot("period-menu");
+ await click('[data-action="range:7"]');assert.equal(await page.locator(".chart div").count(),7);
+ await click(".report-period-menu");await click('[data-action="rangeCustom"]');
+ await page.waitForSelector("#report-custom-form");await shot("custom-period");
+ await page.fill('#report-custom-form [name=start]',"2026-12-27");
+ await page.fill('#report-custom-form [name=end]',"2026-12-26");
+ await click("#report-custom-form .primary");
+ assert.match(await page.locator(".report-range-error").innerText(),/не раньше/);
+ await page.fill('#report-custom-form [name=start]',"2026-12-26");
+ await page.fill('#report-custom-form [name=end]',"2026-12-27");
+ await click("#report-custom-form .primary");await page.waitForFunction(()=>!document.querySelector("dialog[open]"));
+ assert.equal(await page.locator(".chart div").count(),2);
+ assert.match(await page.locator(".report-total h2").innerText(),/2 ч 10 мин/);
+ assert.match(await page.locator(".report-period-dates").innerText(),/26.*27/);
+ await shot("custom-time");
+ await click('[data-action="sectionGoals"]');
+ assert.match(await page.locator(".report-period-menu").innerText(),/Выбрать/);
+ assert.equal(await page.locator(".goal-report-detail b").first().innerText(),"0/2");
+ await shot("custom-goals");
+ await click(".report-period-menu");await click('[data-action="rangeCustom"]');
+ await page.fill('#report-custom-form [name=start]',"2026-12-26");
+ await page.fill('#report-custom-form [name=end]',"2026-12-26");
+ await click("#report-custom-form .primary");
+ assert.match(await page.locator(".report-period-menu").innerText(),/26/);
+ await click('[data-action="rangeToday"]');assert.match(await page.locator(".report-period-menu").innerText(),/Сегодня/);
+ await shot("today-goals");
+ await click('.goal-heat-cell[data-goal-day="2026-12-26"]');
+ assert.match(await page.locator(".report-period-menu").innerText(),/26/);
+ assert.equal(await page.locator(".goal-heat-cell[aria-pressed=true]").getAttribute("data-goal-day"),"2026-12-26");
+ await click('[data-action="rangeToday"]');
+ console.log("PASS native period picker: presets, invalid date, exact historical time, shared goal range and today reset");
+}finally{await ctx.close();await browser.close();await new Promise(r=>server.close(r));}

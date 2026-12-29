@@ -66,7 +66,7 @@ function serve() {
 (async () => {
   const safari = process.argv.includes("--webkit");
   const browser = await (safari ? webkit : chromium).launch(
-    safari ? {} : { channel: "chrome" },
+    safari ? {} : (process.env.PWA_CHROMIUM ? {executablePath:process.env.PWA_CHROMIUM} : { channel: "chrome" }),
   );
   const engine = safari ? "webkit" : "chrome";
   let server;
@@ -177,7 +177,9 @@ function serve() {
       assert.equal(await p.locator('nav [aria-current="page"]').getAttribute("data-action"), "actions");
       assert(await p.locator('main[data-page="more"] h1').isVisible());
       assert.equal(await p.locator("dialog[open]").count(), 0);
-      assert(await p.locator("main .more-action-list button").count() === 3);
+      assert.equal(await p.locator("main .more-action-list button").count(),2);
+      assert(await p.locator("main [data-action=logTime]").isVisible());
+      assert(await p.locator("main [data-action=account]").isVisible());
       await click("addToday");
       await click("cancel");
       await p.waitForFunction(() => document.activeElement?.matches('.more-action-list [data-action="addToday"]'));
@@ -468,9 +470,11 @@ function serve() {
       assert((await p.locator("#progress-day-detail .day-activities li").count()) > 0);
       assert.equal(await slider.getAttribute("aria-controls"), "progress-day-detail");
       const todayDetail = await p.innerText("#progress-day-detail");
+      await click("reportPeriod");
       await click("range:1");
       assert(!(await slider.isVisible()));
       assert.equal(await p.innerText("#progress-day-detail"), todayDetail);
+      await click("reportPeriod");
       await click("range:30");
       assert.equal(await slider.inputValue(), "29");
       await snap("day-selection");

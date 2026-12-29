@@ -4833,3 +4833,1046 @@ dialog[data-sheet="log-time"] { scroll-padding-block-end: 20px; }
   #manual .log-date small { grid-column: 2; text-align: start; }
 }
 
+
+/* Account sheet: the same neutral monochrome controls as the app. */
+#accountEmail label { display: grid; gap: 8px; text-align: left; }
+#accountEmail input { width: 100%; min-height: 44px; padding: 12px; border-radius: 14px; color: inherit; background: transparent; border: 1px solid currentColor; font: inherit; }
+.account-tasks { margin: 14px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.account-tasks li { margin: 8px 0; }
+
+/* Premium, monochrome surface with a clear price and account-bound status. */
+.pro-badge { display:inline-flex; align-items:center; justify-content:center; font-size:10px; line-height:1; letter-spacing:.11em; font-weight:750; border:1px solid currentColor; border-radius:6px; padding:5px 6px 4px; flex-shrink:0; vertical-align:middle; }
+.pro-card { width:100%; display:flex; flex-direction:column; gap:10px; text-align:left; padding:19px; border-radius:22px; border:1px solid #2c2c2c; background:#151515; color:#fafafa; position:relative; overflow:hidden; min-height:170px; isolation:isolate; }
+.pro-card::before { content:""; position:absolute; inset:0; background:radial-gradient(ellipse at 100% 0, #353535, transparent 62%); z-index:-1; pointer-events:none; }
+.pro-card:active { transform:scale(.985); }
+.pro-card-top,.pro-card-footer { display:flex; align-items:center; justify-content:space-between; width:100%; gap:8px; }
+.pro-card-top { margin-bottom:9px; }
+.pro-wordmark { display:flex; align-items:center; gap:8px; font-size:16px; font-weight:650; letter-spacing:-.03em; }
+.pro-card-chevron svg,.pro-feature-card>svg { width:20px;height:20px; }
+.pro-card strong { font-size:25px; letter-spacing:-.045em; line-height:1.08; text-wrap:balance; }
+.pro-card-sub { font-size:13px; line-height:1.35; color:#c1c1c1; }
+.pro-card-footer { font-size:12px; font-weight:650; border-top:1px solid #494949; margin-top:4px; padding-top:12px; color:#e6e6e6; }
+.pro-card-compact { min-height:140px; padding:15px; }
+.pro-card-compact strong{ font-size:22px; }
+.pro-feature-card { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:14px; margin:10px 0; border-radius:18px; color:inherit; border:1px solid color-mix(in srgb,currentColor 14%,transparent); background:color-mix(in srgb,currentColor 4%,transparent); }
+.pro-feature-card:active { transform:scale(.985); }
+.pro-feature-icon { display:grid; place-items:center; width:37px; height:37px; flex:0 0 37px; border-radius:11px; background:color-mix(in srgb,currentColor 8%,transparent); }
+.pro-feature-icon svg { width:21px; height:21px; }
+.pro-feature-title { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.pro-feature-title b,.pro-feature-row b { font-size:14px; font-weight:650; }
+.pro-feature-title small,.pro-feature-row small { font-size:12px; opacity:.72; line-height:1.35; display:block; }
+.pro-sheet { display:flex; flex-direction:column; gap:16px; width:100%; min-width:0; }
+.pro-sheet h2 { font-size:28px; letter-spacing:-.045em; line-height:1.1; margin:0; font-weight:650; }
+.pro-sheet h3 { font-size:17px; margin:2px 0; letter-spacing:-.025em; }
+.pro-sheet p { font-size:13px; margin:0; line-height:1.45; opacity:.8; }
+.pro-sheet-hero { padding:19px; border-radius:20px; background:#151515; color:#fafafa; display:flex; flex-direction:column; gap:12px; }
+.pro-sheet-hero h2 { font-size:32px; letter-spacing:-.05em; }
+.pro-sheet-brand { display:flex; align-items:center; gap:8px; font-weight:650; font-size:17px; }
+.pro-status-chip { width:max-content; max-width:100%; border:1px solid #666; padding:5px 8px; font-size:11px; border-radius:100px; color:#dfdfdf; }
+.pro-price { display:flex; align-items:baseline; gap:6px; padding-top:7px; }
+.pro-price strong { font-size:31px; line-height:1.1; letter-spacing:-.04em; }
+.pro-price span,.pro-sheet-hero small { color:#c5c5c5; font-size:13px; }
+.pro-sheet-action { display:grid; }
+.pro-active-note,.pro-pay-unavailable { display:flex; align-items:center; gap:7px; padding:12px; border-radius:12px; text-align:left; background:color-mix(in srgb,currentColor 6%,transparent); font-size:13px; }
+.pro-active-note svg { width:18px; height:18px; }
+.pro-feature-list { display:flex; flex-direction:column; }
+.pro-feature-row { padding:12px 0; display:flex; gap:12px; align-items:center; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent); }
+.pro-feature-row>div { flex:1; min-width:0; }
+.pro-feature-row button svg {width:18px;height:18px;}
+.pro-feature-row small { margin-top:4px; }
+.pro-footnote { font-size:12px !important; opacity:.75; line-height:1.45; }
+.pro-kicker { display:flex; gap:7px; align-items:center; font-size:11px; font-weight:650; opacity:.8; margin-bottom:9px; }
+.pro-plan-controls { display:flex; flex-direction:column; gap:10px; padding:14px; border-radius:18px; background:color-mix(in srgb,currentColor 5%,transparent); }
+.pro-plan-controls label { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:13px; }
+.pro-plan-controls input,.pro-plan-controls select { min-width:0; max-width:58%; width:140px; color:inherit; border:1px solid color-mix(in srgb,currentColor 20%,transparent); background:transparent; padding:9px; border-radius:10px; font:inherit; }
+.pro-plan-controls details { font-size:13px; padding:9px 0; }
+.pro-goal-criteria { display:grid; gap:8px; padding:12px 0; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent); }
+.pro-plan-summary,.pro-metric-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.pro-plan-summary>div,.pro-metric-grid>div { padding:12px; background:color-mix(in srgb,currentColor 6%,transparent); border-radius:13px; display:flex; flex-direction:column; gap:5px; }
+.pro-plan-summary small,.pro-metric-grid small { font-size:11px; opacity:.72; }
+.pro-plan-summary b,.pro-metric-grid b { font-size:17px; letter-spacing:-.03em; }
+.pro-plan-timeline { display:flex; flex-direction:column; gap:0; }
+.pro-plan-row { display:grid; grid-template-columns:45px 2px minmax(0,1fr) auto; gap:10px; padding:12px 0; align-items:start; }
+.pro-plan-time { display:flex; flex-direction:column; gap:3px; font-weight:650; font-variant-numeric:tabular-nums; font-size:13px; }
+.pro-plan-time small,.pro-plan-details small,.pro-plan-row>span { font-size:11px; opacity:.7; line-height:1.35; }
+.pro-plan-line { width:2px; background:currentColor; align-self:stretch; border-radius:4px; }
+.pro-plan-rest .pro-plan-line { opacity:.28; }
+.pro-plan-details { min-width:0; display:flex; flex-direction:column; gap:5px; overflow-wrap:anywhere; }
+.pro-plan-details b { font-size:14px; }
+.pro-report-hero { background:#151515; color:#fafafa; border-radius:20px; padding:19px; display:flex; flex-direction:column; gap:7px; }
+.pro-report-hero strong { font-size:34px; letter-spacing:-.045em; }
+.pro-report-hero small { font-size:12px; color:#c6c6c6; }
+.pro-report-hero p { color:#d3d3d3; opacity:1; }
+.pro-chart-legend { display:flex; gap:13px; font-size:12px; opacity:.8; }
+.pro-chart { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; min-height:126px; }
+.pro-chart-col { display:flex; flex-direction:column; align-items:center; gap:6px; }
+.pro-chart-col small { opacity:.72; font-size:10px; }
+.pro-chart-pair { height:110px; display:flex; gap:3px; align-items:end; width:100%; justify-content:center; }
+.pro-chart-pair i,.pro-chart-pair b { display:block; height:max(1px,var(--bar)); width:42%; max-width:13px; border-radius:5px 5px 2px 2px; background:currentColor; }
+.pro-chart-pair i { opacity:.22; }.pro-chart-pair b { opacity:.9; }
+.pro-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.pro-goal-progress { display:flex; flex-direction:column; gap:8px; padding:8px 0; }
+.pro-goal-progress span { display:flex; justify-content:space-between; gap:8px; }
+.pro-goal-progress small,.pro-metric-row span { opacity:.75; font-size:12px; }
+.pro-goal-progress progress { width:100%; }
+.pro-metric-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent); font-size:13px; }
+.pro-template-row { display:flex; align-items:center; gap:8px; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent); }
+.pro-template-row button:first-child { flex:1; display:flex; align-items:center; text-align:left; gap:9px; min-height:48px; }
+.pro-template-row svg {width:18px;height:18px;}
+.pro-template-row small { flex:1; opacity:.72;}
+@media(max-width:350px){.pro-card{padding:15px}.pro-sheet h2{font-size:25px}.pro-plan-row{gap:7px;grid-template-columns:42px 2px minmax(0,1fr) auto}.pro-plan-row>span{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.pro-card:active,.pro-feature-card:active{transform:none}}
+
+dialog[data-sheet="pro-modal"] .choice-head { position:relative; min-height:28px; margin:0 0 -2px; }
+dialog[data-sheet="pro-modal"] .pro-close { position:absolute; right:0; top:-1px; width:30px; height:30px; background:transparent; border:none; }
+dialog[data-sheet="pro-modal"] .pro-sheet h2 { text-align:left; }
+dialog[data-sheet="pro-modal"] .pro-sheet-hero { border:1px solid #343434; }
+
+#error[data-tone="success"]:not(:empty) { color:var(--ink); }
+.pro-goal-pace-list { display:flex; flex-direction:column; gap:7px; padding:10px 12px; border-radius:12px; background:color-mix(in srgb,currentColor 4%,transparent); }
+.pro-goal-pace-list>small {font-size:11px;opacity:.72;}
+.pro-goal-pace {display:flex;justify-content:space-between;gap:8px;font-size:12px;}
+.pro-goal-pace b {font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;}
+.pro-goal-progress progress {appearance:none;border:0;height:6px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,currentColor 20%,transparent);color:inherit;accent-color:var(--ink);}
+.pro-goal-progress progress::-webkit-progress-bar {background:color-mix(in srgb,currentColor 20%,transparent);border-radius:4px;}
+.pro-goal-progress progress::-webkit-progress-value {background:var(--ink);border-radius:4px;}
+.pro-goal-progress progress::-moz-progress-bar {background:var(--ink);border-radius:4px;}
+
+/* Focuselle native visual language. Same grayscale surfaces as macOS;
+   mobile keeps its own touch navigation and safe-area spacing. */
+.native-page-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; }
+.native-page-heading h1 {font-size:clamp(1.9rem,7.5vw,2.15rem); font-weight:640;line-height:1.13;letter-spacing:-.045em;margin:0;}
+.native-page-heading small {display:block;color:var(--secondary);font-size:12px;font-weight:550;margin-bottom:4px;text-transform:capitalize;}
+.native-heading-actions {display:flex;gap:6px;}
+.native-heading-actions button {width:44px;height:44px;border-radius:50%;background:var(--surface);color:var(--ink);}
+.native-heading-actions svg {width:18px;height:18px;}
+.today-lead .hero {background:var(--surface);box-shadow:none;border:1px solid var(--line);padding:18px;border-radius:20px;}
+.today-lead .hero .hero-title {font-size:24px;letter-spacing:-.035em;min-height:0;}
+.today-lead .hero .hero-options {border:0;padding:0;min-height:44px;font-weight:650;background:none;}
+.today-lead .hero .hero-options svg {width:15px;height:15px;color:var(--secondary);}
+.today-lead .hero .chips>div {background:var(--raised);}
+.today-lead .hero .primary {width:auto;min-height:44px;padding-inline:17px;}
+.today-lead .hero .topline .tag {color:var(--secondary);font-size:11px;}
+.today-plan {display:grid;gap:14px;}
+.today-plan .dashboard {margin:0;}
+.today-overview .metrics {gap:0;border-radius:15px;border:1px solid var(--line);background:var(--surface);}
+.today-overview .metrics button {background:none;border:0;border-radius:0;padding:11px 6px;box-shadow:none;}
+.today-overview .metrics button+button {border-inline-start:1px solid var(--line);}
+.today-overview .metrics button>svg {display:none;}
+.today-overview .metrics strong {font-size:20px;line-height:1.15;}
+.today-overview .metrics small {font-size:11px;}
+.account-group {margin-bottom:14px;}
+.more-page .account-group {background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:grid;gap:0;}
+.more-page .account-group .more-row {background:none;border-radius:0;padding:14px;min-height:70px;}
+.account-avatar {display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:50%;color:var(--bg);background:var(--ink);font-size:14px;font-weight:650;}
+.account-avatar svg {color:var(--bg);width:21px;height:21px;}
+.account-profile {display:grid;gap:18px; margin-bottom:14px;text-align:left;}
+.account-profile h2 {text-align:left;margin:0;font-size:26px;}
+.account-identity {display:flex;align-items:center;gap:12px;padding-block:8px 18px;border-bottom:1px solid var(--line);}
+.account-identity .account-avatar {width:52px;height:52px;flex-basis:52px;font-size:18px;}
+.account-identity>div {flex:1;min-width:0;overflow-wrap:anywhere;}
+.account-identity b,.account-identity small {display:block;}
+.account-identity small {color:var(--secondary);font-size:12px;margin-top:4px;}
+.more-page .hero.more-hero {background:var(--surface);min-height:0;}
+.more-page .more-tools .more-action-icon {background:var(--raised);color:var(--ink);}
+.pro-badge {font-size:9px;letter-spacing:.045em;padding:4px 5px 3px;border-radius:5px;color:var(--secondary);}
+.pro-card,.pro-card-compact {display:flex;flex-direction:row;align-items:center;gap:12px;min-height:68px;background:var(--surface);color:var(--ink);padding:12px 14px;border:1px solid var(--line);border-radius:16px;}
+.pro-card::before {display:none;}
+.account-group .pro-card {border:0;border-top:1px solid var(--line);border-radius:0;}
+.pro-mark {font-size:21px;font-weight:760;letter-spacing:-.08em;border-radius:12px;background:var(--ink);color:var(--bg);}
+.pro-card-copy {flex:1;min-width:0;display:grid;gap:4px;}
+.pro-wordmark {font-size:15px;letter-spacing:-.015em;}
+.pro-card-footer {padding:0;margin:0;border:0;font-size:12px;font-weight:500;color:var(--secondary);}
+.pro-card-chevron {color:var(--secondary);}
+.pro-tools-group {display:grid;gap:0;border:1px solid var(--line);background:var(--surface);border-radius:16px;overflow:hidden;}
+.pro-tools-group .pro-feature-card {margin:0;border:0;border-radius:0;background:none;padding:11px 13px;}
+.pro-tools-group .pro-feature-card+.pro-feature-card {border-top:1px solid var(--line);}
+.pro-feature-icon {background:var(--raised);color:var(--ink);}
+.pro-feature-card {padding:12px;background:var(--surface);border-color:var(--line);border-radius:16px;}
+.pro-feature-title small {color:var(--secondary);opacity:1;}
+dialog[data-sheet="pro-modal"] .pro-sheet-hero {background:none;color:var(--ink);border:0;border-radius:0;padding:0 0 16px;border-bottom:1px solid var(--line);gap:9px;}
+.pro-sheet-hero h2 {font-size:28px;letter-spacing:-.035em;}
+.pro-sheet-brand {font-size:18px;letter-spacing:-.025em;}
+.pro-status-chip {color:var(--secondary);border-color:var(--line);font-size:12px;}
+.pro-price {padding:6px 0 0;}
+.pro-price strong {font-size:40px;}
+.pro-price span,.pro-sheet-hero small {color:var(--secondary);}
+.pro-sheet .pro-active-note,.pro-sheet .pro-pay-unavailable {background:var(--raised);color:var(--ink);border-radius:12px;}
+.pro-sheet .pro-plan-controls {background:var(--surface);border:1px solid var(--line);border-radius:16px;}
+.pro-plan-controls input,.pro-plan-controls select {background:var(--raised);border:0;min-height:44px;}
+.pro-plan-controls summary {padding-block:8px;cursor:pointer;}
+.pro-plan-summary,.pro-metric-grid {background:var(--surface);border:1px solid var(--line);border-radius:16px;gap:0;overflow:hidden;}
+.pro-plan-summary>div,.pro-metric-grid>div {background:none;border-radius:0;padding:13px 9px;}
+.pro-plan-summary>div+div {border-inline-start:1px solid var(--line);}
+.pro-metric-grid>div:nth-child(2n) {border-inline-start:1px solid var(--line);}
+.pro-metric-grid>div:nth-child(n+3) {border-top:1px solid var(--line);}
+.pro-report-hero {background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;}
+.pro-report-hero small,.pro-report-hero p {color:var(--secondary);}
+.pro-goal-pace-list {background:var(--surface);border:1px solid var(--line);}
+.pro-feature-row {border-color:var(--line);}
+.pro-sheet .primary {border-radius:24px;min-height:46px;}
+.pro-template-row button {min-height:44px;}
+@media(max-width:700px) {html{scrollbar-gutter:auto;} nav.dock:not(.settings){width:min(288px,calc(100% - 32px));border:1px solid var(--line);background:var(--glass);} }
+@media (prefers-reduced-motion:reduce) {.native-heading-actions button:active,.pro-card:active,.pro-feature-card:active {transform:none;}}
+/* The calendar and schedule remain the main content, not the upgrade offer. */
+main[data-page="desktopPlanner"] > header:not(.catalog-navigation),
+main[data-page="progressTitle"] > header:not(.sr) {padding:0;margin-block-end:14px;background:none;box-shadow:none;border:0;}
+main[data-page="desktopPlanner"] > header h1,
+main[data-page="progressTitle"] > header h1 {font-size:clamp(1.85rem,7vw,2.1rem);letter-spacing:-.045em;font-weight:640;}
+.pro-tools-group {grid-template-columns:repeat(3,minmax(0,1fr));}
+.pro-tools-group .pro-feature-card {flex-direction:column;align-items:flex-start;gap:7px;padding:10px;min-height:96px;position:relative;}
+.pro-tools-group .pro-feature-card+.pro-feature-card {border-top:0;border-inline-start:1px solid var(--line);}
+.pro-tools-group .pro-feature-card>svg,.pro-tools-group .pro-feature-card>.pro-badge {position:absolute;right:8px;top:12px;}
+.pro-tools-group .pro-feature-card>.pro-badge {font-size:8px;padding:3px;}
+.pro-tools-group .pro-feature-card>svg {width:13px;height:13px;}
+.pro-tools-group .pro-feature-icon {width:31px;height:31px;flex-basis:31px;border-radius:10px;}
+.pro-tools-group .pro-feature-icon svg {width:18px;height:18px;}
+.pro-tools-group .pro-feature-title b {font-size:12px;line-height:1.25;}
+.pro-tools-group .pro-feature-title small {display:none;}
+.account-activity {text-align:left;display:grid;gap:10px;padding:12px 0;border-top:1px solid var(--line);}
+.account-activity-head {display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+.account-activity-head h3 {margin:0;font-size:16px;}
+.account-activity-head>small,.account-activity-total>span {color:var(--secondary);font-size:12px;}
+.account-activity-total {display:grid;gap:2px;}
+.account-activity-total strong {font-size:27px;letter-spacing:-.035em;line-height:1.1;}
+.account-calendar-scroll {overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:var(--thumb) transparent;background:var(--soft);padding:12px;border-radius:13px;}
+.account-heatmap {display:grid;grid-template-rows:repeat(7,9px);grid-auto-flow:column;grid-auto-columns:9px;gap:3px;width:max-content;}
+.account-heatmap i,.account-calendar-legend i {display:block;border-radius:3px;background:var(--raised);}
+.account-heatmap [data-level="1"],.account-calendar-legend [data-level="1"]{background:color-mix(in srgb,var(--ink) 27%,var(--raised));}
+.account-heatmap [data-level="2"],.account-calendar-legend [data-level="2"]{background:color-mix(in srgb,var(--ink) 52%,var(--raised));}
+.account-heatmap [data-level="3"],.account-calendar-legend [data-level="3"]{background:color-mix(in srgb,var(--ink) 76%,var(--raised));}
+.account-heatmap [data-level="4"],.account-calendar-legend [data-level="4"]{background:var(--ink);}
+.account-calendar-legend {display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--secondary);font-size:10px;}
+.account-calendar-legend>span:nth-child(2){display:flex;gap:3px;}
+.account-calendar-legend i {width:8px;height:8px;}
+.today-goal-recommendation {display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;text-align:left;border-radius:14px;background:var(--surface);border:1px solid var(--line);padding:12px;margin-top:10px;min-height:58px;}
+.today-goal-recommendation small,.today-goal-recommendation b {display:block;}
+.today-goal-recommendation small {font-size:11px;color:var(--secondary);margin-bottom:3px;}
+.today-goal-recommendation b {font-size:14px;font-weight:650;}
+.today-goal-recommendation svg {width:16px;height:16px;color:var(--secondary);}
+.planner-date-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 9px;font-size:13px;}
+.planner-date-heading>span {display:flex;align-items:center;gap:6px;font-weight:600;}
+.planner-date-heading>span svg {width:16px;height:16px;color:var(--secondary);}
+.planner-date-heading>div {display:flex;align-items:center;gap:3px;}
+.planner-date-heading button {min-height:44px;min-width:40px;padding:0 8px;border-radius:20px;}
+.planner-date-heading button.quiet {background:var(--surface);font-size:12px;}
+.planner-date-heading button svg {width:16px;height:16px;}
+.calendar-summary {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;}
+.calendar-summary>div:nth-child(2) {text-align:end;}
+.calendar-summary .planner-day-meter {grid-column:1/-1;display:block;width:100%;height:6px;border-radius:6px;background:var(--raised);overflow:hidden;}
+.planner-day-meter i {height:100%;display:block;border-radius:inherit;background:var(--ink);}
+.planner-schedule-heading {font-size:17px;letter-spacing:-.025em;margin:15px 0 8px;}
+
+/* Shared FocusPalette(.focuselle), copied exactly from TimerViews.swift.
+   Elevation, dividers and hover are based on native 6/12/5% ink opacity. */
+:root[data-appearance="classic"],
+:root[data-appearance="classic"] main[data-page="progressTitle"] {
+ --bg:#f3f3f3;--surface:#ffffff;--ink:#111111;--accent:#111111;--on:#ffffff;
+ --secondary:#525252;--muted:#606060;--line:#e0e0e0;--today:#111111;--gain:#111111;
+ --error:#ae3530;--navigation:#ebebeb;--glass:#ebebeb;
+ --raised:color-mix(in srgb,var(--ink) 6%,var(--surface));
+ --soft:color-mix(in srgb,var(--ink) 5%,var(--surface));
+ --native-selection:color-mix(in srgb,var(--accent) 12%,var(--navigation));
+ --thumb:#b5b5b5;--dash-radius:20px;--dash-gap:16px;
+}
+:root.dark[data-appearance="classic"],
+:root.dark[data-appearance="classic"] main[data-page="progressTitle"] {
+ --bg:#000000;--surface:#161616;--ink:#fafafa;--accent:#ffffff;--on:#090909;
+ --secondary:#b5b5b5;--muted:#999999;--line:#303030;--today:#ffffff;--gain:#ffffff;
+ --error:#ffaba7;--navigation:#090909;--glass:#090909;
+ --thumb:#454545;
+}
+:root:not(.dark)[data-appearance="classic"] body:has(>main[data-page="progressTitle"]) {--bg:#f3f3f3;}
+:root[data-appearance="classic"] :is(.hero,.calendar-summary,.calendar-card,.weekstrip,.report,.breakdown,.month,.milestones>section,.more-utility,.more-action-list,.more-log-card,.pro-card,.pro-feature-card,.pro-tools-group,.pro-report-hero,.pro-plan-controls,.pro-plan-summary,.pro-metric-grid) {border:0;box-shadow:none;}
+:root[data-appearance="classic"] .primary {background:var(--accent);color:var(--on);box-shadow:none;border:0;}
+:root[data-appearance="classic"] .round {box-shadow:none;}
+:root[data-appearance="classic"] nav.dock:not(.settings) {background:var(--navigation);border:1px solid var(--line);box-shadow:none;}
+:root[data-appearance="classic"] nav.dock:not(.settings)::before {background:var(--native-selection);box-shadow:none;}
+:root[data-appearance="classic"] nav.dock:not(.settings) button[aria-current] {color:var(--ink);}
+:root[data-appearance="classic"] nav.dock:not(.settings) button {color:var(--secondary);}
+.native-page-heading h1,main[data-page="desktopPlanner"]>header:not(.catalog-navigation) h1,main[data-page="progressTitle"]>header h1 {font-size:34px;line-height:1.12;font-weight:500;letter-spacing:-.045em;}
+.native-page-heading {margin-bottom:20px;}
+.native-page-heading small {text-transform:none;font-size:12px;font-weight:500;letter-spacing:-.015em;}
+.today-lead .hero {border-radius:24px;padding:20px 18px;gap:10px;}
+.today-free-caption {display:flex;align-items:center;gap:7px;color:var(--secondary);font-size:13px;font-weight:500;}
+.today-free-caption svg {width:17px;height:17px;}
+.today-free-value {font-size:26px;line-height:1.15;font-weight:650;letter-spacing:-.04em;}
+.today-lead .planned-hero .hero-title {font-size:18px;letter-spacing:-.02em;}
+.today-lead .hero .topline {font-size:13px;}
+.today-lead .hero .topline .tag:has(+*) {background:none;}
+.today-lead .hero .primary {min-height:44px;width:fit-content;max-width:100%;padding-inline:20px;font-size:14px;}
+.today-secondary-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.today-secondary-actions button.quiet {background:var(--raised);color:var(--ink);min-height:44px;padding:9px 13px;border-radius:24px;font-size:13px;font-weight:500;}
+.today-overview .metrics {background:none;gap:0;border-radius:0;}
+.today-overview .metrics button {border:0;align-items:flex-start;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:4px;}
+.today-overview .metrics button+button {border-inline-start:1px solid var(--line);}
+.today-overview .metrics strong {font-size:22px;font-weight:500;letter-spacing:-.045em;}
+.today-overview .metrics small {text-align:left;font-size:12px;color:var(--secondary);}
+.today-plan :is(.goals,.habits,.home-queue) {background:none;padding:0;box-shadow:none;border:0;border-radius:0;}
+.goals h2,.habits h2,.home-queue h2,.planner-schedule-heading {font-size:17px;font-weight:650;letter-spacing:-.02em;}
+.today-plan .goals>.row,.today-plan .habits>.row {margin:0;}
+.today-plan .goals .goal {padding:10px 0;border-radius:0;gap:5px;}
+.today-plan .goal+.goal {border-top:1px solid var(--line);}
+.today-plan .goal strong {font-size:15px;font-weight:600;}
+.today-plan .goal small {font-size:12px;}
+.today-plan .goal .meter {height:4px;}
+.goal-score {font-size:21px;line-height:1;font-weight:500;letter-spacing:-.03em;}
+.goal-summary {display:grid;gap:6px;}
+.goal-summary>.meter {display:block;height:6px;border-radius:10px;background:var(--raised);overflow:hidden;}
+.goal-summary>div {display:flex;justify-content:space-between;color:var(--secondary);font-size:12px;}
+.habit-counter {font-size:13px;color:var(--secondary);font-weight:500;margin-inline-start:5px;}
+.native-habit {min-height:48px;gap:8px;padding:0;background:none;}
+.native-habit .habit-toggle {width:44px;height:44px;flex:none;border:0;background:none;border-radius:50%;position:relative;color:var(--secondary);}
+.native-habit .habit-toggle::after {content:"";position:absolute;border:1.5px solid currentColor;width:20px;height:20px;border-radius:50%;pointer-events:none;}
+.native-habit .habit-toggle[aria-pressed="true"] {color:var(--ink);}
+.native-habit .habit-toggle[aria-pressed="false"] svg {opacity:0;}
+.native-habit .habit-toggle[aria-pressed="true"]::after {background:var(--ink);}
+.native-habit .habit-toggle[aria-pressed="true"] svg {z-index:1;position:relative;width:14px;height:14px;color:var(--bg);}
+.native-habit>.grow {font-size:14px;}
+.native-habit .dots {margin:0;gap:4px;flex:none;}
+.native-habit .dots i {width:6px;height:6px;background:color-mix(in srgb,var(--ink) 13%,transparent);border:0;}
+.native-habit .dots i.filled {background:var(--accent);}
+.native-habit button:last-child {width:44px;height:44px;flex:none;background:none;box-shadow:none;}
+.native-habit button:last-child svg {width:18px;height:18px;}
+.habit-choice {min-height:48px;text-align:start;border-bottom:1px solid var(--line);background:none;}
+.habit-choice svg {width:19px;height:19px;}
+.today-plan .habits>p,.today-plan .goals>p {margin:0;font-size:13px;line-height:1.45;color:var(--secondary);}
+.more-page .hero.more-hero {padding:0;border-radius:16px;gap:0;}
+.more-focus-row {display:flex;width:100%;align-items:center;text-align:left;min-height:64px;background:none;border:0;padding:11px 14px;border-radius:16px;gap:12px;}
+.more-focus-row .more-action-text {flex:1;}
+.more-focus-row>.arrow {width:15px;height:15px;color:var(--secondary);}
+.more-focus-row .more-clock {font-weight:650;font-size:13px;}
+:root[data-appearance="classic"] .more-page .account-group {border:0;}
+:root[data-appearance="classic"] .account-group .pro-card {border-top:1px solid var(--line);}
+:root[data-appearance="classic"] .pro-tools-group .pro-feature-card+.pro-feature-card {border-inline-start:1px solid var(--line);}
+.more-page .more-section h2 {font-size:13px;font-weight:500;color:var(--secondary);}
+.profile-sync {display:flex;align-items:center;gap:10px;padding:10px 0 16px;border-bottom:1px solid var(--line);}
+.profile-sync-icon {font-size:20px;width:28px;flex:none;color:var(--secondary);}
+.profile-sync-icon svg {width:22px;height:22px;}
+.profile-sync b,.profile-sync small {display:block;line-height:1.4;}
+.profile-sync b {font-size:13px;font-weight:600;}
+.profile-sync small {font-size:12px;color:var(--secondary);}
+.profile-sync .primary {font-size:12px;min-height:40px;max-width:max-content;padding-inline:15px;}
+.account-profile {gap:0;margin:0;}
+.account-identity {border:0;padding:2px 0 5px;}
+.account-identity b {font-size:19px;font-weight:600;}
+.profile-account-section {display:grid;gap:8px;}
+.profile-account-section h3 {margin:0;font-size:17px;}
+.profile-account-row {background:var(--surface);border-radius:16px;min-height:52px;padding:12px 15px;text-align:left;}
+.profile-member {font-size:12px;color:var(--secondary);margin:0;}
+dialog[data-sheet="account-profile"] {background:var(--bg);box-shadow:none;border-radius:24px;width:min(100%,540px);padding:18px 22px 24px;}
+dialog[data-sheet="account-profile"] .choice-head {display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;margin:0;padding:0;min-height:48px;touch-action:auto;}
+dialog[data-sheet="account-profile"] .choice-head h2 {font-size:28px;font-weight:500;letter-spacing:-.035em;text-align:start;margin:0;}
+dialog[data-sheet="account-profile"] .profile-close {width:44px;height:44px;background:var(--surface);color:var(--ink);}
+dialog[data-sheet="account-profile"] .stack {gap:18px;}
+@media(max-width:700px){
+ dialog[data-sheet="account-profile"] {width:100%;height:100dvh;max-height:100dvh;max-width:100%;inset:0;margin:0;border-radius:0;padding:max(16px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));}
+ dialog[data-sheet="account-profile"] .choice-head{position:sticky;top:0;z-index:2;background:var(--bg);}
+}
+@media(max-width:355px){.native-habit .dots{gap:3px}.native-habit button:last-child{width:40px}.today-lead .hero .primary{width:100%;}.today-secondary-actions{gap:4px;}.today-secondary-actions button{padding-inline:9px;}}
+.today-lead .hero {gap:6px;padding:17px 16px;}
+.today-lead .hero .hero-title {margin:0;}
+.today-lead .hero .hero-options{min-height:40px;}
+.today-lead .hero .hero-context {min-height:20px;margin:0;}
+.today-lead .hero .chips {margin:3px 0 5px;gap:6px;}
+.today-lead .hero .chips>div {min-height:28px;}
+.today-lead .hero .hero-context .tag {display:none;}
+.today-lead .hero .primary {margin-top:4px;}
+.today-secondary-actions {margin-top:2px;}
+.today-secondary-actions button.quiet {min-height:40px;}
+.today-overview .metrics {border:0;box-shadow:none;}
+.today-overview .metrics button {border-block:0 !important;box-shadow:none;}
+.progress-section-nav {display:flex;gap:6px;align-items:center;margin-bottom:11px;}
+.progress-section-nav button {min-height:44px;background:none;color:var(--secondary);padding:8px 15px;border-radius:24px;font-size:14px;font-weight:500;}
+.progress-section-nav button.selected {background:var(--surface);color:var(--ink);font-weight:650;}
+.native-goal-report {display:grid;gap:12px;background:var(--surface);border-radius:24px;padding:18px;text-align:left;margin-bottom:16px;}
+.native-goal-report>small {font-size:14px;font-weight:500;}
+.native-goal-report>strong {font-size:42px;font-weight:500;letter-spacing:-.055em;line-height:1.1;}
+.goal-report-detail,.goal-report-calendar-head {display:flex;justify-content:space-between;gap:6px;font-size:12px;color:var(--secondary);}
+.goal-report-calendar-head {border-top:1px solid var(--line);padding-top:15px;margin-top:4px;}
+.goal-report-calendar-head>b {font-weight:600;color:var(--ink);}
+.goal-report-detail>b {color:var(--ink);font-weight:600;}
+.native-goal-heatmap {display:grid;grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;width:100%;aspect-ratio:13/7;}
+.native-goal-heatmap i {display:block;min-height:0;border-radius:6px;background:var(--raised);}
+.native-goal-heatmap [data-level="1"] {background:color-mix(in srgb,var(--ink) 13%,var(--surface));}
+.native-goal-heatmap [data-level="2"] {background:color-mix(in srgb,var(--ink) 34%,var(--surface));}
+.native-goal-heatmap [data-level="3"] {background:color-mix(in srgb,var(--ink) 56%,var(--surface));}
+.native-goal-heatmap [data-level="4"] {background:color-mix(in srgb,var(--ink) 78%,var(--surface));}
+.native-goal-heatmap [data-level="5"] {background:var(--accent);}
+.native-goal-report p {font-size:13px;color:var(--secondary);line-height:1.4;margin:0;}
+button.goal-summary {text-align:left;justify-content:stretch;width:100%;background:none;padding:6px 0;min-height:44px;border:0;}
+.today-lead .hero .hero-context button.tag {display:flex;}
+/* Like the Mac schedule: quiet activity rows, explicit free windows. */
+main[data-page="desktopPlanner"] .timeline {border:0;padding:0;margin:0;gap:6px;}
+main[data-page="desktopPlanner"] .timeline .plan-line {background:none;border-radius:0;border:0;border-bottom:1px solid var(--line);padding:12px 6px;box-shadow:none;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry small:first-child {font:500 12px/1.3 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--secondary);margin:0 0 5px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry strong {font-size:15px;font-weight:600;}
+main[data-page="desktopPlanner"] .timeline .current::before {display:none;}
+main[data-page="desktopPlanner"] .timeline .entry-action {min-height:44px;min-width:44px;}
+.planner-gap {display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);border-radius:16px;padding:10px 12px;}
+.planner-gap b,.planner-gap small {display:block;font-size:13px;line-height:1.35;}
+.planner-gap b {font-weight:550;}
+.planner-gap small {font-size:12px;color:var(--secondary);margin-top:2px;}
+.planner-gap button {background:var(--raised);width:44px;height:44px;flex:none;}
+.planner-gap button svg {width:17px;height:17px;}
+
+/* Focuselle typography and spacing contract, applied to real screens & sheets.
+   System type resolves to SF Pro on Apple devices; no bundled font. */
+:root {
+ --type-body:15px;--type-detail:13px;--type-caption:12px;--type-section:17px;
+ --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;
+ -webkit-text-size-adjust:100%;text-size-adjust:100%;
+}
+body {font-kerning:normal;letter-spacing:normal;}
+button,input,select,textarea {font-family:inherit;}
+button {font-weight:500;}
+main {padding-inline:max(18px,env(safe-area-inset-left)) max(18px,env(safe-area-inset-right));}
+.native-page-heading,main[data-page="desktopPlanner"]>header:not(.catalog-navigation),main[data-page="progressTitle"]>header {padding-inline:0;}
+.native-page-heading h1,main[data-page="desktopPlanner"]>header:not(.catalog-navigation) h1,main[data-page="progressTitle"]>header h1{letter-spacing:-.035em;}
+.native-page-heading small {font-size:var(--type-caption);}
+main .goals h2,main .habits h2,.home-queue h2,.planner-schedule-heading,.breakdown h3,.more-tools h2 {font-size:var(--type-section);font-weight:600;letter-spacing:-.025em;}
+main .goals>.row,.habits>.row {min-height:44px;gap:8px;}
+.goal-score {font-size:22px;white-space:nowrap;}
+.workspace-action {min-height:40px;gap:5px;padding-inline:11px;border-radius:22px;font-size:13px;white-space:nowrap;}
+.workspace-action svg {width:15px;height:15px;}
+.today-lead .hero {padding:18px;gap:8px;}
+.today-lead .hero .hero-context p {font-size:var(--type-detail);line-height:1.4;}
+.today-lead .hero .hero-options {min-height:44px;}
+.today-lead .hero .chips>div {font-size:var(--type-detail);}
+.today-lead .hero .chips :is(span,button) {font-size:var(--type-detail);}
+.today-lead .hero .primary,.today-secondary-actions button.quiet {min-height:44px;}
+.today-secondary-actions {gap:8px;}
+.today-secondary-actions button.quiet {font-size:var(--type-detail);}
+.today-overview .metrics {gap:0;padding:0;margin:0;}
+.today-overview .dashboard {gap:0;}
+.today-overview .metrics button {min-height:72px;padding:9px 10px;gap:5px;}
+.today-overview .metrics button:first-child {padding-inline-start:2px;}
+.today-overview .metrics button:last-child {padding-inline-end:0;}
+.today-overview .metrics .delta {position:static;order:3;margin:0;font-size:11px;line-height:1.2;}
+.today-overview .metrics strong {font-size:23px;line-height:1.1;font-weight:550;letter-spacing:-.035em;}
+.today-overview .metrics small {font-size:12px;line-height:1.35;white-space:normal;}
+.today-plan .goal-summary {min-height:38px;}
+.goal-summary>div {font-size:13px;}
+.today-plan .goal {padding:12px 0;gap:6px;}
+.today-plan .goal>span:first-child {font-size:15px;}
+.today-plan .goal strong {font-size:15px;line-height:1.3;letter-spacing:normal;}
+.today-plan .goal small {font-size:13px;}
+.today-plan .habits>p,.today-plan .goals>p {font-size:14px;line-height:1.45;max-width:38ch;}
+.today-plan .home-queue .row {align-items:center;gap:8px;}
+.today-plan .home-queue .row .quiet {font-size:12px;white-space:nowrap;min-height:44px;}
+.today-lead .today-goal-recommendation {padding:12px 14px;min-height:58px;border:0;background:var(--surface);}
+.today-goal-recommendation small {font-size:12px;}
+.today-goal-recommendation b {font-size:15px;font-weight:550;}
+.more-page .account-group .more-row,.more-focus-row,.more-page .more-utility .more-row,.more-action-list .more-action-row,.more-tools .more-log-card {min-height:64px;padding:12px 14px;gap:12px;}
+.more-action-text strong,.more-row b,.pro-wordmark {font-size:15px;line-height:1.3;font-weight:600;}
+.more-action-text small,.more-row small,.pro-card-footer {font-size:13px;line-height:1.35;}
+.more-page .more-tools h2 {font-size:13px;font-weight:550;color:var(--secondary);margin-bottom:4px;}
+.more-action-icon,.more-symbol {flex:none;}
+.more-action-icon {width:34px;height:34px;border-radius:11px;display:grid;place-items:center;}
+.more-page .more-log-card .more-action-icon {background:var(--raised);}
+.more-page .more-utility .more-symbol {width:34px;}
+.more-page .account-group .account-avatar {width:42px;height:42px;flex-basis:42px;}
+.more-page .pro-card {padding:12px 14px;min-height:64px;}
+.more-page .pro-card .pro-mark {width:38px;height:38px;flex-basis:38px;}
+.pro-tools-group .pro-feature-card {min-height:98px;padding:11px 9px;gap:8px;}
+.pro-tools-group .pro-feature-title b {font-size:12.5px;line-height:1.35;overflow-wrap:normal;word-break:normal;}
+.pro-tools-group .pro-feature-card>.pro-badge {right:7px;top:10px;}
+.pro-tools-group .pro-feature-card>svg {right:8px;top:15px;}
+.planner-date-heading {font-size:14px;}
+.calendar-summary {padding:16px;}
+.calendar-summary small {font-size:13px;}
+.calendar-summary strong {font-size:24px;font-weight:600;}
+.calendar-summary b {font-size:15px;}
+.weekstrip button small {font-size:12px;}
+.weekstrip-date {font-size:15px;}
+.planner-gap {min-height:64px;padding:10px 14px;}
+.planner-gap b {font-size:14px;font-weight:550;}
+.planner-gap small {font-size:13px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry strong {font-size:15px;letter-spacing:normal;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry small {font-size:13px;}
+.report .report-total h2,.native-goal-report>strong {font-size:clamp(32px,9vw,42px);font-weight:550;letter-spacing:-.04em;}
+.report .report-total>small,.report .day-readout {font-size:13px;line-height:1.4;}
+.report .day-detail h3 {font-size:16px;}
+.report .chart {margin-block:8px;}
+.report,.breakdown,.native-goal-report {padding:18px;border-radius:22px;}
+.progress-section-nav {margin-bottom:10px;gap:4px;}
+.progress-section-nav button {font-size:14px;min-height:44px;padding-inline:13px;}
+main[data-page="progressTitle"]>.segments {margin-bottom:12px;}
+main[data-page="progressTitle"]>.segments button {font-size:13px;min-height:44px;}
+.pro-feature-card {padding:12px 14px;border-radius:16px;min-height:64px;}
+.pro-feature-title b,.pro-feature-row b {font-size:15px;font-weight:550;}
+.pro-feature-title small,.pro-feature-row small {font-size:13px;line-height:1.4;}
+.pro-sheet {gap:16px;}
+.pro-sheet p {font-size:14px;line-height:1.5;}
+.pro-sheet .pro-footnote {font-size:12px!important;line-height:1.45;}
+.pro-plan-controls {padding:14px;gap:12px;}
+.pro-plan-controls label {font-size:14px;gap:10px;}
+.pro-plan-controls input,.pro-plan-controls select {font-size:16px;min-height:44px;letter-spacing:normal;}
+.pro-plan-controls details {font-size:14px;}
+.pro-plan-summary small,.pro-metric-grid small {font-size:12px;}
+.pro-plan-summary b,.pro-metric-grid b {font-size:18px;font-weight:600;}
+.pro-plan-time,.pro-plan-details b {font-size:14px;}
+.pro-plan-details small,.pro-plan-time small,.pro-plan-row>span {font-size:12px;line-height:1.4;opacity:.85;}
+.pro-goal-pace-list>small,.pro-goal-pace,.pro-goal-pace b {font-size:13px;}
+.pro-card-copy .pro-wordmark {gap:6px;}
+/* Form sheets: consistent top heading, stable hierarchy, 44px targets. */
+dialog:not(#preferences) {padding-inline:20px;border-radius:26px 26px 0 0;}
+dialog:not(#preferences)>.stack {gap:16px;}
+dialog:not(#preferences) .choice-head h2 {font-size:23px;line-height:1.2;letter-spacing:-.025em;font-weight:600;}
+dialog:not(#preferences) .stack>p,dialog:not(#preferences) form>p {font-size:14px;line-height:1.5;}
+dialog:not(#preferences) .sheet-label {font-size:14px;font-weight:550;line-height:1.35;}
+dialog:not(#preferences) .primary {min-height:48px;font-size:15px;font-weight:600;}
+dialog:not(#preferences) input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),dialog:not(#preferences) select,dialog:not(#preferences) textarea {font-size:16px;min-height:44px;letter-spacing:normal;}
+dialog:not(#preferences) .group {border-radius:16px;background:var(--soft);}
+dialog:not(#preferences) .group>input {padding-inline:14px;}
+dialog:not(#preferences) .group>:is(label,.picker) {font-size:14px;}
+dialog:not(#preferences) .group>.picker button {font-size:14px;min-height:44px;}
+dialog:not(#preferences) .pref-toggle {font-size:14px;min-height:48px;}
+dialog:not(#preferences) .pref-toggle small {font-size:12px;line-height:1.35;}
+dialog:not(#preferences) .routes>button {min-height:58px;padding:12px 14px;font-size:15px;font-weight:550;}
+dialog:not(#preferences) .routes>button small {font-size:13px;line-height:1.35;}
+dialog:not(#preferences) .routine {font-size:15px;min-height:48px;}
+dialog:not(#preferences) .pref-options label {font-size:15px;min-height:48px;}
+dialog[data-sheet="pro-modal"] .choice-head {position:sticky;top:0;z-index:4;background:var(--surface);min-height:64px;display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:0 8px;margin:0;padding:0 0 8px;touch-action:auto;}
+dialog[data-sheet="pro-modal"] .choice-head .sheet-grip {grid-column:1/-1;height:25px;min-height:25px;}
+dialog[data-sheet="pro-modal"] .choice-head h2 {grid-column:1;font-size:24px;line-height:1.15;text-align:left;margin:0;}
+dialog[data-sheet="pro-modal"] .pro-close {position:static;width:44px;height:44px;background:var(--raised);border:0;grid-column:2;}
+dialog[data-sheet="pro-modal"] .pro-sheet-hero {padding-top:0;}
+dialog[data-sheet="account-profile"] {border-radius:0;}
+dialog[data-sheet="account-profile"] .choice-head h2 {font-size:28px;font-weight:500;}
+/* Settings are a real internal screen, like Profile: not half a sheet. */
+#preferences {background:var(--bg);color:var(--ink);width:min(100%,560px);max-height:min(94dvh,920px);padding:0 22px 24px;border:0;box-shadow:none;border-radius:24px;}
+#preferences .settings-header {position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;background:var(--bg);margin:0 0 16px;padding:16px 0 12px;gap:12px;}
+#preferences .settings-header h2 {font-size:30px;font-weight:500;line-height:1.15;letter-spacing:-.035em;}
+#preferences .settings-header button {width:44px;height:44px;background:var(--surface);color:var(--ink);}
+#preferences .preferences {display:grid;gap:24px;}
+#preferences .settings-section {display:grid;gap:8px;padding:0;border:0;background:none;}
+#preferences .settings-section h3 {font-size:17px;line-height:1.3;font-weight:600;letter-spacing:-.025em;margin:0 0 2px;padding-inline:2px;}
+#preferences .settings-group {display:grid;gap:0;background:var(--surface);border-radius:18px;overflow:hidden;border:0;padding:0;}
+#preferences .settings-group>*+* {border-top:1px solid var(--line);}
+#preferences .setting-block {display:grid;gap:12px;padding:14px;}
+#preferences .setting-block h4 {font-size:14px;line-height:1.35;font-weight:550;margin:0;}
+#preferences .day-times {grid-template-columns:minmax(0,1fr);}
+#preferences .day-times label,#preferences .day-times .picker {display:flex;align-items:center;justify-content:space-between;color:var(--ink);font-size:15px;letter-spacing:0;min-height:58px;border-right:0;gap:8px;padding:10px 14px;margin:0;}
+#preferences .day-times label>span,#preferences .day-times .picker>span {font-size:15px;color:var(--ink);}
+#preferences .day-times input,#preferences .day-times .picker button {width:auto;min-width:76px;max-width:54%;min-height:40px;padding:8px 10px;justify-content:flex-end;background:var(--raised);border:0;border-radius:12px;font-size:16px;color:var(--ink);letter-spacing:0;}
+#preferences .pref-toggle {min-height:68px;padding:13px 14px;border-radius:0;background:none;font-size:15px;font-weight:550;letter-spacing:0;}
+#preferences .pref-toggle small {font-size:13px;line-height:1.35;font-weight:400;color:var(--secondary);margin-top:3px;}
+#preferences .pref-toggle input[role="switch"] {width:48px;height:28px;padding:4px;flex:none;}
+#preferences .pref-toggle input[role="switch"]::before {width:20px;height:20px;}
+#preferences .previews {gap:8px;}
+#preferences .previews button {min-height:74px;background:var(--raised);font-size:12px;line-height:1.3;padding:10px 5px;border-radius:13px;}
+#preferences .previews button[aria-pressed="true"] {box-shadow:inset 0 0 0 1.5px var(--ink);}
+#preferences .work-lengths {gap:6px;}
+#preferences .work-lengths button {font-size:13px;min-height:44px;border:0;background:var(--raised);border-radius:12px;white-space:nowrap;}
+#preferences .work-lengths button[aria-pressed="true"] {background:var(--accent);color:var(--on);}
+#preferences .choose-routine {min-height:58px;background:none;border-radius:0;font-size:15px;padding:12px 14px;gap:8px;}
+#preferences .personal-links {grid-template-columns:1fr;}
+#preferences .personal-links button {display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:14px;min-height:56px;background:none;border-radius:0;color:var(--ink);font-size:15px;}
+#preferences .personal-links button>span {flex:1;text-align:start;}
+#preferences .personal-links button>small {display:flex;align-items:center;justify-content:flex-end;gap:5px;max-width:55%;font-size:13px;color:var(--secondary);white-space:normal;text-align:right;}
+#preferences .personal-links button>svg,#preferences .personal-links button>small svg {width:17px;height:17px;}
+#preferences .skins {gap:12px;}
+#preferences .skins button {font-size:13px;min-height:80px;gap:8px;}
+#preferences .skins .sample {border-radius:12px;}
+#preferences .setting-options button {font-size:14px;min-height:44px;}
+#preferences .setting-block p {font-size:14px;line-height:1.45;}
+#preferences .transfer {gap:8px;}
+#preferences .transfer button {min-height:44px;font-size:13px;border-radius:12px;background:var(--raised);}
+#preferences #transfer-status:empty,#preferences #version-note:empty {display:none;}
+#preferences footer{padding:0 2px;}
+#preferences footer .quiet {min-height:44px;font-size:14px;color:var(--secondary);}
+@media(max-width:700px) {
+ #preferences {width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;inset:0;border-radius:0;padding:0 max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));}
+ #preferences .settings-header {padding-top:max(16px,env(safe-area-inset-top));}
+ dialog:not(#preferences):not([data-sheet="account-profile"]) {max-height:min(94%,94dvh);padding-bottom:max(22px,env(safe-area-inset-bottom));}
+}
+@media(max-width:360px) {
+ main {padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));}
+ .native-page-heading h1,main[data-page="desktopPlanner"]>header:not(.catalog-navigation) h1,main[data-page="progressTitle"]>header h1{font-size:30px;}
+ .today-plan .goals>.row .workspace-action,.goals>.row .workspace-action {width:44px;height:44px;min-width:44px;padding:0;justify-content:center;}
+ .goals>.row .workspace-action .add-action-label {display:none;}
+ .today-lead .hero {padding:16px;}
+ .today-secondary-actions {gap:6px;}
+ .today-secondary-actions button.quiet {padding-inline:10px;font-size:12px;}
+ .today-overview .metrics button {padding-inline:6px;}
+ .today-overview .metrics strong {font-size:21px;}
+ .today-overview .metrics small {font-size:11px;}
+ .pro-tools-group .pro-feature-card {padding:10px 7px;}
+ .pro-tools-group .pro-feature-title b {font-size:12px;}
+ .report,.breakdown,.native-goal-report {padding:15px;}
+ #preferences {padding-inline:15px;}
+ #preferences .setting-block {padding:12px;}
+ #preferences .settings-header h2 {font-size:28px;}
+ dialog:not(#preferences) {padding-inline:16px;}
+ dialog:not(#preferences) .choice-head h2 {font-size:21px;}
+ .pro-plan-row {gap:6px;}
+}
+@media(prefers-reduced-motion:reduce){dialog,#preferences,.choice-head{scroll-behavior:auto!important;}}
+/* Align input values rather than leaving browser-sized controls floating. */
+.pro-plan-controls label {display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,43%);align-items:center;gap:10px;flex-wrap:nowrap;line-height:1.35;}
+.pro-plan-controls :is(input,select) {width:100%;max-width:100%;min-width:0;background:var(--raised);border:1px solid var(--line);border-radius:11px;padding:9px 10px;font-weight:500;}
+.pro-plan-controls input[type="date"] {font-variant-numeric:tabular-nums;}
+.pro-plan-controls details {border-top:1px solid var(--line);margin-top:2px;padding-top:9px;}
+.pro-plan-controls details summary {min-height:44px;display:list-item;padding:10px 0;font-size:14px;}
+.pro-goal-criteria {padding:8px 0;}
+.pro-active-note,.pro-pay-unavailable {font-size:13px;line-height:1.45;}
+.pro-feature-row {padding:12px 0;gap:10px;}
+.pro-feature-row button.round {width:44px;height:44px;flex:0 0 44px;min-height:44px;}
+.pro-chart-legend {font-size:13px;}
+.pro-chart-col small {font-size:12px;}
+.pro-metric-grid b {font-weight:550;}
+.pro-goal-progress span b {font-size:15px;font-weight:550;}
+.pro-template-row button:first-child {min-height:52px;padding-block:8px;}
+.pro-template-row small {font-size:12px;}
+.pro-report-hero strong {font-size:36px;font-weight:550;letter-spacing:-.04em;}
+.today-plan .goals .goal-summary {padding-block:0;min-height:40px;}
+.today-plan .goals:has(.goal-summary) {gap:8px;}
+main[data-page="progressTitle"]>.pro-feature-card .pro-feature-title small {display:none;}
+main[data-page="progressTitle"]>.pro-feature-card {min-height:50px;padding:8px 12px;}
+main[data-page="progressTitle"]>.pro-feature-card .pro-feature-icon {width:30px;height:30px;flex-basis:30px;}
+main[data-page="progressTitle"]>.pro-feature-card .pro-feature-icon svg {width:17px;height:17px;}
+@media(max-width:360px){
+ .pro-plan-controls label {grid-template-columns:minmax(0,1fr) minmax(98px,41%);font-size:13px;}
+ .pro-plan-controls :is(input,select) {padding-inline:7px;font-size:16px;}
+ .pro-plan-controls .pro-goal-criteria label {grid-template-columns:minmax(0,1fr) minmax(112px,48%);}
+ .pro-feature-row {gap:8px;}
+ .pro-feature-row>button.round {width:40px;flex-basis:40px;}
+ .pro-feature-row small {font-size:12px;}
+}
+.auth-intro {display:grid;gap:12px;justify-items:start;padding:12px 0 4px;}
+.auth-mark {display:grid;place-items:center;width:58px;height:58px;border-radius:17px;background:var(--ink);color:var(--bg);font-size:33px;font-weight:750;letter-spacing:-.09em;}
+.auth-intro p {font-size:15px;line-height:1.45;color:var(--secondary);max-width:32ch;}
+.auth-divider {display:flex;align-items:center;gap:12px;font-size:13px;color:var(--secondary);min-height:22px;}
+.auth-divider::before,.auth-divider::after {content:"";height:1px;flex:1;background:var(--line);}
+.auth-telegram {gap:10px;justify-content:center;}
+.auth-telegram svg {width:20px;height:20px;stroke-width:1.7;}
+#accountEmail {gap:14px;}
+#accountEmail label {font-size:14px;font-weight:550;gap:7px;}
+#accountEmail input {background:var(--surface);border:1px solid var(--line);padding:12px 14px;border-radius:14px;min-height:50px;font-size:16px;}
+#accountEmail input::placeholder {color:var(--muted);opacity:.85;}
+#accountEmail .auth-email-button {min-height:48px;border-radius:24px;background:var(--surface);color:var(--ink);font-size:15px;font-weight:600;}
+#preferences .previews i {position:relative;display:grid;place-items:center;width:35px;height:35px;line-height:1;font-size:11px;font-weight:550;}
+#preferences .previews i.wave {border:1px solid color-mix(in srgb,var(--ink) 36%,transparent);overflow:visible;}
+#preferences .previews i.wave::before,#preferences .previews i.wave::after {content:"";display:block;position:absolute;inset:-1px;border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:45% 55% 51% 49%;transform:rotate(34deg);pointer-events:none;}
+#preferences .previews i.wave::after {transform:rotate(-32deg);border-radius:55% 45% 48% 52%;}
+#preferences .previews i.ring {border:2px solid color-mix(in srgb,var(--ink) 18%,transparent);border-top-color:var(--ink);border-right-color:var(--ink);}
+#preferences .previews i.minimal {border:0;font-size:16px;font-weight:500;}
+.auth-mark,.pro-card img.pro-mark {object-fit:contain;background:none;border:0;border-radius:0;}
+.auth-intro .auth-mark {width:64px;height:64px;}
+.native-focus-setup .focus-config-group {display:grid;gap:0;border-radius:16px;background:var(--soft);padding:0;overflow:hidden;}
+.native-focus-setup .focus-config-group>*+* {border-top:1px solid var(--line);}
+.native-focus-setup .focus-config-task {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;min-height:57px;}
+.native-focus-setup .focus-config-task>span {font-size:14px;font-weight:550;}
+.native-focus-setup .task-row {gap:6px;display:flex;min-width:0;justify-content:flex-end;}
+.native-focus-setup .task-row .picker button {font-size:14px;min-height:44px;padding:8px 10px;background:var(--raised);border-radius:12px;}
+.native-focus-setup .task-row .picker button span {white-space:normal;overflow-wrap:anywhere;}
+.native-focus-setup .task-row .round {width:44px;height:44px;background:var(--raised);}
+.native-focus-setup .focus-setup-row {display:block;padding:9px 12px;min-height:56px;}
+.native-focus-setup .focus-setup-row>.picker{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:14px;}
+.native-focus-setup .focus-setup-row .picker button{font-size:15px;min-height:44px;padding:8px 12px;background:var(--raised);border-radius:12px;}
+.native-focus-setup .quick-cycles {margin:0;background:none;border:0;border-radius:0;padding:10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
+.native-focus-setup .quick-cycles button {min-height:44px;justify-content:center;font-size:13px;white-space:nowrap;padding:8px 4px;border-radius:12px;background:var(--raised);}
+.native-focus-setup .quick-cycles button[aria-pressed="true"]{background:var(--accent);color:var(--on);}
+.native-focus-setup .quick-cycles button::before {display:none;}
+.native-focus-setup .previews {gap:8px;}
+.native-focus-setup .previews button {font-size:13px;min-height:74px;padding:10px 5px;border-radius:13px;background:var(--raised);}
+.native-focus-setup .previews i {width:34px;height:34px;border-radius:50%;font-size:11px;}
+.native-focus-setup .previews i.minimal {font-size:16px;border:0;}
+.native-focus-setup .previews [aria-pressed="true"]{box-shadow:inset 0 0 0 1.5px var(--ink);}
+.pro-review-notice{background:var(--raised);border-radius:12px;padding:12px 14px;color:var(--ink);font-size:13px!important;line-height:1.45!important;}
+/* Present dates and time in the app's locale; the real native input stays
+   available for keyboard editing and the platform date/time picker. */
+.native-date-field {position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:44px;min-width:95px;max-width:58%;padding:9px 12px;background:var(--raised);border-radius:12px;isolation:isolate;}
+.native-date-value {color:var(--ink);font-size:15px;font-weight:550;line-height:1.35;white-space:nowrap;pointer-events:none;}
+.native-date-field>input:not([type=checkbox]) {position:absolute!important;inset:0!important;opacity:0!important;width:100%!important;height:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:7px!important;border:0!important;border-radius:inherit;cursor:pointer;background:var(--raised)!important;color:var(--ink)!important;}
+.native-date-field:focus-within {outline:2px solid var(--outline);outline-offset:2px;}
+.native-date-field:focus-within>input:not([type=checkbox]) {opacity:1!important;}
+.native-date-field:focus-within>.native-date-value {visibility:hidden;}
+#preferences .day-times label>.native-date-field {min-width:82px;min-height:44px;font-size:15px;color:var(--ink);}
+@media(max-width:360px){.native-date-field{padding-inline:9px;max-width:60%;}.native-date-value{font-size:14px;}}
+
+/* Compact native hierarchy. Match the Focuselle SwiftUI role weights rather
+   than scaling a desktop page down. Keep interactive targets >= 44 CSS px. */
+:root {
+  --type-body:14px; --type-detail:12px; --type-caption:11px; --type-section:16px;
+  --radius:16px; --gap:10px;
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  font-variant-numeric:normal;
+  font-optical-sizing:auto;
+}
+body {font-size:var(--type-body);line-height:1.35;}
+h1,h2,h3,h4 {letter-spacing:normal;}
+button,select,input,textarea {font-family:inherit;font-optical-sizing:auto;}
+button {font-weight:500;}
+:is(.timer,.more-clock,.today-free-value,.metrics strong,.goal-score,.report-total h2,.native-goal-report>strong,.account-activity-total strong,.pro-price strong,.pro-plan-time,.calendar-summary strong,.calendar-summary b) {font-variant-numeric:tabular-nums;}
+.native-page-heading h1,main[data-page="desktopPlanner"]>header:not(.catalog-navigation) h1,main[data-page="progressTitle"]>header h1 {
+ font-size:28px;line-height:1.14;font-weight:600;letter-spacing:-.018em;
+}
+.native-page-heading,main[data-page="desktopPlanner"]>header:not(.catalog-navigation),main[data-page="progressTitle"]>header:not(.sr) {margin-block-end:12px;gap:8px;}
+.native-page-heading small {font-size:12px;letter-spacing:normal;font-weight:400;margin-bottom:3px;}
+.native-heading-actions {gap:2px;}
+.native-heading-actions button {background:transparent;position:relative;isolation:isolate;}
+.native-heading-actions button::before {content:"";inset:4px;position:absolute;background:var(--surface);border-radius:50%;z-index:-1;}
+.native-heading-actions svg {width:17px;height:17px;}
+main {padding-top:calc(12px + env(safe-area-inset-top));padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));}
+.today-layout,.today-plan,.today-overview {gap:12px;}
+.today-lead .hero {padding:14px;border-radius:18px;gap:5px;}
+.today-lead .hero .hero-title {font-size:22px;letter-spacing:-.015em;font-weight:600;}
+.today-lead .planned-hero .hero-title {font-size:17px;font-weight:500;}
+.today-lead .hero .hero-options {min-height:44px;align-items:center;font-size:inherit;font-weight:inherit;justify-content:flex-start;gap:6px;}
+.today-lead .hero .hero-options span {text-align:left;}
+.today-lead .hero .hero-context {min-height:0;}
+.today-lead .hero .hero-context p {font-size:13px;line-height:1.35;}
+.today-free-caption {font-size:12px;gap:6px;}
+.today-free-caption svg {width:15px;height:15px;}
+.today-free-value {font-size:23px;font-weight:600;letter-spacing:-.015em;}
+.today-lead .hero .chips {gap:5px;margin:1px 0;}
+.today-lead .hero .chips>div {background:transparent;padding:0;min-height:36px;}
+.today-lead .hero .chips :is(button,span) {font-size:12px;}
+.today-lead .hero .chips svg {width:15px;height:15px;}
+.today-lead .hero .primary {min-height:44px;padding-inline:15px;font-size:14px;margin-top:0;}
+.today-secondary-actions {gap:4px;}
+.today-secondary-actions button.quiet {font-size:13px;min-height:44px;background:transparent;position:relative;isolation:isolate;padding:0 10px;}
+.today-secondary-actions button.quiet::before {content:"";position:absolute;inset:5px 0;border-radius:18px;background:var(--raised);z-index:-1;}
+.today-overview .metrics button {min-height:56px;padding:6px 8px;gap:3px;}
+.today-overview .metrics strong {font-size:19px;font-weight:500;line-height:1.12;letter-spacing:normal;}
+.today-overview .metrics small {font-size:11px;line-height:1.3;}
+.today-overview .metrics .delta {font-size:11px;}
+main .goals h2,main .habits h2,.home-queue h2,.planner-schedule-heading,.breakdown h3,.more-tools h2,.planner-tools h2 {font-size:16px;font-weight:600;letter-spacing:normal;line-height:1.3;}
+.goal-score {font-size:19px;font-weight:500;letter-spacing:normal;}
+.today-plan .goals:has(.goal-summary) {gap:3px;}
+.today-plan .goals .goal-summary {min-height:32px;gap:5px;}
+.goal-summary>div {font-size:12px;}
+.today-plan .goal {padding:8px 0;gap:4px;}
+.today-plan .goal strong,.today-plan .goal>span:first-child {font-size:14px;font-weight:500;}
+.today-plan .goal small {font-size:12px;}
+.today-plan .habits>p,.today-plan .goals>p {font-size:13px;line-height:1.4;}
+.native-habit {min-height:44px;gap:4px;}
+.native-habit :is(b,strong) {font-size:13px;font-weight:500;}
+.native-habit .habit-toggle::after {width:18px;height:18px;}
+.today-plan .home-queue .row .quiet,.workspace-action {font-size:12px;}
+.today-plan .workspace-action {min-height:44px;}
+.today-lead .today-goal-recommendation {min-height:44px;padding:7px 0;background:none;border-radius:0;border-bottom:1px solid var(--line);}
+.today-goal-recommendation small {font-size:11px;}
+.today-goal-recommendation b {font-size:13px;font-weight:500;}
+/* Plan: native two-line summary and rows; the schedule precedes paid tools. */
+.planner-date-heading {margin-bottom:5px;font-size:13px;}
+.calendar-summary {display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:12px 14px;border-radius:16px;}
+.calendar-summary>div:nth-child(2) {text-align:start;}
+.calendar-summary :is(small,strong,b) {display:inline;font-size:14px;font-weight:500;line-height:1.4;letter-spacing:normal;}
+.calendar-summary small {color:var(--secondary);}
+.calendar-summary .planner-day-meter {height:4px;margin-top:5px;}
+.weekstrip {padding:3px;border-radius:14px;}
+.weekstrip button {min-height:44px;}
+.weekstrip button small {font-size:11px;}
+.weekstrip-date {font-size:14px;font-weight:500;}
+.planner-schedule-heading {margin:10px 0 5px;}
+.planner-gap {min-height:54px;padding:5px 12px;border-radius:14px;}
+.planner-gap b {font-size:13px;font-weight:500;}
+.planner-gap small {font-size:12px;}
+main[data-page="desktopPlanner"] .timeline .plan-line {padding:4px 2px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry strong {font-size:14px;font-weight:500;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry small {font-size:12px;}
+.plan-empty {padding:14px;gap:6px;border-radius:15px;min-height:0;}
+.plan-empty h2 {font-size:16px;letter-spacing:normal;font-weight:600;}
+.plan-empty p {font-size:13px;}
+.plan-empty .primary {min-height:44px;font-size:13px;}
+.planner-tools {margin-top:12px;display:grid;gap:6px;}
+.pro-tools-group {grid-template-columns:1fr;border-radius:14px;}
+.pro-tools-group .pro-feature-card {flex-direction:row;align-items:center;gap:10px;min-height:48px;padding:5px 12px;border-radius:0;text-align:left;}
+:root[data-appearance="classic"] .pro-tools-group .pro-feature-card+.pro-feature-card,.pro-tools-group .pro-feature-card+.pro-feature-card {border-inline-start:0;border-top:1px solid var(--line);}
+.pro-tools-group .pro-feature-icon {width:26px;height:26px;flex-basis:26px;background:transparent;}
+.pro-tools-group .pro-feature-icon svg {width:19px;height:19px;}
+.pro-tools-group .pro-feature-title b {font-size:14px;font-weight:500;letter-spacing:normal;}
+.pro-tools-group .pro-feature-card>.pro-badge,.pro-tools-group .pro-feature-card>svg {position:static;flex:none;}
+.pro-tools-group .pro-feature-card>.pro-badge {font-size:10px;padding:2px 5px;letter-spacing:0;}
+/* Progress: charts and actual time are primary, not decorative metric tiles. */
+.report,.breakdown,.native-goal-report {padding:13px;border-radius:17px;}
+.report .report-total h2,.native-goal-report>strong {font-size:32px;line-height:1.1;font-weight:500;letter-spacing:-.018em;}
+.report .report-total>small,.report .day-readout {font-size:12px;}
+.report .day-detail h3 {font-size:14px;letter-spacing:normal;}
+.progress-section-nav {gap:3px;margin-bottom:6px;}
+.progress-section-nav button,main[data-page="progressTitle"]>.segments button {font-size:13px;min-height:44px;}
+main[data-page="progressTitle"]>.segments {margin-bottom:8px;}
+.pro-feature-icon {background:transparent;}
+.pro-feature-title b,.pro-feature-row b {font-size:14px;font-weight:500;}
+.pro-feature-title small,.pro-feature-row small {font-size:12px;}
+/* More: one grouped utility list; no icon tiles or card stacks. */
+.more-page .account-group {margin-bottom:8px;}
+.more-page .account-group .more-row,.more-focus-row,.more-page .more-utility .more-row,.more-action-list .more-action-row,.more-tools .more-log-card {min-height:52px;padding:8px 12px;gap:10px;}
+.more-action-text strong,.more-row b,.pro-wordmark {font-size:14px;font-weight:500;}
+.more-action-text small,.more-row small,.pro-card-footer {font-size:12px;}
+.more-action-icon,.more-page .more-log-card .more-action-icon,.more-page .more-utility .more-symbol {width:26px;height:26px;background:none;border-radius:0;}
+.more-action-icon svg,.more-symbol svg {width:19px;height:19px;}
+.more-page .account-group .account-avatar {width:36px;height:36px;flex-basis:36px;}
+.more-page .pro-card {padding:8px 12px;min-height:52px;}
+.more-page .pro-card .pro-mark {width:30px;height:30px;flex-basis:30px;}
+.more-page .more-tools h2 {font-size:12px;font-weight:500;}
+/* Profile, settings and native sheets: same hierarchy as the workspace. */
+dialog[data-sheet="account-profile"] .choice-head h2,#preferences .settings-header h2 {font-size:25px;line-height:1.2;font-weight:600;letter-spacing:-.012em;}
+.account-identity .account-avatar {width:44px;height:44px;flex-basis:44px;font-size:16px;}
+.account-identity b {font-size:17px;font-weight:500;}
+.account-activity-head h3 {font-size:16px;font-weight:500;}
+.account-activity-total strong {font-size:24px;font-weight:500;letter-spacing:normal;}
+.account-calendar-scroll {padding:10px;}
+dialog[data-sheet="account-profile"] .stack {gap:12px;}
+#preferences .settings-header {margin-bottom:10px;padding-bottom:8px;}
+#preferences .preferences {gap:16px;}
+#preferences .settings-section {gap:5px;}
+#preferences .settings-section h3 {font-size:15px;letter-spacing:normal;}
+#preferences .settings-group {border-radius:14px;}
+#preferences .setting-block {padding:10px 12px;gap:8px;}
+#preferences .setting-block h4 {font-size:13px;}
+#preferences .day-times label,#preferences .day-times .picker,#preferences .choose-routine,#preferences .personal-links button {min-height:48px;padding:4px 12px;font-size:14px;}
+#preferences .day-times label>span,#preferences .day-times .picker>span {font-size:14px;}
+#preferences .pref-toggle {min-height:56px;padding:8px 12px;font-size:14px;font-weight:500;}
+#preferences .pref-toggle small,#preferences .personal-links button>small {font-size:12px;}
+#preferences .previews button,#preferences .skins button {min-height:64px;font-size:12px;}
+#preferences .setting-block p {font-size:13px;}
+dialog:not(#preferences) {padding-inline:16px;border-radius:20px 20px 0 0;}
+dialog:not(#preferences)>.stack {gap:12px;}
+dialog:not(#preferences) .choice-head h2 {font-size:20px;letter-spacing:normal;font-weight:600;}
+dialog:not(#preferences) .primary {font-size:14px;min-height:44px;}
+dialog:not(#preferences) .stack>p,dialog:not(#preferences) form>p {font-size:13px;}
+dialog:not(#preferences) .sheet-label {font-size:13px;font-weight:500;}
+dialog:not(#preferences) .routes>button {padding:7px 12px;min-height:48px;font-size:14px;font-weight:500;}
+dialog:not(#preferences) .routes>button small {font-size:12px;}
+/* Keep editable inputs at 16px to prevent Safari focus zoom. */
+.auth-intro {gap:7px;padding:4px 0;}
+.auth-intro .auth-mark {width:48px;height:48px;}
+.auth-intro p {font-size:13px;}
+#accountEmail {gap:10px;}
+#accountEmail label {font-size:13px;}
+#accountEmail input {min-height:44px;padding:9px 12px;}
+.pro-sheet {gap:12px;}
+.pro-sheet .pro-sheet-hero {padding:13px;border-radius:15px;gap:6px;}
+.pro-sheet-brand {font-size:16px;letter-spacing:normal;}
+.pro-price strong {font-size:28px;letter-spacing:normal;font-weight:500;}
+.pro-sheet p {font-size:13px;}
+.pro-feature-row {padding:8px 0;gap:8px;}
+.pro-plan-controls {padding:10px;gap:8px;}
+.pro-plan-controls label {font-size:13px;}
+.pro-plan-controls details {font-size:13px;}
+.pro-plan-summary>div,.pro-metric-grid>div {padding:8px;gap:3px;border-radius:10px;}
+.pro-plan-summary b,.pro-metric-grid b {font-size:16px;letter-spacing:normal;}
+.pro-plan-row {padding:8px 0;gap:7px;}
+.pro-plan-details b,.pro-plan-time {font-size:13px;font-weight:500;}
+.native-focus-setup .focus-config-task,.native-focus-setup .focus-setup-row {padding:5px 10px;min-height:48px;}
+.native-focus-setup .quick-cycles {padding:6px;}
+.native-focus-setup .previews button {min-height:64px;}
+.native-focus .focus-head h2 {font-size:21px;font-weight:500;letter-spacing:normal;}
+.native-focus .readout .timer {font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-weight:400;letter-spacing:-.025em;}
+.catalog-feature,.catalog-empty {padding:14px;border-radius:15px;}
+.catalog-feature-title,.catalog-results-heading h2 {font-size:17px;font-weight:600;letter-spacing:normal;}
+.catalog-detail-description {font-size:13px;}
+@media(max-width:360px) {
+ .native-page-heading h1,main[data-page="desktopPlanner"]>header:not(.catalog-navigation) h1,main[data-page="progressTitle"]>header h1{font-size:25px;}
+ main {padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));}
+ .today-lead .hero {padding:12px;}
+ .today-overview .metrics strong {font-size:18px;}
+ .today-secondary-actions button.quiet {font-size:12px;padding-inline:8px;}
+}
+@media(max-width:700px) {
+ dialog[data-sheet="account-profile"]{border-radius:0;}
+ #preferences {padding-inline:16px;}
+}
+/* Final pass: use native system family on Apple, and a familiar local
+   grotesk fallback on other platforms. Avoid pseudo-bold inputs. */
+:root {font-family:-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",system-ui,sans-serif;}
+.native-page-heading h1,main[data-page="progressTitle"]>header h1,
+dialog[data-sheet="account-profile"] .choice-head h2,#preferences .settings-header h2 {font-weight:500;}
+.today-lead .hero .primary,.native-focus .start-row .primary,dialog:not(#preferences) .primary {font-weight:500;}
+.today-lead .hero .chips>div {min-height:30px;}
+.today-lead .hero .chips {margin:0;}
+.today-lead .hero .hero-options {align-self:start;}
+.today-lead .hero .hero-title {line-height:1.2;}
+.today-lead .hero .hero-context p {font-weight:400;}
+.today-lead .hero .hero-options span {line-height:1.25;}
+.today-plan .home-queue .entry strong {font-size:13px;font-weight:500;}
+.today-plan .home-queue .entry small {font-size:11px;}
+.today-plan .home-queue .plan-line {border-radius:12px;}
+.today-plan .goals>.row,.today-plan .habits>.row {min-height:44px;}
+.planner-tools {gap:6px;}
+.planner-tools .pro-tools-group {margin:0;padding:0;}
+main[data-page="desktopPlanner"] .plan-outside {grid-template-columns:24px minmax(0,1fr) 18px;min-height:52px;padding:7px 12px;gap:10px;border-radius:14px;}
+.plan-outside-icon {width:24px;height:24px;background:none;border-radius:0;}
+.plan-outside strong {font-size:14px;font-weight:500;}
+.plan-outside small {font-size:12px;}
+.planner-date-heading button:not(.quiet) {background:transparent;}
+.planner-date-heading button.quiet {background:var(--surface);}
+main[data-page="desktopPlanner"] .weekstrip button {padding:4px 2px;min-height:48px;border-radius:9px;gap:2px;}
+.more-page .more-hero {padding:0;}
+.more-page .more-action-list,.more-page .more-utility,.more-page .account-group {border-radius:14px;}
+.more-page .more-action-list .more-action-icon {background:transparent;border-radius:0;}
+.more-page .more-log-card {background:var(--surface);}
+.more-page .more-focus-row .more-action-icon {align-self:center;}
+#accountEmail label {display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;font-weight:500;text-align:left;}
+#accountEmail input {flex:none;align-self:stretch;width:100%;max-width:none;font-weight:400;box-shadow:none;}
+#quick-add .quick-name,#quick-add .quick-duration legend {font-weight:500;}
+#quick-add .quick-name input {font-weight:400;min-height:44px;}
+#quick-add .quick-name input::placeholder {font-weight:400;}
+#quick-add .quick-date {min-height:44px;padding-block:6px;}
+#preferences .settings-section h3 {font-weight:500;}
+#preferences .setting-block h4 {font-weight:500;}
+.native-focus .dial {width:min(100%,280px);}
+.native-focus .dial .readout .timer {font-size:min(23cqw,66px);font-family:-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",system-ui,sans-serif;font-weight:400;}
+.native-focus .readout .focus-status {font-size:12px;}
+@media(min-width:760px){.native-focus .dial{width:min(100%,360px);}.native-focus .dial .readout .timer{font-size:min(23cqw,80px);}}
+/* The summary is a real meter, not an inline zero-width tick.
+   Recorded habits remain clearly checked even when automatic. */
+.goal-summary>.meter>i {display:block;height:100%;background:var(--accent);}
+.today-plan .habits:has(.native-habit) {gap:0;}
+.today-plan .native-habit.row {padding-block:0;min-height:44px;border-block-start:0;}
+.native-habit>.grow {font-size:14px;font-weight:400;}
+.native-habit .habit-toggle[aria-pressed="true"]:disabled {opacity:1;}
+.native-habit .habit-toggle[aria-pressed="true"] svg {width:12px;height:12px;stroke-width:2.8;}
+/* Catalog is an internal navigation view, not a second dashboard title. */
+main[data-page="desktopPlanner"]>.catalog-navigation h1 {font-size:20px;font-weight:500;letter-spacing:normal;line-height:1.2;}
+main[data-page="desktopPlanner"]>.catalog-navigation {min-height:44px;margin-bottom:8px;}
+.catalog-page,.catalog-page #rows,.catalog-body {gap:10px;}
+.catalog-page #rows .catalog-inline-results .catalog-inline-row,.catalog-page .catalog-inline-row .quiet {min-height:52px;}
+.catalog-page .catalog-inline-row .quiet {padding-block:7px;}
+.catalog-inline-text {gap:2px;}
+.catalog-inline-text strong {font-size:14px;font-weight:500;}
+.catalog-page #rows .catalog-inline-text small {font-size:12px;}
+
+/* Inter is OFL-licensed and is only a fallback where Apple SF is unavailable. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./inter-cyrillic-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0, U+20, U+A0, U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./inter-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+1DE-1DF, U+1FA-1FB, U+22A-22D, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+327, U+1E08-1E09, U+1E2E-1E2F, U+1E4C-1E4F, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+}
+/* Use a real medium/semibold weight, even in non-Apple browser previews.
+   Apple devices resolve the system SF family first. */
+:root {font-family:-apple-system,BlinkMacSystemFont,"Inter Variable",system-ui,sans-serif;}
+.native-page-heading h1,main[data-page="progressTitle"]>header h1,
+dialog[data-sheet="account-profile"] .choice-head h2,#preferences .settings-header h2 {font-weight:600;}
+main[data-page="desktopPlanner"]>.catalog-navigation h1 {font-weight:600;}
+.today-lead .hero .primary,.native-focus .start-row .primary,dialog:not(#preferences) .primary,
+#accountEmail .auth-email-button {font-weight:600;}
+.today-lead .hero .hero-options,.today-plan .home-queue .entry strong,.native-habit>.grow,
+.more-action-text strong,.more-row b,.pro-wordmark,.plan-outside strong,.catalog-inline-text strong,
+main[data-page="desktopPlanner"] .timeline .plan-line .entry strong,
+.pro-feature-title b,.pro-feature-row b {font-weight:550;}
+#preferences .settings-section h3,#preferences .setting-block h4,
+#accountEmail label,#quick-add .quick-name,#quick-add .quick-duration legend {font-weight:600;}
+#preferences .pref-toggle,#preferences .personal-links button,#preferences .day-times label>span {font-weight:500;}
+.today-overview .metrics strong,.account-activity-total strong,.pro-price strong {font-weight:600;}
+.native-focus .dial .readout .timer {font-family:inherit;font-weight:450;}
+/* Numbers and percent signs share one baseline; never squeeze digits
+   with negative tracking or mix percentages into the primary value. */
+.percent-display {display:inline-flex;align-items:baseline;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:normal;gap:1px;}
+.percent-unit {font-size:.78em;font-weight:600;line-height:1;}
+.goal-score {font-size:21px;font-weight:600;line-height:1.15;}
+.native-goal-report>strong {font-size:34px;font-weight:600;letter-spacing:normal;}
+.milestones strong:has(.percent-display) {font-weight:600;letter-spacing:normal;}
+.delta .percent-display {gap:0;font-weight:550;}
+.delta .percent-unit {font-size:1em;font-weight:inherit;}
+.today-overview .metrics .delta {font-size:11px;color:var(--secondary);font-weight:550;}
+.today-overview .metrics button {align-items:flex-start;}
+.today-overview .metrics strong {font-variant-numeric:tabular-nums;letter-spacing:normal;}
+
+/* Workspace flow mirrors the native Today: next action, day completion,
+   goals and habits first; logged-time statistics are secondary. */
+.today-layout {grid-template-areas:"lead" "plan" "overview";gap:16px;}
+.today-lead .planned-hero {grid-template-columns:minmax(0,1fr);gap:4px;}
+.today-lead .planned-hero .hero-title {margin-top:2px;}
+.today-lead .planned-hero .hero-options {width:100%;flex:1;gap:8px;min-height:42px;justify-content:flex-start;padding:0;}
+.today-item-glyph {display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border-radius:50%;background:var(--raised);color:var(--ink);}
+.today-lead .hero .hero-options .today-item-glyph svg {width:18px;height:18px;color:inherit;}
+.today-item-title {flex:1;min-width:0;text-align:left;}
+.today-lead .planned-hero .hero-context {padding-inline-start:42px;margin-top:-5px;}
+.today-lead .planned-hero .primary {margin-top:6px;}
+.today-plan-status {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin-top:8px;}
+.today-plan-status button {display:flex;align-items:center;justify-content:flex-start;gap:7px;font-size:12px;min-height:44px;padding:0;color:var(--secondary);background:none;}
+.today-plan-status .plan-count {display:flex;align-items:center;gap:6px;background:var(--surface);border-radius:20px;padding:6px 9px;}
+.today-plan-status .plan-count b {font-size:13px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;}
+.plan-count-track {width:32px;height:4px;border-radius:4px;background:var(--raised);overflow:hidden;}
+.plan-count-track i {display:block;height:100%;border-radius:inherit;background:var(--accent);}
+.today-logged svg {width:13px;height:13px;}
+.today-plan .goal-overview {gap:0;}
+.goal-overview .goal-summary {padding:5px 0 8px;gap:8px;}
+.goal-summary .goal-overview-head {display:flex;align-items:center;justify-content:space-between;color:var(--ink);min-height:38px;gap:8px;}
+.goal-summary .goal-overview-head svg {width:15px;height:15px;color:var(--secondary);}
+.goal-summary .goal-overview-head .goal-score {margin-inline-start:auto;}
+.goal-summary>.meter {height:6px;}
+.today-plan .goal-overview .goal-summary>div {font-weight:400;}
+.today-overview .metrics button {min-height:56px;}
+.today-overview .metrics {padding-top:3px;border-top:1px solid var(--line);}
+.today-plan .home-queue .entry {padding:6px 10px;}
+/* Planner: calendar date is a navigation control, and rows show a time
+   interval and recognizable activity symbol before their actual content. */
+.planner-date-heading .planner-date-picker {background:none;padding:0;gap:6px;justify-content:flex-start;font-weight:600;font-size:14px;white-space:nowrap;min-height:44px;}
+.planner-date-heading .planner-date-picker svg {width:16px;height:16px;color:var(--secondary);}
+.planner-date-choice {display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft);border-radius:12px;padding:8px 12px;font-size:14px;}
+.planner-date-choice .native-date-field {max-width:69%;min-width:132px;}
+main[data-page="desktopPlanner"] .timeline .plan-line {padding:4px 0 5px;gap:5px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry {display:grid;grid-template-columns:42px 22px minmax(0,1fr);align-items:center;text-align:left;gap:6px;padding:4px 0;min-height:48px;}
+.timeline-time {display:grid;gap:3px;color:var(--secondary);font-variant-numeric:tabular-nums;align-content:center;}
+.timeline-time b {font-size:12px;font-weight:550;color:var(--ink);}
+main[data-page="desktopPlanner"] .timeline .plan-line .timeline-time small {font-size:11px;line-height:1.25;margin:0;color:var(--secondary);}
+.timeline-glyph {display:grid;place-items:center;color:var(--secondary);}
+.timeline-glyph svg {width:18px;height:18px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry>.grow {display:grid;gap:3px;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry strong {font-size:14px;font-weight:550;line-height:1.27;}
+main[data-page="desktopPlanner"] .timeline .plan-line .entry>.grow small {margin:0;font-size:12px;}
+main[data-page="desktopPlanner"] .timeline .entry-action {background:none;color:var(--secondary);}
+main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="start:"] {background:var(--raised);color:var(--ink);border-radius:100%;}
+/* Goals: weekday columns, explicit day selection, honest missing/future cells. */
+.goal-calendar-layout {display:grid;grid-template-columns:22px minmax(0,1fr);gap:5px;align-items:stretch;}
+.goal-calendar-weekdays {display:grid;grid-template-rows:repeat(7,minmax(0,1fr));gap:4px;align-items:center;font-size:10px;color:var(--secondary);}
+.native-goal-heatmap {gap:4px;aspect-ratio:13/7;}
+.native-goal-heatmap .goal-heat-cell {display:grid;width:100%;height:100%;min-width:0;min-height:0;border-radius:4px;background:none;padding:0;outline:none;touch-action:manipulation;isolation:isolate;}
+.native-goal-heatmap .goal-heat-cell>i {width:100%;height:100%;border-radius:4px;}
+.native-goal-heatmap .goal-heat-cell[aria-pressed="true"] {outline:1.5px solid var(--ink);outline-offset:1px;}
+.native-goal-heatmap .goal-heat-cell:focus-visible {outline:2px solid var(--ink);outline-offset:1px;}
+.native-goal-heatmap .goal-heat-cell:disabled>i {background:transparent;border:1px solid var(--line);}
+.goal-day-readout {display:block;color:var(--secondary);font-size:12px;line-height:1.35;min-height:22px;padding-block:3px;border-top:1px solid var(--line);}
+@media(min-width:900px){.today-layout{grid-template-areas:"lead plan" "overview plan";grid-template-columns:minmax(0,1fr) minmax(0,.8fr);}}
+@media(max-width:360px){.today-plan-status{gap:0 8px;}.today-plan-status button{font-size:11px;}.planner-date-heading .planner-date-picker{font-size:12px;}.planner-date-heading>div{gap:0;}.planner-date-heading button{padding-inline:5px;}.goal-calendar-layout{grid-template-columns:20px minmax(0,1fr);gap:3px;}.native-goal-heatmap,.goal-calendar-weekdays{gap:3px;}.timeline-glyph svg{width:16px;height:16px;}}
+.today-logged-heading {font-size:16px;font-weight:600;letter-spacing:normal;}
+.today-overview .metrics {border:0;padding:0;}
+.goal-overview-title {font-size:16px;font-weight:600;line-height:1.3;text-align:start;}
+/* Percent tiles occupy the full grid cell even when button grids have
+   inherited center alignment; the tap target and visual square coincide. */
+.native-goal-heatmap .goal-heat-cell {position:relative;display:block;}
+.native-goal-heatmap .goal-heat-cell>i {position:absolute;inset:0;width:auto;height:auto;display:block;pointer-events:none;}
+main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="reschedule:"] {padding-inline:8px;font-size:11px;gap:4px;font-weight:500;}
+main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="reschedule:"] .move-label {display:inline;}
+main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="reschedule:"] svg {display:none;}
+.goal-calendar-legend [data-level="0"]{background:var(--raised);}
+.goal-calendar-legend [data-level="1"]{background:color-mix(in srgb,var(--ink) 13%,var(--surface));}
+.goal-calendar-legend [data-level="2"]{background:color-mix(in srgb,var(--ink) 34%,var(--surface));}
+.goal-calendar-legend [data-level="3"]{background:color-mix(in srgb,var(--ink) 56%,var(--surface));}
+.goal-calendar-legend [data-level="4"]{background:color-mix(in srgb,var(--ink) 78%,var(--surface));}
+.goal-calendar-legend [data-level="5"]{background:var(--accent);}
+@media(max-width:370px){main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="reschedule:"] .move-label {display:none;}main[data-page="desktopPlanner"] .timeline .entry-action[data-action^="reschedule:"] svg{display:block;}}
+
+/* SharedRangePicker from macOS: one compact menu, explicit calendar range. */
+.report-period-control {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:3px 0 10px;}
+.report-period-menu {display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface);border-radius:20px;min-height:44px;min-width:98px;font-size:14px;font-weight:550;padding:8px 13px;text-align:left;}
+.report-period-menu svg {width:14px;height:14px;flex:none;stroke-width:1.7;}
+.report-period-dates {color:var(--secondary);font-size:12px;line-height:1.35;flex:1;min-width:145px;font-weight:400;font-variant-numeric:tabular-nums;}
+.report-period-today {font-size:13px;min-height:44px;background:var(--surface);border-radius:20px;padding:8px 13px;}
+.report-period-options,.report-date-group {display:grid;gap:0;background:var(--soft);border-radius:14px;overflow:hidden;}
+.report-period-options .report-period-option {display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 14px;border-radius:0;background:transparent;font-size:14px;font-weight:500;}
+.report-period-option+.report-period-option,.report-date-group>label+label {border-top:1px solid var(--line);}
+.report-period-option svg {width:16px;height:16px;}
+.report-date-group>label {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;font-size:14px;min-height:50px;}
+.report-date-group .native-date-field {min-width:134px;max-width:75%;}
+.report-range-error {color:var(--error);font-size:13px;}
+.chart.long-chart {gap:0;}
+.chart.long-chart div {padding:0;border-radius:0;min-width:0;}
+@media(max-width:360px){.report-period-control{gap:6px;}.report-period-menu{min-width:90px;font-size:13px;padding-inline:11px;}.report-period-dates{min-width:125px;font-size:11px;}}

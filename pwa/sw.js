@@ -7,10 +7,18 @@ const assets = [
   "index.html",
   "style.css",
   "app.js",
+  "account-sync.js",
+  "pro-entitlement.js",
+  "pro-planner.js",
+  "pro-analytics.js",
+  "pro-templates.js",
+  "pro-ui.js",
   "day.json",
   "manifest.webmanifest",
   "icon.png",
   "icon192.png",
+  "inter-latin-wght-normal.woff2",
+  "inter-cyrillic-wght-normal.woff2",
 ].map((path) => new URL(path, self.registration.scope).href);
 
 self.addEventListener("install", (event) => {

@@ -1,3 +1,9 @@
+import * as cloud from "./account-sync.js";
+import {fetchProEntitlement,isProEntitled} from "./pro-entitlement.js";
+import {makeProPlan,isProPlanFresh} from "./pro-planner.js";
+import {analyticsForPWA} from "./pro-analytics.js";
+import {captureTemplate,previewTemplate,isTemplatePreviewFresh,templateDay} from "./pro-templates.js";
+import * as proUI from "./pro-ui.js";
 const main = document.querySelector("main");
 const nav = document.querySelector("nav");
 const dialog = document.querySelector("dialog");
@@ -37,6 +43,8 @@ const tabs = [
 ];
 const shapes = {
   back: '<path d="m15 6-6 6 6 6"/>',
+  ellipsis: '<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   sliders: '<path d="M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-6 3v4"/>',
   stopSquare: '<rect x="7" y="7" width="10" height="10" rx="1"/>',
@@ -55,6 +63,7 @@ const shapes = {
     '<path d="M10 3h4M12 9v5l3-2M18 7l2-2"/><circle cx="12" cy="14" r="8"/>',
   calendar: tabs[1],
   play: '<path stroke="none" d="M9 5.3Q7 4 7 6.7v10.6q0 2.7 2 1.4l9-5.3q2.2-1.4 0-2.8z"/>',
+  person: '<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
   target:
     '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
 };
@@ -90,11 +99,14 @@ const minute = 60000;
 const mins = (n) => n + " " + t("minute");
 const day = (stamp) => new Date(stamp).toDateString();
 const today = () => day(Date.now());
+const entryDay = entry => entry.cloudDay || day(entry.start);
 const media = matchMedia("(prefers-color-scheme: dark)");
 let settingsOrigin = 0;
 let page = 0,
-  range = 30,
+  range = 1,
+  reportCustom = null,
   kind = "all",
+  progressMode="time",
   showCatalog = false,
   outside = false,
   catalogOrigin = 1,
@@ -118,15 +130,33 @@ let state = {
   plans: [],
   tasks: [],
   history: [],
+  proGoalPreferences: [],
+  proTemplates: [],
   language: "auto",
   theme: "darkMode",
-  appearance: "ios",
+  appearance: "classic",
+  nativeAppearance: 1,
   tabLabels: true,
   ...timerDefaults,
   duration: 25,
   taskId: "",
   timer: null,
 };
+const defaultState = structuredClone(state);
+let workspaceKey = "v1";
+let cloudSession = null, cloudStatus = "guest", cloudConflict = null, cloudGeneration = 0, cloudRunning = false, cloudScheduled = 0;
+let proEntitlement=null, proLoading=false, proError=false, proRefreshGeneration=0, proLastChecked=0, proRepaint=false;
+let proScreen="", proPlanDraft=null, proTemplateDraft=null;
+const enabledKey = id => "focuselle:sync-enabled:" + id;
+const accountKey = id => "account:" + cloud.project + ":" + id;
+const recoveryKey = (key=workspaceKey) => "focuselle:pending:" + key;
+function loadWorkspace(key) {
+  return new Promise((resolve, reject) => {
+    const get = db.transaction("day").objectStore("day").get(key);
+    get.onsuccess = () => resolve(get.result);
+    get.onerror = () => reject(get.error);
+  });
+}
 function storage() {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("focuselle", 1);
@@ -162,13 +192,20 @@ function showPlanImportStatus(message = planImportStatus) {
   const retry = prefs.querySelector('[data-action="retryPlanImport"]');
   if (retry) retry.hidden = !(planImportReceipt && unsaved && !pendingWrites);
 }
+let noticeSerial=0;
 function notice(message, retry = false) {
+  noticeSerial++;delete error.dataset.tone;
   error.replaceChildren(document.createTextNode(message));
   const action = document.createElement("button");
   action.textContent = retry ? copy("Повторить", "Retry") : t("doneAction");
   action.onclick = retry ? save : () => error.replaceChildren();
   error.append(action);
   error.scrollIntoView({ block: "nearest" });
+}
+function proSuccessNotice(message){
+  notice(message);error.dataset.tone="success";
+  const serial=noticeSerial;
+  setTimeout(()=>{if(serial===noticeSerial){error.replaceChildren();delete error.dataset.tone;}},3000);
 }
 function failedSave() {
   unsaved = true;
@@ -206,10 +243,12 @@ function sync() {
     !db
   )
     return;
-  const request = db.transaction("day").objectStore("day").get("v1");
+  const key = workspaceKey;
+  const request = db.transaction("day").objectStore("day").get(key);
   request.onsuccess = () => {
     const latest = request.result;
     if (
+      key === workspaceKey &&
       !pendingWrites &&
       !unsaved &&
       !dialog.open &&
@@ -222,13 +261,12 @@ function sync() {
 }
 // A reload can interrupt IndexedDB between the revision read and put.
 // Keep a tab-local fallback only during navigation, never over a newer edit.
-const recoveryKey = "focuselle:pending";
 const pendingIDs = new Set();
 window.addEventListener("pagehide", () => {
   if (!pendingWrites && !unsaved) return;
   try {
     sessionStorage.setItem(
-      recoveryKey,
+      recoveryKey(),
       JSON.stringify({
         revision,
         writes: [...pendingIDs],
@@ -239,30 +277,33 @@ window.addEventListener("pagehide", () => {
     /* Storage may be disabled or full. */
   }
 });
-function interruptedSave(stored) {
+function interruptedSave(stored,key=workspaceKey,currentRevision=revision) {
   try {
-    const raw = sessionStorage.getItem(recoveryKey);
-    if (!raw) return;
-    sessionStorage.removeItem(recoveryKey);
-    const pending = JSON.parse(raw);
-    if (
-      pending.revision === revision ||
-      pending.writes.includes(stored?.writeID)
-    )
-      return pending.snapshot;
-  } catch {
-    /* The database remains authoritative. */
-  }
+    const raw=sessionStorage.getItem(recoveryKey(key)) || (key==="v1"?sessionStorage.getItem("focuselle:pending"):null);
+    if(!raw)return;
+    const pending=JSON.parse(raw);
+    if(pending.revision===currentRevision || pending.writes.includes(stored?.writeID))return pending.snapshot;
+  } catch { /* The database remains authoritative. */ }
 }
+function clearRecovery(key) {
+  try {
+    sessionStorage.removeItem(recoveryKey(key));
+    if(key==="v1")sessionStorage.removeItem("focuselle:pending");
+  }catch{}
+}
+
 function save() {
   const generation = epoch;
+  const key = workspaceKey;
   const importReceipt = planImportReceipt;
+  if (state.cloud && cloudStatus !== "syncing" && !cloudConflict) updateCloudStatus(navigator.onLine ? "idle" : "offline");
   try {
+    if (state.cloud) cloud.snapshots(state, catalog.items);
     const snapshot = structuredClone(state);
     snapshot.writeID = crypto.randomUUID();
     const tx = db.transaction("day", "readwrite");
     const store = tx.objectStore("day");
-    const read = store.get("v1");
+    const read = store.get(key);
     pendingIDs.add(snapshot.writeID);
     pendingWrites++;
     document.documentElement.dataset.saving = "true";
@@ -275,7 +316,7 @@ function save() {
         return;
       }
       snapshot.revision = revision + 1;
-      store.put(snapshot, "v1");
+      store.put(snapshot, key);
       tx.commit?.();
     };
     tx.onabort = () => {
@@ -298,6 +339,7 @@ function save() {
         return;
       }
       revision = state.revision = snapshot.revision;
+      clearRecovery(key);
       if (unsaved) error.replaceChildren();
       unsaved = false;
       if (importReceipt && importReceipt === planImportReceipt) {
@@ -315,13 +357,493 @@ function save() {
           ? importReceipt.message
           : copy("План изменён до сохранения. Проверь расписание.", "Plan changed before saving. Check your schedule."));
       }
-      changes?.postMessage(revision);
+      changes?.postMessage({key,revision});
+      scheduleCloud();
     };
   } catch {
     failedSave();
   }
 }
 
+function cloudLabel() {
+  return ({
+    guest: copy("Локальный режим", "Guest mode"),
+    choice: copy("Выбери данные аккаунта", "Choose account data"),
+    loading: copy("Загрузка аккаунта…", "Loading account…"),
+    idle: copy("Ожидают синхронизации", "Waiting to sync"),
+    syncing: copy("Синхронизация…", "Syncing…"),
+    synced: copy("Данные синхронизированы", "Synced"),
+    offline: copy("Без сети · изменения сохранены на устройстве", "Offline · changes saved on device"),
+    conflict: copy("Нужно разрешить различия", "Review changes"),
+    unavailable: copy("Не удалось синхронизировать · повтори позже", "Sync unavailable · retry later"),
+    expired: copy("Сессия истекла · войди снова", "Session expired · sign in again"),
+  })[cloudStatus] || "";
+}
+function cloudUI() {
+  const status = escapeHTML(cloudLabel());
+  const name = cloudSession ? escapeHTML(cloudSession.name) : copy("Войти в Focuselle", "Sign in to Focuselle");
+  const initials = cloudSession ? escapeHTML(cloudSession.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join("").toUpperCase()) : icon("person");
+  return button("account", '<span class="account-avatar">'+initials+'</span><span class="grow"><b>'+name+' <span data-pro-badge>'+ (proVerified()?proUI.badge():"")+'</span></b><small data-cloud-status>'+status+'</small></span>'+icon("arrow"),"more-row");
+}
+function updateCloudStatus(value) {
+  cloudStatus=value;
+  for(const el of document.querySelectorAll("[data-cloud-status]"))el.textContent=cloudLabel();
+}
+function accountActivity() {
+  if(workspaceKey==="v1")return "";
+  const records=state.cloud?.focusRecords||[];
+  const active=new Set(records.filter(r=>r.kind==="visit"&&r.payload).map(r=>r.id));
+  const booked=new Set(state.history.filter(e=>e.elapsed>0).map(e=>dateKey(new Date(entryDay(e)))));
+  const progress=new Map();
+  for(const r of records.filter(r=>r.kind==="goalDay"&&r.payload)){
+    const g=JSON.parse(r.payload);if(!g.day||!(g.targetSeconds>0))continue;
+    const v=progress.get(g.day)||{target:0,actual:0};
+    v.target+=g.targetSeconds;v.actual+=Math.min(g.targetSeconds,g.seconds||0);progress.set(g.day,v);
+  }
+  const keys=recentDays(364).map(d=>dateKey(new Date(d)));
+  const cells=keys.map(k=>{const v=progress.get(k),ratio=v?Math.min(1,v.actual/v.target):0;
+    const level=ratio>0?Math.max(2,Math.ceil(ratio*4)):active.has(k)||booked.has(k)?1:0;
+    return '<i data-level="'+level+'" title="'+escapeHTML(k+' · '+(v?Math.round(ratio*100)+'%':level?copy("Есть активность","Activity recorded"):copy("Нет записей","No records")))+'"></i>';}).join("");
+  const activeCount=keys.filter(k=>active.has(k)||booked.has(k)||progress.has(k)).length;
+  return '<section class="account-activity"><div class="account-activity-head"><h3>'+copy("Активность","Activity")+'</h3><small>'+copy("Последние 12 месяцев","Last 12 months")+'</small></div><div class="account-activity-total"><strong>'+activeCount+'</strong><span>'+copy("Дней с записями","Days with records")+'</span></div><div tabindex="0" class="account-calendar-scroll" aria-label="'+copy("Активность за последние 52 недели","Activity over the last 52 weeks")+'"><div class="account-heatmap">'+cells+'</div></div><div class="account-calendar-legend"><span>'+copy("Нет записей","No records")+'</span><span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i></span><span>'+copy("Цели выполнены","Goals met")+'</span></div></section>';
+}
+function accountDialog() {
+  if (!cloudSession) return show('<h2>'+copy("Вход в Focuselle","Sign in to Focuselle")+'</h2><div class="auth-intro"><img class="auth-mark" src="icon192.png" alt=""><p>'+copy("Твой план, цели и история на всех устройствах.","Your plan, goals and history across devices.")+'</p></div>'+button("accountTelegram",'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.4 21 4l-4 17-6-5-3 3 1-6 9-6-11 6z"/></svg>'+copy("Продолжить через Telegram","Continue with Telegram"),"primary auth-telegram")+'<div class="auth-divider"><span>'+copy("или по почте","or with email")+'</span></div><form id="accountEmail" class="stack"><label>'+copy("Почта","Email")+'<input name="email" type="email" required autocomplete="email" placeholder="name@example.com"></label><label>'+copy("Пароль","Password")+'<input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></label><button class="quiet auth-email-button">'+copy("Войти по почте","Sign in with email")+'</button></form>',"account-profile");
+  const initials=escapeHTML(cloudSession.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join("").toUpperCase());
+  const provider=cloudSession.provider?.startsWith("custom:telegram")?"Telegram":cloudSession.provider==="email"?copy("Почта","Email"):copy("Аккаунт Focuselle","Focuselle account");
+  let html='<h2>'+copy("Профиль","Profile")+'</h2><div class="account-profile"><div class="account-identity"><span class="account-avatar">'+initials+'</span><div><b>'+escapeHTML(cloudSession.name)+'</b><small>'+provider+'</small></div><span data-pro-badge>'+(proVerified()?proUI.badge():"")+'</span></div></div><div class="profile-sync"><span class="profile-sync-icon">'+icon("refresh")+'</span><div class="grow"><b>'+copy("Синхронизация аккаунта","Account sync")+'</b><small data-cloud-status role="status">'+escapeHTML(cloudLabel())+'</small></div>'+(workspaceKey!=="v1"?button("accountSync",copy("Обновить","Sync now"),"primary"):"")+'</div>'+proUI.proCard(locale,proStatus(),true);
+  if (workspaceKey==="v1") html+='<p>'+copy("На аккаунт не попадут локальные данные без разрешения.", "Guest data stays on this device unless you choose to copy it.")+'</p>'+button("accountOpen",copy("Открыть данные аккаунта", "Open account data"),"primary")+button("accountCopy",copy("Скопировать местные данные в аккаунт", "Copy device data into account"),"quiet");
+  else {
+    html+=button("accountLocalMode",copy("Открыть гостевые данные отдельно", "Open guest data separately"),"quiet");
+    if (cloudConflict) {
+      const current=cloud.snapshots(state,catalog.items);
+      const label=r=>{if(!r?.payload)return copy("Удалено","Deleted");const v=JSON.parse(r.payload);const name=v.title||v.item?.name||v.name||r.kind;
+        if(r.kind==="plan")return name+" · "+v.day+" "+(v.startMinute==null?copy("без времени","unscheduled"):String(Math.floor(v.startMinute/60)).padStart(2,"0")+":"+String(v.startMinute%60).padStart(2,"0"));
+        if(r.kind==="goal")return name+" · "+v.targetMinutes+" "+t("minute");return name;};
+      const list=["day","focus"].flatMap(k=>[...cloudConflict[k].conflicts].map(id=>'<li><b>'+escapeHTML(label(current[k].get(id)))+'</b> · '+escapeHTML(label(cloudConflict[k].remote.get(id)))+'</li>')).join("");
+      html+='<p>'+copy("Изменения одной записи на двух устройствах отличаются. Остальные записи сохраняются.", "The same record has different changes on both devices. Other records will be kept.")+'</p><ul class="account-tasks">'+list+'</ul>'+button("accountKeepLocal",copy("Сохранить изменения телефона", "Keep phone changes"))+button("accountKeepRemote",copy("Выбрать изменения аккаунта", "Use account changes"));
+    }
+    const overlaps=state.plans.some(p=>p.time&&!p.done&&state.plans.some(q=>q.id!==p.id&&q.time&&!q.done&&p.date===q.date&&clashes(p,[q])));
+    if(overlaps) html+='<p role="status">'+copy("На двух устройствах добавлены пересекающиеся занятия. Оба сохранены; выбери время в планировщике.","Activities from both devices overlap. Both are saved; adjust their times in Planner.")+'</p>';
+    if(state.cloud?.focusRecords?.some(r=>r.kind==="task"&&r.payload)) {
+      const tasks=state.cloud.focusRecords.filter(r=>r.kind==="task"&&r.payload).map(r=>JSON.parse(r.payload));
+      html+='<h3>'+copy("Задачи из приложения Mac", "Tasks from Mac")+'</h3><ul class="account-tasks">'+tasks.map(t=>'<li>'+escapeHTML(t.title)+' · '+escapeHTML(t.plannedDay)+'</li>').join("")+'</ul>';
+    }
+  }
+  html+=accountActivity()+'<div class="profile-account-section"><h3>'+copy("Аккаунт","Account")+'</h3>'+button("accountLogout",copy("Выйти", "Sign out"),"profile-account-row")+'</div>';
+  if(cloudSession.registeredAt)html+='<p class="profile-member">'+copy("В Focuselle с","Member since")+' '+escapeHTML(new Date(cloudSession.registeredAt).toLocaleDateString(locale,{day:"numeric",month:"long",year:"numeric"}))+'</p>';
+  show(html,"account-profile");
+  const calendar=dialog.querySelector(".account-calendar-scroll");if(calendar)calendar.scrollLeft=calendar.scrollWidth;
+}
+async function waitForWrites() {
+  const end=Date.now()+5000;
+  while(pendingWrites && Date.now()<end) await new Promise(r=>setTimeout(r,30));
+  return !pendingWrites && !unsaved;
+}
+async function switchWorkspace(target, importGuest=false, leaving=false) {
+  if((busy()&&!leaving) || !await waitForWrites()) throw Error("Finish active activity or save first");
+  const oldKey=workspaceKey, old=structuredClone(state), oldRevision=revision, oldEpoch=epoch;
+  const stored=await loadWorkspace(target);
+  if (workspaceKey!==oldKey || revision!==oldRevision || epoch!==oldEpoch || (busy()&&!leaving) || pendingWrites || unsaved) throw Error("Workspace changed");
+  const pending=interruptedSave(stored,target,stored?.revision||0);
+  const recovered=pending&&(target==="v1"?!pending.cloud:!!pending.cloud)?pending:null;
+  let next={...structuredClone(defaultState),...stored,...recovered};
+  if(stored&&!stored.nativeAppearance&&!recovered?.nativeAppearance)next.appearance="classic";
+  next.revision=stored?.revision||0;
+  if (target!=="v1") {
+    next.cloud??={focusBase:[],dayBase:[],focusRecords:[],assignments:[]};
+    if(importGuest) {
+      // Copy record identities, never transfer timer, settings, credentials,
+      // or silently overwrite an earlier account copy.
+      const source=structuredClone(old);
+      const local=cloud.snapshots(source,catalog.items), targetRows=cloud.snapshots(next,catalog.items);
+      const merged={};
+      for (const kind of ["day","focus"]) {
+        merged[kind]=new Map(targetRows[kind]);
+        for (const [k,r] of local[kind]) {
+          const other=merged[kind].get(k);
+          if (other && cloud.payload(JSON.parse(other.payload))!==cloud.payload(JSON.parse(r.payload))) throw Error("Existing account record differs; open account without copying");
+          merged[kind].set(k,r);
+        }
+      }
+      next=cloud.applySnapshots(next,merged.day,merged.focus,catalog.items);
+      // Stable IDs must also survive a later import from this guest copy.
+      state=source;
+      save();
+      if(!await waitForWrites()) throw Error("Unable to save guest data");
+    }
+  } else delete next.cloud;
+  cloudGeneration++; clearTimeout(cloudScheduled); cloudConflict=null;
+  proPlanDraft=null;proTemplateDraft=null;proScreen="";
+  workspaceKey=target; epoch++; revision=next.revision||0;
+  state=next; unsaved=false; selection=null; focusDraft=null; draft=null;
+  selectedDay=today(); page=morePage; showCatalog=false;
+  if(dialog.open) dialog.close(); if(prefs.open) prefs.close(); if(choices.open) choices.close();
+  render();
+  if(target!=="v1") { save(); updateCloudStatus(navigator.onLine?"idle":"offline"); scheduleCloud(0); }
+  else {if(recovered)save();updateCloudStatus(cloudSession?"choice":"guest");}
+}
+async function enterAccount(v) {
+  if(busy() || !await waitForWrites()) throw Error("Finish active timer before signing in");
+  if (cloudSession && cloudSession.id!==v.id && workspaceKey!=="v1") await switchWorkspace("v1");
+  if(cloudSession?.id!==v.id) resetPro();
+  cloudSession=v; cloud.storeSession(v);
+  void refreshPro();
+  if(sessionStorage.getItem(enabledKey(v.id))==="1") await switchWorkspace(accountKey(v.id));
+  else { updateCloudStatus("choice"); render(); accountDialog(); }
+}
+function scheduleCloud(delay=500) {
+  if(!cloudSession || workspaceKey==="v1" || cloudConflict) return;
+  clearTimeout(cloudScheduled);
+  cloudScheduled=setTimeout(runCloud,delay);
+}
+async function runCloud() {
+  if(cloudRunning || !cloudSession || workspaceKey==="v1" || cloudConflict) return;
+  if(!navigator.onLine) {updateCloudStatus("offline");return;}
+  // Don't replace a running timer, open form, or unsaved IndexedDB write.
+  if(busy()||pendingWrites||unsaved||dialog.open||prefs.open||choices.open) {scheduleCloud(3000);return;}
+  const expected=cloudGeneration, scope=workspaceKey;
+  const active=()=>cloudGeneration===expected&&scope===workspaceKey&&cloudSession&&scope===accountKey(cloudSession.id);
+  let retry=false;
+  cloudRunning=true;updateCloudStatus("syncing");
+  try {
+    const v=await cloud.validSession(cloudSession);
+    if(!active())return;
+    cloudSession=v; cloud.storeSession(v);
+    if(!proEntitlement||performance.now()-proLastChecked>60000)void refreshPro();
+    const sent=cloud.snapshots(state,catalog.items);
+    const bases={day:cloud.rows(state.cloud.dayBase,cloud.dayKinds,true),focus:cloud.rows(state.cloud.focusBase,cloud.focusKinds,true)};
+    const mutations={day:cloud.mutations(sent.day,bases.day),focus:cloud.mutations(sent.focus,bases.focus)};
+    const answer=await cloud.exchangeWorkspace(v,mutations.focus,mutations.day);
+    if(!active())return;
+    if(busy()||pendingWrites||unsaved||dialog.open||prefs.open||choices.open){retry=true;updateCloudStatus("idle");return;}
+    const current=cloud.snapshots(state,catalog.items);
+    const result={
+      day:cloud.reconcile(sent.day,current.day,bases.day,answer.day,mutations.day,cloud.dayKinds),
+      focus:cloud.reconcile(sent.focus,current.focus,bases.focus,answer.focus,mutations.focus,cloud.focusKinds),
+    };
+    if(result.day.conflicts.size||result.focus.conflicts.size) {
+      cloudConflict=result;updateCloudStatus("conflict");return;
+    }
+    const next=cloud.applySnapshots(state,result.day.desired,result.focus.desired,catalog.items);
+    next.cloud.dayBase=[...result.day.remote.values()];next.cloud.focusBase=[...result.focus.remote.values()];
+    const after=cloud.snapshots(next,catalog.items);
+    retry=cloud.mutations(after.day,result.day.remote).length>0||cloud.mutations(after.focus,result.focus.remote).length>0;
+    if(cloud.payload(next)!==cloud.payload(state)) {
+      state=next;save();await waitForWrites();
+      if(!active())return;
+      if(unsaved){updateCloudStatus("unavailable");return;}
+      render();
+    }
+    updateCloudStatus(retry?"idle":"synced");
+  } catch(e) {
+    if(active()) {
+      if([401,403].includes(e.status)) {
+        updateCloudStatus("expired");
+        if(!busy()&&await waitForWrites()&&active()){
+          await switchWorkspace("v1",false,true);
+          cloudSession=null;resetPro();cloud.storeSession(null);updateCloudStatus("guest");render();
+          notice(copy("Сессия истекла. Войди снова, данные аккаунта сохранены.", "Session expired. Sign in again; account data is saved."));
+        }
+      } else updateCloudStatus(navigator.onLine?"unavailable":"offline");
+    }
+  } finally {cloudRunning=false;if(retry&&active())scheduleCloud(600);else if(!active()&&cloudSession&&workspaceKey!=="v1")scheduleCloud(0);}
+}
+async function resolveCloud(keepLocal) {
+  if(!cloudConflict||workspaceKey==="v1"||busy()||!await waitForWrites()) return;
+  const conflict=cloudConflict,current=cloud.snapshots(state,catalog.items),chosen={};
+  for(const [kind,kinds] of [["day",cloud.dayKinds],["focus",cloud.focusKinds]]) {
+    const base=cloud.rows(state.cloud[kind+"Base"],kinds,true),r=conflict[kind];
+    chosen[kind]=cloud.resolve(current[kind],base,r.remote,r.conflicts,keepLocal);
+  }
+  const next=cloud.applySnapshots(state,chosen.day,chosen.focus,catalog.items);
+  next.cloud.dayBase=[...conflict.day.remote.values()];next.cloud.focusBase=[...conflict.focus.remote.values()];
+  state=next;cloudConflict=null;save();render();updateCloudStatus("idle");scheduleCloud(0);
+}
+async function handleAccountAction(action) {
+  try {
+    if(action==="account") {accountDialog();return;}
+    if(action==="accountTelegram") {
+      if(busy()||!await waitForWrites())throw Error("Finish the activity first");
+      await cloud.telegramLogin();return;
+    }
+    if(action==="accountOpen"||action==="accountCopy") {
+      if(!cloudSession)return;
+      await switchWorkspace(accountKey(cloudSession.id),action==="accountCopy");
+      sessionStorage.setItem(enabledKey(cloudSession.id),"1"); return;
+    }
+    if(action==="accountLocalMode"){
+      if(!cloudSession)return;
+      await switchWorkspace("v1");sessionStorage.removeItem(enabledKey(cloudSession.id));updateCloudStatus("choice");accountDialog();return;
+    }
+    if(action==="accountSync"){if(dialog.open)dialog.close();updateCloudStatus(navigator.onLine?"idle":"offline");scheduleCloud(0);return;}
+    if(action==="accountKeepLocal"||action==="accountKeepRemote"){if(dialog.open)dialog.close();await resolveCloud(action==="accountKeepLocal");return;}
+    if(action==="accountLogout") {
+      if(!cloudSession)return;
+      const old=cloudSession;
+      if(workspaceKey!=="v1"){
+        let paused=false;
+        if(state.timer?.until){state.timer.remaining=left();state.timer.until=null;paused=true;}
+        if(state.active?.watch&&!state.active.pausedAt){state.active.pausedAt=Date.now();paused=true;}
+        if(paused)save();
+        await switchWorkspace("v1",false,true);
+      }
+      cloudSession=null;resetPro();cloudGeneration++;cloudConflict=null;updateCloudStatus("guest");render();
+      await cloud.logout(old);return;
+    }
+  } catch {notice(copy("Не удалось выполнить действие. Заверши текущий таймер, сохрани изменения или повтори вход.", "Couldn’t complete this action. Finish the timer, save your changes or sign in again."));}
+}
+function proVerified(){return !!cloudSession&&isProEntitled(proEntitlement,cloudSession.id);}
+function hasPro(){return proVerified()&&workspaceKey===accountKey(cloudSession.id)&&!!state.cloud;}
+function proStatus(){
+  if(!cloudSession)return "guest";
+  if(proVerified())return "active";
+  if(proLoading)return "loading";
+  if(proError||proEntitlement?.status==="active")return "unavailable";
+  return proEntitlement?.status||"loading";
+}
+function resetPro(){proRefreshGeneration++;proEntitlement=null;proLoading=false;proError=false;proLastChecked=0;proPlanDraft=null;proTemplateDraft=null;}
+function refreshProPresentation(){
+  for(const el of document.querySelectorAll("[data-pro-status]"))el.textContent=proUI.statusText(locale,proStatus());
+  for(const el of document.querySelectorAll("[data-pro-badge]"))el.innerHTML=proVerified()?proUI.badge():"";
+  // A revoked/expired entitlement cannot leave an interactive premium editor open.
+  if(proScreen&&proScreen!=="home"&&!hasPro()&&dialog.open){showProHome();return;}
+  if(proScreen==="home"&&dialog.open){showProHome();return;}
+  if(!dialog.open&&!prefs.open&&!choices.open&&!document.activeElement?.matches("input,select,textarea"))render();
+}
+async function refreshPro(){
+  if(!cloudSession||!navigator.onLine||proLoading)return;
+  const account=cloudSession.id, serial=++proRefreshGeneration;
+  proLoading=true;proError=false;
+  try {
+    const current=cloudSession;
+    const v=await fetchProEntitlement(current);
+    if(serial!==proRefreshGeneration||cloudSession?.id!==account)return;
+    proEntitlement=v;proLastChecked=performance.now();
+  }catch{
+    if(serial!==proRefreshGeneration||cloudSession?.id!==account)return;
+    proEntitlement=null;proError=true;proLastChecked=performance.now();
+  }finally{
+    if(serial===proRefreshGeneration&&cloudSession?.id===account){proLoading=false;refreshProPresentation();}
+  }
+}
+function showProHome(){
+  proScreen="home";
+  show(proUI.proHomeHTML(locale,proStatus(),{signedIn:!!cloudSession,workspace:hasPro(),expiry:proEntitlement?.expiresAt}),"pro-modal");
+  if(cloudSession&&!proEntitlement&&!proLoading&&!proError&&navigator.onLine)void refreshPro();
+}
+function needPro(){
+  if(!hasPro()){showProHome();return false;}
+  return true;
+}
+const proClock=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+const proMinute=time=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
+function proDateFromKey(key){return day(new Date(key+"T12:00:00"));}
+const proGoalAssignments=()=>Object.fromEntries((state.cloud?.assignments||[]).map(a=>[a.id,a.goalID]));
+const proDateDelta=(a,b)=>Math.round((Date.parse(a+"T12:00:00Z")-Date.parse(b+"T12:00:00Z"))/86400000);
+function plannerInput(mode,date,budget,energy){
+  const dateISO=dateKey(date), now=new Date();
+  if(dateISO<dateKey(today()))throw Error("Past day");
+  const endMinute=Math.min(1440,Math.max(1,state.endHour*60+(state.endMinute||0)));
+  const current=date===today()?Math.min(endMinute,Math.ceil((now.getHours()*60+now.getMinutes())/5)*5):Math.min(endMinute,9*60);
+  const dayLimit=Math.min(endMinute,state.endHour*60+(state.endMinute||0));
+  const assignments=proGoalAssignments();
+  // Progress is derived only from real records. Goal rate depends on the
+  // Monday-starting week; completion and existing scheduled blocks are distinct.
+  const anchor=new Date(dateISO+"T12:00:00"), weekday=(anchor.getDay()+6)%7;
+  const dailyReport=analyticsForPWA(state,{endingAt:anchor,days:1,titleForItem:i=>i?.name||t(i?.id)});
+  const weeklyReport=analyticsForPWA(state,{endingAt:anchor,days:Math.min(7,weekday+1),titleForItem:i=>i?.name||t(i?.id)});
+  const goals=state.goals.filter(g=>g.cloudID).map(g=>{
+    const preference=(state.proGoalPreferences||[]).find(p=>p.id===g.cloudID)||{};
+    const weekly=g.cloudPeriod==="week";
+    const report=weekly?weeklyReport:dailyReport;
+    const record=report.goals.find(r=>r.id===g.cloudID);
+    return {id:g.cloudID,title:g.cloudTitle||g.item.name||t(g.item.id),targetMinutes:g.target,completedMinutes:Math.max(0,Math.round(record?.actualMinutes||0)),daysRemaining:weekly?7-weekday:1,priority:preference.priority||2,deadlineDays:preference.deadlineDay?proDateDelta(preference.deadlineDay,dateISO):undefined};
+  });
+  const fixed=[],candidates=[],sources=new Map();
+  const historyRate=id=>{
+    const cutoff=new Date(dateISO+"T12:00:00");cutoff.setDate(cutoff.getDate()-28);
+    const lower=dateKey(cutoff),rows=state.plans.filter(p=>p.item.id===id&&dateKey(p.date)>=lower&&dateKey(p.date)<dateISO);
+    return rows.length>=3?Math.round(100*rows.filter(p=>p.done).length/rows.length):undefined;
+  };
+  const dayPlans=onDay(date);
+  for(const plan of dayPlans){
+    const goalID=assignments[plan.item.id]||state.goals.find(g=>g.item.id===plan.item.id)?.cloudID;
+    const start=plan.time?proMinute(plan.time):null;
+    const end=start==null?null:Math.min(1440,start+plan.item.minutes);
+    const past=mode==="adapt"&&!plan.done&&start!==null&&end<=current;
+    if(start!==null&&end>start&&!past){
+      fixed.push({id:plan.id,startMinute:start,endMinute:end,goalID,status:plan.done?"completed":runningPlan()===plan.id?"running":"pending"});
+      continue;
+    }
+    if(plan.done||runningPlan()===plan.id)continue;
+    const id="0-plan-"+plan.id;
+    candidates.push({id,title:plan.item.name||t(plan.item.id),minutes:Math.min(1440,plan.item.minutes),goalID,energy:plan.item.energy,completionRate:historyRate(plan.item.id),splittable:false});
+    sources.set(id,{planID:plan.id,item:plan.item,goalID});
+  }
+  for(const goal of goals){
+    if(goal.completedMinutes>=goal.targetMinutes)continue;
+    const g=state.goals.find(v=>v.cloudID===goal.id);
+    const linked=(g.cloudLinks||[]).map(id=>all().find(i=>i.id===id)).find(Boolean);
+    let item=linked||all().find(i=>i.id===g.item.id);
+    if(!item||g.item.id==="focusTitle")item={id:"pro-goal-"+goal.id,name:goal.title,category:"work",energy:1,resource:"none",minutes:50};
+    const id="1-goal-"+goal.id;
+    candidates.push({id,title:goal.title,goalID:goal.id,minutes:Math.min(1440,Math.max(5,goal.targetMinutes-goal.completedMinutes)),energy:item.energy,completionRate:historyRate(item.id),splittable:true});
+    sources.set(id,{item,goalID:goal.id});
+  }
+  // Active timer/activities aren't movable. The preview is disabled while any
+  // device-local interval is running and stale input is checked again on apply.
+  const input={nowMinute:current,endMinute:Math.max(current,dayLimit),budgetMinutes:Math.max(0,Math.min(1440,budget)),fixed,goals,candidates,energy:energy===""?undefined:Number(energy),breakMinutes:10,focusBlockMinutes:50};
+  return {input,sources,goals};
+}
+function showProPlanner(mode,date=selectedDay,budget=Math.min(120,Math.max(5,state.window||120)),energy=""){
+  if(!needPro())return;
+  if(busy()){notice(copy("Сначала заверши активный таймер или занятие.","Finish the active timer or activity first."));return;}
+  if(dateKey(date)<dateKey(today()))date=today();
+  const built=plannerInput(mode,date,budget,energy);
+  const proposal=makeProPlan(built.input);
+  proPlanDraft={mode,date,budget,energy,proposal};
+  proScreen=mode;
+  show(proUI.plannerHTML(locale,proposal,{date:dateText(date),budget,energy,mode,goals:built.goals,preferences:state.proGoalPreferences||[]}),"pro-modal");
+}
+function saveProGoalPreferences(form){
+  const data=new FormData(form),existing=new Map((state.proGoalPreferences||[]).map(p=>[p.id,p]));
+  for(const goal of state.goals.filter(g=>g.cloudID)){
+    const p=data.get("priority:"+goal.cloudID), deadline=data.get("deadline:"+goal.cloudID);
+    if(p===null)continue;
+    const priority=Number(p);
+    if(![1,2,3].includes(priority))throw Error("Invalid priority");
+    if(deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))throw Error("Invalid date");
+    existing.set(goal.cloudID,{id:goal.cloudID,priority,...(deadline?{deadlineDay:deadline}:{})});
+  }
+  state.proGoalPreferences=[...existing.values()];
+  save();
+}
+function applyProPlan(){
+  if(!needPro()||busy()||!proPlanDraft||pendingWrites||unsaved)return;
+  const d=proPlanDraft,built=plannerInput(d.mode,d.date,d.budget,d.energy);
+  if(!isProPlanFresh(d.proposal,built.input)){
+    showProPlanner(d.mode,d.date,d.budget,d.energy);
+    dialog.querySelector(".pro-sheet")?.insertAdjacentHTML("afterbegin",'<p class="pro-review-notice" role="status">'+copy("Расписание изменилось. Проверь новый вариант.","The schedule changed. Review the new proposal.")+'</p>');return;
+  }
+  if(d.proposal.errors?.length)throw Error("Invalid proposal");
+  const next=structuredClone(state.plans),own=structuredClone(state.own),links=new Map((state.cloud.assignments||[]).map(a=>[a.id,a.goalID]));
+  let added=0;
+  const changedIDs=new Set();
+  // Build the complete proposal locally before changing persisted state.
+  for(const block of d.proposal.blocks){
+    const duration=block.endMinute-block.startMinute,time=proClock(block.startMinute);
+    if(block.kind==="break"){
+      const item={id:"pro-rest-"+duration,name:copy("Перерыв","Break"),category:"rest",resource:"none",energy:0,minutes:duration};
+      const plan={id:crypto.randomUUID(),date:d.date,item,time};
+      if(clashes(plan,next))throw Error("Overlap");
+      next.push(plan);if(![...own,...catalog.items].some(x=>x.id===item.id))own.push(item);added++;continue;
+    }
+    const source=built.sources.get(block.candidateID);
+    if(!source)throw Error("Unknown candidate");
+    if(source.planID){
+      if(changedIDs.has(source.planID))throw Error("Existing plan split");
+      const i=next.findIndex(p=>p.id===source.planID);
+      if(i<0||next[i].done||next[i].item.minutes!==duration)throw Error("Plan changed");
+      const plan={...next[i],time};
+      if(clashes(plan,next))throw Error("Overlap");
+      next[i]=plan;changedIDs.add(source.planID);added++;
+    }else{
+      const item={...source.item,minutes:duration},plan={id:crypto.randomUUID(),item,date:d.date,time};
+      if(clashes(plan,next))throw Error("Overlap");
+      if(source.goalID){
+        if(links.has(item.id)&&links.get(item.id)!==source.goalID)throw Error("Goal association changed");
+        links.set(item.id,source.goalID);
+      }
+      if(![...own,...catalog.items].some(x=>x.id===item.id))own.push(source.item);
+      next.push(plan);added++;
+    }
+  }
+  if(!added)return;
+  state.plans=next;state.own=own;state.cloud.assignments=[...links].map(([id,goalID])=>({id,goalID}));
+  selectedDay=d.date;page=1;showCatalog=false;proPlanDraft=null;proScreen="";
+  if(dialog.open)dialog.close();save();render(true);
+  proSuccessNotice(copy("План применён. Остальные занятия не изменены.","Plan applied. Other activities remain unchanged."));
+}
+function showProReport(){
+ if(!needPro())return;
+ proScreen="report";
+ show(proUI.analyticsHTML(locale,analyticsForPWA(state,{endingAt:new Date(),days:7,titleForItem:i=>i?.name||t(i?.id)})),"pro-modal");
+}
+function showProTemplates(){
+ if(!needPro())return;
+ proScreen="templates";proTemplateDraft=null;
+ show(proUI.templateListHTML(locale,state.proTemplates||[]),"pro-modal");
+}
+function templateInput(template,startDay,weeks){
+ return {template,startDay,weeks,plans:state.plans,activePlanID:runningPlan(),goalAssignments:proGoalAssignments(),goalIDs:state.goals.map(g=>g.cloudID).filter(Boolean),endMinute:Math.min(1440,state.endHour*60+(state.endMinute||0))};
+}
+function showTemplatePreview(id,startDay=dateKey(selectedDay),weeks=1){
+ if(!needPro())return;
+ const template=(state.proTemplates||[]).find(t=>t.id===id);if(!template)throw Error("Template missing");
+ if(startDay<dateKey(today()))startDay=dateKey(today());
+ const input=templateInput(template,startDay,weeks),preview=previewTemplate(input);
+ proTemplateDraft={id,startDay,weeks,preview};proScreen="template-preview";
+ const rows=preview.additions.map(p=>'<div class="pro-metric-row"><span>'+escapeHTML(p.day)+' · '+(p.startMinute==null?copy("без времени","unscheduled"):proClock(p.startMinute))+'</span><b>'+title(p.item)+'</b></div>').join("");
+ show('<div class="pro-sheet"><span class="pro-kicker">'+proUI.badge()+'</span><h2>'+escapeHTML(template.name)+'</h2><form id="pro-template-refresh" class="pro-plan-controls"><label>'+copy("Первая дата","First date")+'<input type="date" required name="startDay" min="'+dateKey(today())+'" value="'+escapeHTML(startDay)+'"></label><label>'+copy("Недель повторения","Weeks to repeat")+'<input type="number" name="weeks" required min="1" max="12" value="'+weeks+'"></label><button class="primary">'+copy("Показать план","Preview plan")+'</button></form><p>'+copy("Будет добавлено","Will add")+' '+preview.additions.length+' · '+copy("Пропущено из-за совпадений","Skipped collisions")+' '+preview.skipped.length+'</p>'+rows+(preview.assignmentConflicts.length?'<p class="pro-footnote">'+copy("Некоторые связи с целями уже отличаются. Они не будут перезаписаны.","Some existing goal links differ and will not be overwritten.")+'</p>':"")+(preview.additions.length?button("proTemplateApply",copy("Добавить занятия","Add activities"),"primary"):"")+button("proFeature:templates",copy("Назад","Back"),"quiet")+'</div>',"pro-modal");
+}
+function applyProTemplate(){
+ if(!needPro()||busy()||pendingWrites||unsaved||!proTemplateDraft)return;
+ const d=proTemplateDraft,template=(state.proTemplates||[]).find(t=>t.id===d.id);
+ if(!template)return;
+ const input=templateInput(template,d.startDay,d.weeks);
+ if(!isTemplatePreviewFresh(d.preview,input)){showTemplatePreview(d.id,d.startDay,d.weeks);notice(copy("План изменился. Проверь новый вариант.","Schedule changed. Review the new preview."));return;}
+ const next=structuredClone(state.plans),own=structuredClone(state.own),links=new Map((state.cloud.assignments||[]).map(a=>[a.id,a.goalID]));
+ for(const a of d.preview.additions){
+   const p={id:a.id,item:a.item,date:proDateFromKey(a.day),time:a.startMinute==null?"":proClock(a.startMinute)};
+   if(next.some(v=>v.id===p.id)||clashes(p,next))throw Error("Template collision");
+   next.push(p);if(![...own,...catalog.items].some(x=>x.id===a.item.id))own.push(a.item);
+ }
+ for(const a of d.preview.assignments)if(!links.has(a.itemID)||links.get(a.itemID)===a.goalID)links.set(a.itemID,a.goalID);
+ state.plans=next;state.own=own;state.cloud.assignments=[...links].map(([id,goalID])=>({id,goalID}));
+ selectedDay=proDateFromKey(d.startDay);page=1;showCatalog=false;proScreen="";proTemplateDraft=null;
+ if(dialog.open)dialog.close();save();render(true);
+}
+async function handleProForm(form){
+ try{
+  if(!needPro())return;
+  const data=new FormData(form);
+  if(form.id==="pro-plan-controls"){
+    const old=proPlanDraft;if(!old)return;
+    const budget=Number(data.get("budget")),energy=String(data.get("energy")||"");
+    if(!Number.isInteger(budget)||budget<5||budget>1440||!["","0","1","2"].includes(energy))throw Error("Invalid plan");
+    saveProGoalPreferences(form);if(!await waitForWrites())throw Error("Unable to save");
+    if(hasPro())showProPlanner(old.mode,old.date,budget,energy);
+  } else if(form.id==="pro-template-create"){
+    if(busy()||!await waitForWrites())return;
+    const template=captureTemplate({id:crypto.randomUUID(),name:String(data.get("name")||""),day:selectedDay,plans:state.plans,activePlanID:runningPlan(),goalAssignments:proGoalAssignments()});
+    state.proTemplates=[...(state.proTemplates||[]),template];save();showProTemplates();
+  } else if(form.id==="pro-template-refresh"){
+    const d=proTemplateDraft;if(d)showTemplatePreview(d.id,String(data.get("startDay")),Number(data.get("weeks")));
+  }
+ }catch{notice(copy("Не удалось подготовить предложение. Проверь данные и попробуй снова.","Could not prepare the proposal. Check your data and try again."));}
+}
+async function handleProAction(action){
+ try{
+  const [key,id]=action.split(":");
+  if(key==="proHome"){showProHome();return;}
+  if(key==="proAccount"){proScreen="";accountDialog();return;}
+  if(key==="proRefresh"){await refreshPro();showProHome();return;}
+  if(!needPro())return;
+  if(key==="proFeature"){
+    if(id==="plan"||id==="adapt")showProPlanner(id,page===1?selectedDay:today());
+    else if(id==="report")showProReport();
+    else if(id==="templates"){if(page!==1)selectedDay=today();showProTemplates();}
+    else if(id==="protect"){proScreen="protect";show(proUI.protectionHTML(locale),"pro-modal");}
+  }else if(key==="proApplyPlan"){if(await waitForWrites())applyProPlan();}
+  else if(key==="proTemplatePreview")showTemplatePreview(id);
+  else if(key==="proTemplateDelete"){
+    const t=(state.proTemplates||[]).find(v=>v.id===id);if(!t)return;
+    proScreen="templates";show('<h2>'+escapeHTML(t.name)+'</h2><p>'+copy("Удалится только шаблон. Уже добавленные занятия останутся.","Only the template is removed. Existing activities remain.")+'</p>'+button("proTemplateConfirmDelete:"+id,copy("Удалить шаблон","Delete template"),"destructive")+button("proFeature:templates",copy("Отмена","Cancel")),"pro-modal");
+  }else if(key==="proTemplateConfirmDelete"){state.proTemplates=(state.proTemplates||[]).filter(t=>t.id!==id);save();showProTemplates();}
+  else if(key==="proTemplateApply"){if(await waitForWrites())applyProTemplate();}
+ }catch{notice(copy("Предложение не применено. Данные не изменены.","Proposal was not applied. Your data is unchanged."));}
+}
 const all = () => [...state.own, ...catalog.items];
 const title = (item) => escapeHTML(item.name || t(item.id));
 const button = (action, label, style = "", disabled = false) =>
@@ -415,7 +937,7 @@ function present(sheet) {
   }
   if (allowsPressMotion() && sheet.animate) {
     animateSheet(sheet, [
-      { transform: `translateY(${replacing ? 8 : 26}px)`, opacity: replacing ? .93 : .8 },
+      { transform: `translateY(${replacing ? 8 : 26}px)`, opacity: 1 },
       { transform: "translateY(0)", opacity: 1 },
     ], { duration: replacing ? 150 : 220, easing: "cubic-bezier(.2,.8,.25,1)" });
   }
@@ -433,9 +955,9 @@ function dismiss(sheet) {
     return;
   }
   animateSheet(sheet, [from, {
-    transform: (from.transform === "none" ? "" : from.transform + " ") + "translateY(24px)",
-    opacity: 0,
-  }], { duration: 145, easing: "cubic-bezier(.38,0,.65,1)" }, () => sheet.close());
+    transform: (from.transform === "none" ? "" : from.transform + " ") + "translateY(105%)",
+    opacity: 1,
+  }], { duration: 180, easing: "cubic-bezier(.38,0,.65,1)" }, () => sheet.close());
 }
 
 for (const sheet of [dialog, choices, prefs]) {
@@ -774,7 +1296,7 @@ function candidates() {
             sum(
               state.history
                 .filter(
-                  (e) => day(e.start) === today() && e.item.id === item.id,
+                  (e) => entryDay(e) === today() && e.item.id === item.id,
                 )
                 .map((e) => e.elapsed),
             ) <
@@ -840,6 +1362,34 @@ function recentDays(count) {
   );
 }
 
+function calendarDays(start,end){
+  const first=new Date(start+"T12:00:00"),last=new Date(end+"T12:00:00"),days=[];
+  if(!Number.isFinite(+first)||!Number.isFinite(+last)||dateKey(first)!==start||dateKey(last)!==end||first>last)return [];
+  for(let d=new Date(first);d<=last;d.setDate(d.getDate()+1)){if(days.length>=3660)return [];days.push(day(d));}
+  return days;
+}
+const reportDays=()=>reportCustom?calendarDays(reportCustom.start,reportCustom.end):recentDays(range);
+function chooseReportPeriod(n){
+  range=n;
+  reportCustom=n===56?{start:dateKey(recentDays(n)[0]),end:dateKey(today())}:null;
+  progressDate=reportDays().at(-1)||today();
+}
+function reportPeriodName(n){return n===1?copy("Сегодня","Today"):n===7?copy("7 дней","7 days"):copy("30 дней","30 days");}
+function reportDateLabel(d){return new Date(d).toLocaleDateString(locale,{day:"numeric",month:"short",year:"numeric"});}
+function reportRangeTitle(days){return days.length===1?reportDateLabel(days[0]):reportDateLabel(days[0])+" – "+reportDateLabel(days.at(-1));}
+function progressPeriodControl(days){
+  const oneCustom=reportCustom&&days.length===1;
+  const label=oneCustom?reportRangeTitle(days):reportCustom?copy("Выбрать","Choose"):reportPeriodName(range);
+  return '<div class="report-period-control"><button type="button" class="report-period-menu" data-action="reportPeriod" aria-haspopup="dialog" aria-label="'+escapeHTML(copy("Период","Period")+" · "+label)+'"><span>'+escapeHTML(label)+'</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button>'+
+   (oneCustom?button("rangeToday",copy("Сегодня","Today"),"report-period-today"):'<span class="report-period-dates">'+escapeHTML(reportRangeTitle(days))+'</span>')+'</div>';
+}
+function openReportPeriod(){
+  return show('<h2>'+copy("Период","Period")+'</h2><div class="report-period-options">'+[1,7,30].map(n=>button("range:"+n,'<span>'+reportPeriodName(n)+'</span>'+(!reportCustom&&range===n?icon("tick"):""),"report-period-option")).join("")+button("rangeCustom",'<span>'+copy("Выбрать","Choose")+'</span>'+(reportCustom?icon("tick"):icon("arrow")),"report-period-option")+'</div>',"report-period");
+}
+function openReportCustom(){
+  const days=reportDays();
+  return show('<h2>'+copy("Выбрать период","Choose period")+'</h2><form id="report-custom-form" class="stack"><div class="report-date-group"><label><span>'+copy("С","From")+'</span>'+nativeField("start","date",dateKey(days[0]),true)+'</label><label><span>'+copy("По","To")+'</span>'+nativeField("end","date",dateKey(days.at(-1)),true)+'</label></div><p class="report-range-error" role="alert" hidden></p><button class="primary" type="submit">'+copy("Применить","Apply")+'</button></form>',"report-custom");
+}
 const copy = (a, b) => (locale === "ru" ? a : b);
 const dateText = (date) =>
   new Date(date).toLocaleDateString(locale, { day: "numeric", month: "long" });
@@ -879,18 +1429,19 @@ function timeText(ms) {
   );
 }
 const addAction = (action, label) =>
-  button(action, icon("plus") + label, "workspace-action");
+  button(action, icon("plus") + '<span class="add-action-label">'+label+'</span>', "workspace-action").replace("<button",'<button aria-label="'+escapeHTML(label)+'"');
 const iconButton = (action, name, label, style = "round") =>
   button(action, icon(name), style).replace(
     "<button",
     '<button aria-label="' + label + '"',
   );
 const sum = (values) => values.reduce((a, b) => a + b, 0);
+const percentDisplay = n => `<span class="percent-display">${n}<span class="percent-unit">%</span></span>`;
 function change(value, previous, description) {
   if (!previous || !value) return "";
   const percent = Math.round(((value - previous) * 100) / previous);
   if (!percent || Math.abs(percent) > 999) return "";
-  return `<span class="delta ${percent > 0 ? "gain" : ""}" title="${description}"><span class="sr">${description} </span>${percent > 0 ? "+" : "−"}${Math.abs(percent)}%</span>`;
+  return `<span class="delta ${percent > 0 ? "gain" : ""}" title="${description}"><span class="sr">${description} </span>${percentDisplay((percent > 0 ? "+" : "−")+Math.abs(percent))}</span>`;
 }
 function trendCurve(weeks) {
   const peak = Math.max(1, ...weeks);
@@ -904,7 +1455,7 @@ function trendCurve(weeks) {
  <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".5"/><stop offset="1" stop-color="currentColor" stop-opacity=".15"/></linearGradient></defs>
  <path stroke="none" fill="url(#fade)" d="${path} L140 56H0Z"/><path vector-effect="non-scaling-stroke" d="${path}"/></svg>`;
 }
-function overview(trends = false) {
+function overview(trends = false, portion = "all") {
   const dates = recentDays(56);
   const totals = new Map(
     dates.map((date) => [
@@ -913,7 +1464,7 @@ function overview(trends = false) {
     ]),
   );
   for (const e of state.history) {
-    const bucket = totals.get(day(e.start));
+    const bucket = totals.get(entryDay(e));
     if (!bucket) continue;
     if (e.focus) {
       bucket.focus += e.elapsed;
@@ -965,24 +1516,24 @@ function overview(trends = false) {
  <span class="bars-week" aria-hidden="true">${week.map((v, i) => `<span><i><b style="height:${(100 * v) / maximum}%"></b></i>${new Date(dates.at(i - 7)).toLocaleDateString(locale, { weekday: "narrow" })}</span>`).join("")}</span>
  </button></div>`;
   return `<div class="dashboard">
- <div class="metrics">
+ ${portion==="history"?"": `<div class="metrics">
  ${stat("flame", now.count, t("library"), "report:activity", yesterday.count)}
  ${stat("layers", Math.floor(now.focus / minute), copy("Фокус, мин", "Focus, min"), "report:focus", Math.floor(yesterday.focus / minute))}
  ${stat("spark", Math.floor(daily.at(-1) / minute), copy("Всего, мин", "Total, min"), "report:all", Math.floor(daily.at(-2) / minute))}
- </div>
- <div class="month">
+ </div>`}
+ ${portion==="metrics"?"":`<div class="month">
  <button data-action="report:30">${copy("Последние 30 дней", "Last 30 days")}<span>${daysActive} / 30 ${icon("arrow")}</span></button>
- <div class="cells">${month.map((v, i) => `<button data-action="detailDay:${i}" aria-label="${dateText(dates[i + 26])} · ${timeText(v.focus + v.activity)}" class="${v.activity + v.focus ? "filled" : v.logged ? "logged" : ""}"></button>`).join("")}</div><output hidden></output></div>
+ <div class="cells">${month.map((v, i) => `<button data-action="detailDay:${i}" aria-label="${dateText(dates[i + 26])} · ${timeText(v.focus + v.activity)}" class="${v.activity + v.focus ? "filled" : v.logged ? "logged" : ""}"></button>`).join("")}</div><output hidden></output></div>`}
 </div>`;
 }
 
 // The same activity record can count toward a goal and a habit without
 // creating another time entry. Manual habit checks never contribute minutes.
-function goals(count = 1) {
-  const days = recentDays(count);
+function goals(count = 1, compact = false, days = recentDays(count)) {
+  const todayOnly=count===1&&days[0]===today();
   const totals = new Map();
   for (const entry of state.history) {
-    if (!days.includes(day(entry.start))) continue;
+    if (!days.includes(entryDay(entry))) continue;
     if (entry.activity && entry.focus)
       totals.set(
         entry.item.id,
@@ -991,10 +1542,12 @@ function goals(count = 1) {
     const id = entry.focus ? "focusTitle" : entry.item.id;
     totals.set(id, (totals.get(id) || 0) + entry.elapsed);
   }
+  const scores=[];
   const rows = state.goals
-    .map(({ item, target }) => {
-      const actual = totals.get(item.id) || 0;
-      const limit = target * count;
+    .map(({ item, target, cloudID, cloudLinks, cloudPeriod }) => {
+      const actual = cloudID ? state.history.filter(e=>days.includes(entryDay(e))&&(e.goalID===cloudID||cloudLinks?.includes(e.item.id)||(item.id==="focusTitle"&&e.focus))).reduce((n,e)=>n+e.elapsed,0) : (totals.get(item.id) || 0);
+      const limit = target * count / (cloudPeriod==="week"?7:1);
+      scores.push(Math.min(1,Math.max(0,actual/(limit*minute))));
       return button(
         "goal:" + item.id,
         `<span>${title(item)}${icon("arrow")}</span>
@@ -1004,13 +1557,16 @@ function goals(count = 1) {
       );
     })
     .join("");
-  return `<section class="goals"><div class="row"><h2 class="grow">${t(count === 1 ? "desktopDailyGoals" : "progressGoals")}</h2>${addAction("newGoal", t("addTaskWeb"))}</div>${rows || "<p>" + copy("Выбери занятие и задай дневную норму.", "Choose an activity and set a daily target.") + "</p>"}</section>`;
+  const ratio=scores.length?Math.round(100*sum(scores)/scores.length):0;
+  if(compact&&scores.length>1)return '<section class="goals goal-overview">'+button("sectionGoals",
+    '<span class="goal-overview-head"><span class="goal-overview-title grow" role="heading" aria-level="2">'+t("desktopDailyGoals")+'</span><strong class="goal-score">'+percentDisplay(ratio)+'</strong>'+icon("arrow")+'</span><span class="meter"><i style="width:'+ratio+'%"></i></span><div><span>'+copy("Целей выполнено","Goals completed")+'</span><span>'+scores.filter(v=>v===1).length+'/'+scores.length+'</span></div>',"goal-summary")+'</section>';
+  return `<section class="goals"><div class="row"><h2 class="grow">${t(todayOnly ? "desktopDailyGoals" : "progressGoals") }</h2>${count===1&&scores.length?`<strong class="goal-score">${percentDisplay(ratio)}</strong>`:""}${addAction("newGoal", t("addTaskWeb"))}</div>${count===1&&scores.length?`<button class="goal-summary" data-action="sectionGoals" aria-label="${copy("Открыть прогресс целей","Open goal progress")}"><span class="meter"><i style="width:${ratio}%"></i></span><div><span>${copy("Целей выполнено","Goals completed")}</span><span>${scores.filter(v=>v===1).length}/${scores.length}</span></div></button>`:""}${rows ? (compact&&scores.length>1?"":rows) : "<p>" + copy("Выбери занятие и задай дневную норму.", "Choose an activity and set a daily target.") + "</p>"}</section>`;
 }
-function minutesField(name, label, value, min) {
+function minutesField(name, label, value, min, max=1440) {
   return `<div class="minutes-field"><label for="minutes-${name}">${label}</label>
   <div class="stepper">
   <button type="button" data-step="-5" aria-label="${copy("Уменьшить на 5 минут", "Decrease by 5 minutes")}">${icon("minus")}</button>
-  <input id="minutes-${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="1440" value="${value}" required>
+  <input id="minutes-${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${value}" required>
   <button type="button" data-step="5" aria-label="${copy("Увеличить на 5 минут", "Increase by 5 minutes")}">${icon("plus")}</button>
   </div></div>`;
 }
@@ -1054,28 +1610,22 @@ function goalForm(id) {
          (key) => title(items.find((i) => i.id === key)),
        )
  }
- ${minutesField("target", copy("Минут в день", "Minutes per day"), goal?.target || 30, 1)}</div>
+ ${minutesField("target", (goal?.cloudPeriod==="week"?copy("Минут в неделю","Minutes per week"):copy("Минут в день", "Minutes per day")), goal?.target || 30, 1, goal?.cloudPeriod==="week"?10080:1440)}</div>
  <button class="primary">${t("saveItem")}</button></form>
  ${goal ? button("removeGoal:" + id, copy("Убрать цель", "Remove goal")) : ""}`);
 }
 function habits() {
-  if (!state.habits.length) return "";
-  const days = recentDays(7);
-  return `<section class="habits"><h2>${t("desktopHabits")}</h2>${state.habits
-    .map(({ item, checks }) => {
-      const automatic = new Set(
-        state.history
-          .filter((e) => (!e.focus || e.finished) && e.item.id === item.id)
-          .map((e) => day(e.start)),
-      );
-      const marked = checks.includes(today());
-      return `<div class="row"><div class="grow">${title(item)}<div class="dots">${days.map((date) => `<i title="${dateText(date)}" class="${automatic.has(date) || checks.includes(date) ? "filled" : ""}"></i>`).join("")}</div></div>
- <button class="round" data-action="checkHabit:${item.id}" aria-label="${t(marked ? "desktopHabitUndo" : "desktopHabitCheck")} · ${title(item)}" aria-pressed="${marked || automatic.has(today())}" ${automatic.has(today()) ? "disabled" : ""}>${icon("check")}</button>
- ${iconButton("habit:" + item.id, "minus", t("desktopHabitRemove"))}</div>`;
-    })
-    .join("")}</section>`;
+  const days=recentDays(7);
+  const records=state.habits.map(({item,checks})=>{
+    const automatic=new Set(state.history.filter(e=>(!e.focus||e.finished)&&e.item.id===item.id).map(e=>entryDay(e)));
+    return {item,checks,automatic,marked:checks.includes(today())||automatic.has(today())};
+  });
+  return '<section class="habits"><div class="row"><h2 class="grow">'+t("desktopHabits")+(records.length?' <small class="habit-counter">'+records.filter(v=>v.marked).length+'/'+records.length+'</small>':"")+'</h2>'+iconButton("newHabit","plus",t("desktopHabitAdd"))+'</div>'+
+    (records.length?records.map(({item,checks,automatic,marked})=>`<div class="row native-habit">
+    <button class="round habit-toggle" data-action="checkHabit:${item.id}" aria-label="${t(marked?"desktopHabitUndo":"desktopHabitCheck")} · ${title(item)}" aria-pressed="${marked}" ${automatic.has(today())?"disabled":""}>${icon("tick")}</button>
+    <span class="grow">${title(item)}</span><div class="dots">${days.map(date=>`<i title="${dateText(date)}" class="${automatic.has(date)||checks.includes(date)?"filled":""}"></i>`).join("")}</div>
+    ${iconButton("habit:"+item.id,"ellipsis",t("desktopHabitRemove"))}</div>`).join(""):'<p>'+copy("Добавь занятие, которое хочешь повторять регулярно.","Choose an activity to repeat regularly.")+'</p>')+'</section>';
 }
-
 // A cross-section of the timer wave, drawn once at display resolution.
 const dayWave = `<svg class="day-wave" viewBox="0 0 240 140" aria-hidden="true">${Array.from(
   { length: 38 },
@@ -1106,15 +1656,10 @@ function moreView() {
     "more-action-row", disabled,
   );
   return `<div class="more-page">
-  <div class="today-lead"><section class="hero more-hero"><canvas class="living" aria-hidden="true"></canvas>
-    <header class="today-heading"><div><h1>${copy("Ещё", "More")}</h1>${navigator.onLine ? "" : `<small>${copy("Без сети", "Offline")}</small>`}</div></header>
-    <h2 class="hero-title">${state.timer ? phaseName(phase) : t("focusTitle")}</h2>
-    <p class="topline">${timerSummary}</p>
-    <div class="chips">
-      <div>${icon("timer")}<span>${cycleText()} ${t("minute")}</span></div>
-      ${state.timer ? `<div class="more-clock"><span data-more-remaining>${digits(left())}</span></div>` : ""}
-    </div>
-    ${button("go:2", icon(state.timer ? "arrow" : "timer") + (state.timer ? copy("Вернуться к фокусу", "Return to Focus") : copy("Открыть фокус", "Open Focus")), "primary more-focus")}
+  <div class="today-lead"><header class="native-page-heading"><h1>${copy("Ещё", "More")}</h1></header>
+  <section class="more-utility account-group">${cloudUI()}${proUI.proCard(locale,proStatus())}</section>
+  <section class="hero more-hero">
+    ${button("go:2",`<span class="more-action-icon">${icon("timer")}</span><span class="more-action-text"><strong>${state.timer?phaseName(phase):t("focusTitle")}</strong><small>${state.timer?timerSummary:cycleText()+" "+t("minute")}</small></span>${state.timer?`<span data-more-remaining class="more-clock">${digits(left())}</span>`:""}${icon("arrow")}`,"more-focus more-focus-row")}
     ${state.timer ? button(phase === "focus" ? "startBreak" : "skipBreak", phase === "focus" ? copy("Перейти к перерыву", "Start a break") : copy("Пропустить перерыв", "Skip break"), "more-phase-action") : ""}
   </section></div>
   <div class="today-overview more-overview">
@@ -1225,6 +1770,27 @@ function elapsedActive() {
       (a.pauses || 0),
   );
 }
+function todayGoalRecommendation(free){
+  if(!hasPro()||busy()||free<5||!state.goals.some(g=>g.cloudID))return "";
+  try{
+    const built=plannerInput("plan",today(),Math.min(120,free),"");
+    const proposal=makeProPlan(built.input);
+    const block=proposal.blocks.find(b=>b.kind==="activity"&&b.goalID);
+    if(!block)return "";
+    const g=built.goals.find(x=>x.id===block.goalID);
+    if(!g)return "";
+    const minutes=block.endMinute-block.startMinute;
+    return button("proFeature:plan",'<span class="grow"><small>'+copy("По твоим целям","Toward your goals")+'</small><b>'+escapeHTML(block.title)+' · '+mins(minutes)+'</b></span>'+icon("arrow"),"today-goal-recommendation");
+  }catch{return "";}
+}
+function todayPlanSummary() {
+  const plans=onDay(today()), completed=plans.filter(p=>p.done).length;
+  const logged=state.history.filter(e=>entryDay(e)===today()).reduce((n,e)=>n+e.elapsed,0);
+  if(!plans.length&&!logged)return "";
+  return '<div class="today-plan-status">'+
+    (plans.length?button("go:1",'<span class="plan-count"><b>'+completed+'/'+plans.length+'</b><span class="plan-count-track"><i style="width:'+Math.round(completed/plans.length*100)+'%"></i></span></span><span>'+t("dayDone")+'</span>',"today-plan-indicator"):"")+
+    (logged?button("report:all",'<span>'+copy("Учтено","Logged")+' · '+timeText(logged)+'</span>'+icon("arrow"),"today-logged"):"")+'</div>';
+}
 function todayView() {
   const { choice, open, upcoming, free, current } = agenda();
   const selected = selection?.date === today() ? selection.id : null;
@@ -1260,8 +1826,8 @@ function todayView() {
         ? upcoming
           ? upcoming.time + " · " + title(upcoming.item)
           : copy(
-              "По времени, силам и интересам",
-              "Based on time, energy and interests",
+              "Выберите занятие",
+              "Choose an activity",
             )
         : copy("Можно составить план на завтра", "Plan ahead for tomorrow")
       : state.active
@@ -1277,7 +1843,7 @@ function todayView() {
               : t("focusTimeLabel")
             : copy("На паузе", "Paused")
           : planned
-            ? [t("planNext"), t(item.category)].join(" · ")
+            ? [t("planNext"), mins(duration)].join(" · ")
             : upcoming
               ? upcoming.time + " · " + title(upcoming.item)
               : copy("Затем перерыв", "Then a break") +
@@ -1288,14 +1854,11 @@ function todayView() {
     : icon("clock") + timePicker("duration", "duration", state.duration);
 
   const chips = discover
-    ? `<div class="chips"><div>${icon("clock")}${timePicker("window", "available", free ? available() : state.window)}</div><div>${icon("spark")}${picker("energy", "energy", [0, 1, 2], state.energy, (i) => t(levels[i]))}</div></div>`
-    : `<div class="chips"><div>${length}</div>
+    ? `<div class="chips"><div>${icon("clock")}${timePicker("window", "available", free ? available() : state.window)}</div><div>${icon("compass")}${picker("energy", "energy", [0, 1, 2], state.energy, (i) => t(levels[i]))}</div></div>`
+    : planned ? "" : `<div class="chips"><div>${length}</div>
   <span>${icon("target")}${open.length ? copy("В плане", "Planned") + " · " + open.length : copy("Нет планов", "No plans")}</span></div>`;
-  const date = new Date().toLocaleDateString(locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  const now=new Date();
+  const date = now.toLocaleDateString(locale,{weekday:"short",day:"numeric",month:"short"})+" · "+now.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"});
   const label = discover
     ? copy("Свободное время", "Free time")
     : state.active || (!state.timer && planned)
@@ -1306,19 +1869,24 @@ function todayView() {
     : planned
       ? copy("В плане", "Planned")
       : cycleText();
-  return `<div class="split today-layout"><div class="today-lead"><section class="hero"><canvas class="living" aria-hidden="true"></canvas>
- <header class="today-heading"><div><h1>${t("todayTitle")}</h1><small>${navigator.onLine ? date : copy("Без сети", "Offline")}</small></div></header>
- <h2 class="hero-title">${busy() ? (state.timer?.phase && state.timer.phase !== "focus" ? phaseName(state.timer.phase) : title(item)) : button("choose", `<span>${discover ? (free ? copy("Окно фокуса", "Focus window") : copy("День завершён", "Day complete")) : item.id === "focusTitle" ? copy("Глубокий фокус", "Deep focus") : title(item)}</span>${icon("arrow")}`, "hero-options")}</h2>
- <div class="topline hero-context"><p>${note || label}</p>${!busy() && planned && free ? iconButton("suggest", "compass", copy("Подобрать занятие", "Find an activity"), "round context-action") : discover ? `<span class="tag">${copy("До ", "Until ")}${upcoming && startOf(upcoming) < endOfDay(today()) ? upcoming.time : new Date(endOfDay(today())).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>` : !busy() && !planned ? button("routines", tag, "tag") : `<span class="tag">${tag}</span>`}</div>
+  return `<div class="split today-layout"><div class="today-lead"><header class="native-page-heading"><div><small>${navigator.onLine ? date : copy("Без сети", "Offline")}</small><h1>${t("todayTitle")}</h1></div><div class="native-heading-actions">${iconButton("logTime","clock",copy("Записать время","Log time"))}${iconButton("addToday","calendar",copy("Добавить в план","Add to plan"))}</div></header><section class="hero${!busy()&&planned&&!current?" planned-hero":""}">
+ ${!busy()&&free>0?'<div class="today-free-caption">'+icon("clock")+'<span>'+copy("Свободно до","Free until")+' '+(upcoming?upcoming.time:new Date(endOfDay(today())).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"}))+'</span></div>'+(planned&&!current?'<div class="today-free-value">'+timeText(free*minute)+' '+copy("свободно","free")+'</div>':""):""}
+ <h2 class="hero-title">${busy() ? (state.timer?.phase && state.timer.phase !== "focus" ? phaseName(state.timer.phase) : title(item)) : button("choose", `${planned ? `<span class="today-item-glyph">${icon(item.category)}</span>` : ""}<span class="today-item-title">${discover ? (free ? timeText(free*minute) + " " + copy("свободно", "free") : copy("День завершён", "Day complete")) : item.id === "focusTitle" ? copy("Глубокий фокус", "Deep focus") : title(item)}</span>${icon("arrow")}`, "hero-options")}</h2>
+ <div class="topline hero-context"><p>${note || label}</p>${!busy() && planned && free ? "" : discover ? `<span class="tag">${copy("До ", "Until ")}${upcoming && startOf(upcoming) < endOfDay(today()) ? upcoming.time : new Date(endOfDay(today())).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>` : !busy() && !planned ? button("routines", tag, "tag") : `<span class="tag">${tag}</span>`}</div>
  ${busy() ? `<div class="timer" id="${state.timer ? "digits" : "activityTime"}"></div>` : chips}
  ${state.active ? `<div class="activity-controls">${state.active.watch ? iconButton("pauseWatch", state.active.pausedAt ? "play" : "pause", state.active.pausedAt ? copy("Продолжить", "Resume") : t("pauseItem")) : ""}${button("finish", t("finish"), "primary")}</div>` : state.timer ? button("go:2", copy("Открыть таймер", "Open timer"), "primary") : button(action, discover ? (free ? icon("compass") + copy("Подобрать занятие", "Find an activity") : t("desktopPlanner")) : icon("play") + (planned ? t("startItem") : t("focusNow")), "primary")}
- </section></div>
- <div class="today-overview">${overview()}${overview(true)}</div>
- <div class="today-plan">${planList(today(), true)}${goals()}${habits()}</div></div>`;
+ ${!busy()?'<div class="today-secondary-actions">'+button("logTime:today",copy("Записать время","Log time"),"quiet")+button("outside:today",copy("Вне плана","Outside plan"),"quiet")+'</div>':""}
+ </section>${todayGoalRecommendation(free)}${todayPlanSummary()}</div>
+ <div class="today-plan">${goals(1,true)}${habits()}${planList(today(), true)}</div>
+ <div class="today-overview"><h2 class="today-logged-heading">${copy("Учтённое время","Time logged")}</h2>${overview(false,"metrics")}${overview(false,"history")}${overview(true)}</div></div>`;
 }
 function planList(date, home = false) {
   const plans = onDay(date);
   const { current, free } = agenda();
+  const dayEnd=state.endHour*60+(state.endMinute||0), now=new Date();
+  let cursor=date===today()?Math.ceil((now.getHours()*60+now.getMinutes())/5)*5:0;
+  const canShowGap=!home&&dateKey(date)>=dateKey(today());
+  const gap=(start,end)=>canShowGap&&end-start>=5?'<div class="planner-gap"><div><b>'+proClock(start)+' – '+proClock(end)+'</b><small>'+timeText((end-start)*minute)+' '+copy("свободно","free")+'</small></div>'+iconButton("gap:"+start+":"+end,"plus",copy("Заполнить окно","Fill time slot"),"round")+'</div>':"";
   const rows = plans
     .map((p) => {
       const running = p.id === runningPlan();
@@ -1336,15 +1904,23 @@ function planList(date, home = false) {
             ? t("dayMissed")
             : t(p.item.category);
       const time = p.time || t("desktopPlannerNoTime");
-      return `<div class="plan-line ${running || current === p ? "current" : ""}">
- <button data-action="planItem:${p.id}" class="entry">${home ? (p.done ? icon("check") : "<i></i>") : ""}<span class="grow">${home ? "" : `<small>${time} · ${duration}</small>`}<strong>${title(p.item)}</strong><small>${status}${home ? " · " + time : ""}</small></span></button>
- ${button(canStart ? "start:" + p.id : "planItem:" + p.id, (home ? duration : "") + icon(canStart ? "play" : p.done && !home ? "check" : "arrow"), "entry-action").replace("<button", `<button aria-label="${canStart ? t("startItem") : t("desktopPlanner")} · ${title(p.item)}"`)}
+      let before="";
+      if(canShowGap&&p.time&&!p.done){const start=proMinute(p.time);before=gap(cursor,Math.min(start,dayEnd));cursor=Math.max(cursor,Math.min(dayEnd,start+p.item.minutes));}
+      else if(canShowGap&&!p.time&&cursor<dayEnd){before=gap(cursor,dayEnd);cursor=dayEnd;}
+      const ends=p.time?proClock(Math.min(1440,proMinute(p.time)+p.item.minutes)):"";
+      const timeColumn=home?"":'<span class="timeline-time"><b>'+escapeHTML(p.time||"—")+'</b><small>'+escapeHTML(ends||duration)+'</small></span><span class="timeline-glyph">'+icon(p.item.category)+'</span>';
+      const details=home?status+" · "+time:(p.done||running||!p.time?status:duration+" · "+status);
+      const action=canStart?"start:"+p.id:home||p.done||running?"planItem:"+p.id:"reschedule:"+p.id;
+      const actionGlyph=canStart?"play":p.done&&!home?"check":home||running?"arrow":"calendar";
+      return `${before}<div class="plan-line ${running || current === p ? "current" : ""}">
+ <button data-action="planItem:${p.id}" class="entry">${home ? (p.done ? icon("check") : "<i></i>") : timeColumn}<span class="grow"><strong>${title(p.item)}</strong><small>${details}</small></span></button>
+ ${button(action, (home ? duration : "") + (action.startsWith("reschedule:")?'<span class="move-label">'+(p.time?copy("Перенести","Move"):copy("Время","Time"))+'</span>':"") + icon(actionGlyph), "entry-action").replace("<button", `<button aria-label="${escapeHTML((canStart?t("startItem"):action.startsWith("reschedule:")?t("desktopPlannerSetTime"):t("desktopPlanner"))+" · "+title(p.item))}"`)}
  </div>`;
     })
     .join("");
   if (home)
     return `<section class="queue home-queue"><div class="row"><h2 class="grow">${copy("Расписание на сегодня", "Today's schedule")}</h2>${button("go:1", copy("Весь план", "Full plan") + icon("arrow"), "quiet")}</div>${rows || button("planToday", icon("plus") + t("desktopPlannerAdd"), "empty-plan")}</section>`;
-  return `<section class="queue">${rows ? `<div class="timeline">${rows}</div>` : `<div class="plan-empty"><small>${dateText(date)}</small><h2>${copy("Свободный день", "An open day")}</h2><p>${copy("На этот день ничего не запланировано.", "Nothing is planned for this day.")}</p>${button("quickAdd", icon("plus") + t("desktopPlannerAdd"), "primary")}</div>`}${button("outside", `<span class="plan-outside-icon">${icon("compass")}</span><span class="grow"><strong>${t("desktopHistorySpontaneous")}</strong><small>${copy("Выбрать занятие без расписания", "Choose an activity without scheduling it")}</small></span>${icon("arrow")}`, "plan-outside", busy())}</section>`;
+  return `<section class="queue">${rows ? `<div class="timeline">${rows}${gap(cursor,dayEnd)}</div>` : `<div class="plan-empty"><small>${dateText(date)}</small><h2>${copy("Свободный день", "An open day")}</h2><p>${copy("На этот день ничего не запланировано.", "Nothing is planned for this day.")}</p>${button("quickAdd", icon("plus") + t("desktopPlannerAdd"), "primary")}</div>`}${button("outside", `<span class="plan-outside-icon">${icon("compass")}</span><span class="grow"><strong>${t("desktopHistorySpontaneous")}</strong><small>${copy("Выбрать занятие без расписания", "Choose an activity without scheduling it")}</small></span>${icon("arrow")}`, "plan-outside", busy())}</section>`;
 }
 function weekNumber(date) {
   const d = new Date(date);
@@ -1357,17 +1933,18 @@ function weekNumber(date) {
       7,
   );
 }
+function plannerWeek(date) {
+  const around=new Date(date);
+  const weekday=around.getDay();
+  const offset=locale==="ru"?(weekday+6)%7:weekday;
+  return Array.from({length:7},(_,i)=>day(new Date(around).setDate(around.getDate()-offset+i)));
+}
 function planner() {
-  const around = new Date(selectedDay);
-  const dates = Array.from({ length: 7 }, (_, i) =>
-    day(new Date(around).setDate(around.getDate() + i - 3)),
-  );
+  const dates=plannerWeek(selectedDay);
   const scheduled = onDay(selectedDay);
   const planned = sum(scheduled.map((p) => p.item.minutes));
-  const remaining = sum(
-    scheduled.filter((p) => !p.done).map((p) => p.item.minutes),
-  );
-  const free = Math.max(0, state.window - remaining);
+  const dayMinutes=Math.max(1,state.endHour*60+(state.endMinute||0));
+  const free = Math.max(0, dayMinutes-planned);
   const days = dates.map((d, i) => {
     const date = new Date(d);
     const isToday = d === today();
@@ -1383,10 +1960,10 @@ function planner() {
       <span class="weekstrip-date" aria-hidden="true">${date.getDate()}</span>
     </button>`;
   }).join("");
-  return `<section class="calendar-card"><div class="weekstrip" role="group" aria-label="${copy("Дни недели", "Days of the week")}">${days}</div>
- <div class="calendar-summary"><div><small>${copy("Запланировано на день", "Planned today")}</small><strong>${timeText(planned * minute)}</strong></div><div><small>${copy("Свободно", "Free")}</small><b>${timeText(free * minute)}</b></div></div></section>
- ${selectedDay !== today() ? button("date:today", t("todayTitle"), "quiet") : ""}
- ${planList(selectedDay)}`;
+  return `<div class="planner-date-heading">${button("plannerCalendar",icon("calendar")+dateText(selectedDay),"planner-date-picker")}<div>${button("date:today",t("todayTitle"),"quiet")}${iconButton("date:prev","back",copy("Предыдущий день","Previous day"))}${iconButton("date:next","arrow",copy("Следующий день","Next day"))}</div></div><section class="calendar-card"><div class="weekstrip" role="group" aria-label="${copy("Дни недели", "Days of the week")}">${days}</div>
+ <div class="calendar-summary"><div><small>${copy("Запланировано", "Planned")} · </small><strong>${timeText(planned * minute)}</strong></div><div><small>${copy("В запасе", "Unscheduled")} · </small><b>${timeText(free * minute)}</b></div><span class="planner-day-meter" aria-hidden="true"><i style="width:${Math.min(100,planned/dayMinutes*100)}%"></i></span></div></section>
+ ${scheduled.some(p=>!p.done&&clashes(p,scheduled)) ? '<p class="account-overlap" role="status">'+copy("Некоторые занятия пересекаются или выходят за конец дня. Все сохранены; измени время при необходимости.","Some activities overlap or exceed the end of day. All are saved; adjust times if needed.")+'</p>' : ""}
+ <h2 class="planner-schedule-heading">${copy("Расписание","Schedule")}</h2>${planList(selectedDay)}<div class="planner-tools"><h2>${copy("Инструменты","Tools")}</h2><section class="pro-tools-group" aria-label="${copy("Инструменты планирования","Planning tools")}">${proUI.proFeatureCard(locale,"plan",hasPro())}${proUI.proFeatureCard(locale,"adapt",hasPro())}${proUI.proFeatureCard(locale,"templates",hasPro())}</section></div>`;
 }
 function choose() {
   const { current, free, open } = agenda();
@@ -1413,14 +1990,14 @@ function quickAdd(entry = { origin: page, date: selectedDay, name: "", duration:
   const isToday = entry.date === today();
   show(`<h2>${copy("Новое занятие", "New activity")}</h2>
   <form class="stack" id="quick-add">
-    <div class="quick-date">${icon("calendar")}<span>${isToday ? copy("Сегодня", "Today") + " · " : ""}${dateText(entry.date)}</span><small>${t("desktopPlannerNoTime")}</small></div>
+    <div class="quick-date">${icon("calendar")}<span>${isToday ? copy("Сегодня", "Today") + " · " : ""}${dateText(entry.date)}</span><small>${entry.slotStart!=null?proClock(entry.slotStart):t("desktopPlannerNoTime")}</small></div>
     <label class="quick-name"><span>${t("name")}</span><input name="name" required maxlength="160" autocomplete="off" placeholder="${copy("Например, почитать", "For example, read a book")}" value="${escapeHTML(entry.name)}"></label>
     <fieldset class="quick-duration"><legend>${t("duration")}</legend>
       <div class="work-lengths">${quickPresets.map((n) => `<label><input type="radio" name="quickPreset" value="${n}" ${n === entry.duration ? "checked" : ""}><span>${mins(n)}</span></label>`).join("")}</div>
       <div class="quick-custom"><button type="button" class="quiet" data-picker="quickDuration" aria-haspopup="dialog" aria-label="${copy("Другая длительность", "Custom duration")} · ${mins(entry.duration)}"><span>${quickPresets.includes(entry.duration) ? copy("Другая длительность", "Custom duration") : mins(entry.duration) + " · " + copy("Изменить", "Edit")}</span>${icon("arrow")}</button><input type="hidden" name="quickDuration" value="${entry.duration}" aria-label="${copy("Длительность занятия", "Activity duration")}"></div>
     </fieldset>
     <button type="submit" class="primary">${copy("Добавить в план", "Add to plan")}</button>
-    ${button("catalog", `${icon("book")}<span>${copy("Выбрать готовое занятие", "Choose an existing activity")}</span>${icon("arrow")}`, "quick-catalog")}
+    ${entry.slotStart==null?button("catalog", `${icon("book")}<span>${copy("Выбрать готовое занятие", "Choose an existing activity")}</span>${icon("arrow")}`, "quick-catalog"):""}
   </form>`, "quick-add");
   dialog.querySelector("#quick-add [name=name]")?.focus({ preventScroll: true });
 }
@@ -1639,8 +2216,8 @@ function schedule(p) {
     .map((n) => String(n).padStart(2, "0"))
     .join("-");
   show(`<h2>${title(p.item)}</h2><form class="stack" id="schedule" data-id="${p.id}">
- <label>${t("desktopPlannerDate")}<input type="date" name="date" required value="${iso}"></label>
- <label>${t("desktopPlannerStart")}<input type="time" name="time" value="${p.time || ""}"></label>
+ <label>${t("desktopPlannerDate")}${nativeField("date","date",iso,true)}</label>
+ <label>${t("desktopPlannerStart")}${nativeField("time","time",p.time||"")}</label>
  <p>${copy("Оставь время пустым для гибкого плана.", "Leave the time blank for a flexible plan.")}</p>
  <label class="pref-toggle"><span>${copy("Повторять еженедельно", "Repeat weekly")}<small>${copy("Создать ещё 4 занятия", "Create 4 more activities")}</small></span><input type="checkbox" name="repeat" role="switch"></label>
  <p role="alert" id="conflict"></p><button class="primary">${t("saveItem")}</button></form>`);
@@ -1904,12 +2481,12 @@ function quickCycles() {
 }
 function focusSetup() {
   show(`<h2>${copy("Параметры фокуса", "Focus settings")}</h2><div class="stack native-focus-setup">
- ${tasks()}
- <div class="focus-setup-row">${timePicker("duration", "duration", state.duration)}${button("routines", cycleText(), "quiet")}</div>
- ${quickCycles()}
+ <div class="focus-config-group"><div class="focus-config-task"><span>${copy("Занятие","Activity")}</span>${tasks()}</div>
+ <div class="focus-setup-row">${timePicker("duration", "duration", state.duration)}</div>
+ ${quickCycles()}</div>
  <h3 class="sheet-label">${copy("Режим", "Mode")}</h3><div class="pref-options">${["focus", "short", "long"].map((k) => `<button class="routine" data-action="phase:${k}" aria-pressed="${state.phase === k}"><span class="grow">${phaseName(k)}</span>${mins(phaseMinutes(k))}${icon("tick")}</button>`).join("")}</div>
- <h3 class="sheet-label">${copy("Циферблат", "Timer face")}</h3>${faceOptions()}
- ${button("cancel", t("doneAction"), "quiet")}
+ <h3 class="sheet-label">${copy("Циферблат", "Timer face")}</h3>${faceOptions(true)}
+ ${button("cancel", t("doneAction"), "primary")}
  </div>`, "focus-setup");
 }
 function focus() {
@@ -1927,7 +2504,7 @@ function focus() {
     : state.active ? button("go:0", t("activityRunning"), "primary")
     : button("run", icon("play") + copy("Начать", "Start"), "primary");
   const options = copy("Параметры фокуса", "Focus settings");
-  const history = state.history.filter((e) => e.focus && day(e.start) === today());
+  const history = state.history.filter((e) => e.focus && entryDay(e) === today());
   return `<section class="focus native-focus">
  <div class="focus-head"><h2>${subject}</h2></div>
  <div class="dial ${state.face}">${state.face === "wave" ? '<canvas aria-hidden="true"></canvas>' : ""}<div class="readout"><small class="focus-status">${status}</small>${time}</div></div>
@@ -1957,7 +2534,7 @@ function entriesFor(dates) {
   if (kind === "activity") {
     const rows = [], sessions = new Map();
     for (const e of state.history) {
-      const date = day(e.start);
+      const date = entryDay(e);
       if (!included.has(date)) continue;
       if (!e.focus || (e.activity && !e.sessionID)) rows.push(e);
       else if (e.activity) {
@@ -1974,11 +2551,12 @@ function entriesFor(dates) {
     return rows;
   }
   return state.history.filter(
-    (e) => included.has(day(e.start)) && (kind === "all" || e.focus),
+    (e) => included.has(entryDay(e)) && (kind === "all" || e.focus),
   );
 }
-function comparison(records) {
-  const previous = entriesFor(recentDays(2 * range).slice(0, range));
+function comparison(records,days) {
+  const start=new Date(days[0]);
+  const previous=entriesFor(Array.from({length:days.length},(_,i)=>day(new Date(start).setDate(start.getDate()-days.length+i))));
   const count = kind === "activity" && range === 1;
   const measure = (list) =>
     count ? list.length : sum(list.map((e) => e.elapsed));
@@ -1986,7 +2564,7 @@ function comparison(records) {
     prior = measure(previous);
   if (!current || !prior) return "";
   const period =
-    range === 1
+    range === 1 && days[0]===today()
       ? copy("Вчера", "Yesterday")
       : copy("Предыдущий период", "Previous period");
   const metric = (n) => (count ? n : Math.floor(n / minute));
@@ -2047,7 +2625,7 @@ function inspectDay(slider, point) {
 }
 function streakBadge() {
   const active = new Set(
-    state.history.filter((e) => e.elapsed > 0).map((e) => day(e.start)),
+    state.history.filter((e) => e.elapsed > 0).map((e) => entryDay(e)),
   );
   const date = new Date();
   if (!active.has(today())) date.setDate(date.getDate() - 1);
@@ -2058,31 +2636,46 @@ function streakBadge() {
   }
   return n ? `<span class="streak">${icon("flame")}${copy("Серия", "Streak")} · ${n}</span>` : "";
 }
+document.addEventListener("keydown",event=>{
+  const cell=event.target.closest?.(".goal-heat-cell");if(!cell)return;
+  const movement={ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1}[event.key];if(movement==null)return;
+  event.preventDefault();const cells=[...cell.parentElement.querySelectorAll("button")];const next=cells[cells.indexOf(cell)+movement];if(next&&!next.disabled){next.click();}
+});
+function goalProgressSection(period,selectedDays){
+  const end=Date.now(), lastWeek=plannerWeek(today()), last=new Date(lastWeek.at(-1)), days=Array.from({length:91},(_,i)=>day(new Date(last).setDate(last.getDate()-90+i))), keys=days.map(d=>dateKey(new Date(d)));
+  const grouped=new Map();
+  const add=(key,target,actual)=>{if(!(target>0))return;const scores=grouped.get(key)||[];scores.push(Math.max(0,Math.min(1,actual/target)));grouped.set(key,scores);};
+  for(const r of (state.cloud?.focusRecords||[]).filter(r=>r.kind==="goalDay"&&r.payload)){
+    const v=JSON.parse(r.payload);if(v.day&&v.day<dateKey(end))add(v.day,v.targetSeconds,v.seconds||0);
+  }
+  for(const g of state.goals){
+    const actual=state.history.filter(e=>entryDay(e)===today()&&(g.cloudID?e.goalID===g.cloudID||g.cloudLinks?.includes(e.item.id)||(g.item.id==="focusTitle"&&e.focus):(g.item.id==="focusTitle"?e.focus:e.item.id===g.item.id))).reduce((sum,e)=>sum+e.elapsed,0);
+    add(dateKey(end),g.target*minute/(g.cloudPeriod==="week"?7:1),actual);
+  }
+  const ratios=new Map([...grouped].map(([k,v])=>[k,sum(v)/v.length]));
+  const rangeKeys=selectedDays.map(d=>dateKey(new Date(d))), measured=rangeKeys.filter(k=>ratios.has(k)), mean=measured.length?Math.round(100*sum(measured.map(k=>ratios.get(k)))/measured.length):null;
+  const todayKey=dateKey(end), selectedKey=selectedDays.length===1?dateKey(selectedDays[0]):null;
+  const activeKey=selectedKey&&keys.includes(selectedKey)&&selectedKey<=todayKey?selectedKey:null;
+  const describe=k=>dateText(new Date(k+"T12:00:00"))+" · "+(ratios.has(k)?Math.round(ratios.get(k)*100)+"%":copy("Нет данных","No data"));
+  const cells=keys.map(k=>{const ratio=ratios.get(k),future=k>todayKey,level=future?"future":ratio===undefined?0:ratio===0?1:ratio===1?5:Math.min(4,Math.ceil(ratio*3)+1),label=future?copy("Будущий день","Future day"):describe(k);return '<button type="button" class="goal-heat-cell" data-goal-day="'+k+'" data-day-label="'+escapeHTML(label)+'" aria-label="'+escapeHTML(label)+'" aria-pressed="'+(k===activeKey)+'" tabindex="'+(k===(activeKey||todayKey)?0:-1)+'" '+(future?"disabled":"")+'><i data-level="'+level+'"></i></button>';}).join("");
+  const weekLabels=days.slice(0,7).map(d=>'<span>'+new Date(d).toLocaleDateString(locale,{weekday:"short"}).replace(".","")+'</span>').join("");
+  return '<section class="native-goal-report"><small>'+copy("Среднее за период","Average for period")+'</small><strong>'+(mean===null?"—":percentDisplay(mean))+'</strong><div class="goal-report-detail"><span>'+copy("Дней с планом целей","Days with recorded goal plan")+'</span><b>'+measured.length+'/'+rangeKeys.length+'</b></div><div class="goal-report-detail"><span>'+copy("План выполнен","Goal plan completed")+'</span><b>'+measured.filter(k=>ratios.get(k)===1).length+'</b></div><div class="goal-report-calendar-head"><b>'+copy("13 недель","13 weeks")+'</b><span>'+dateText(days[0])+' – '+dateText(today())+'</span></div><div class="goal-calendar-layout"><div class="goal-calendar-weekdays" aria-hidden="true">'+weekLabels+'</div><div class="native-goal-heatmap" role="group" aria-label="'+copy('Цели по дням','Goals by day')+'">'+cells+'</div></div><output class="goal-day-readout" aria-live="polite">'+escapeHTML(activeKey?describe(activeKey):copy("Выбери день на календаре","Choose a day on the calendar"))+'</output><div class="account-calendar-legend goal-calendar-legend"><span>'+copy("Нет данных","No data")+'</span><span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><i data-level="5"></i></span><span>100%</span></div>'+(mean===null?'<p>'+copy("Пока нет истории дневных целей. Записи появляются по мере выполнения плана.","No recorded goal plans yet. Records appear as you work on goals.")+'</p>':"")+'</section>'+goals(period,false,selectedDays);
+}
 function progress() {
-  const days = recentDays(range);
+  const days = reportDays();
   const records = entriesFor(days);
   const total = (list) => list.reduce((sum, e) => sum + e.elapsed, 0);
   const byDay = new Map(days.map((date) => [date, []]));
-  for (const entry of records) byDay.get(day(entry.start))?.push(entry);
+  for (const entry of records) byDay.get(entryDay(entry))?.push(entry);
   const values = days.map((date) => total(byDay.get(date)));
   progressChart = { days, values, byDay };
   if (!byDay.has(progressDate)) progressDate = days.at(-1);
   const selected = days.indexOf(progressDate);
   const selectedLabel = progressDayLabel(progressDate, values[selected]);
   const max = Math.max(1, ...values);
-  const segments = [1, 7, 30, 56]
-    .map((n) =>
-      button(
-        "range:" + n,
-        n === 1
-          ? copy("День", "Day")
-          : n === 56
-            ? copy("8 недель", "8 weeks")
-            : t(n === 7 ? "week" : "month"),
-        range === n ? "selected" : "",
-      ),
-    )
-    .join("");
+  const periodControl=progressPeriodControl(days);
+  const sectionNav='<div class="progress-section-nav" role="group" aria-label="'+copy("Раздел статистики","Progress section")+'">'+button("sectionGoals",copy("Цели","Goals"),progressMode==="goals"?"selected":"")+button("sectionTime",copy("Учтённое время","Time logged"),progressMode==="time"?"selected":"")+'</div>';
+  if(progressMode==="goals")return sectionNav+periodControl+goalProgressSection(range,days)+proUI.proFeatureCard(locale,"report",hasPro());
   const plans = state.plans.filter((p) => days.includes(p.date));
   const sessions = records.filter((e) => e.focus);
   const logged = total(records);
@@ -2096,22 +2689,22 @@ function progress() {
  }).join("")}
  </section>` : "";
 
-  return `<div class="segments">${segments}</div><section class="report">
+  return `${sectionNav}${periodControl}${proUI.proFeatureCard(locale,"report",hasPro())}<section class="report">
  ${picker("kind", "category", ["all", "activity", "focus"], kind, (k) => t({ all: "all", activity: "library", focus: "focusTitle" }[k]))}
  <div class="report-total"><small>${copy("Учтённое время", "Time logged")}</small><h2>${timeText(logged)}</h2></div>
- ${comparison(records)}
+ ${comparison(records,days)}
  ${logged ? "" : `<div class="report-empty"><p>${copy("За этот период записей нет.", "No entries for this period.")}</p>${kind === "activity" ? button("go:1", t("desktopPlanner"), "primary") : state.timer ? "" : button("actions", copy("Быстрые действия", "Quick actions"), "primary")}</div>`}
- <div class="chart ${range === 7 ? "week-chart" : ""}" ${range === 1 || !logged ? "hidden" : ""}>${values.map((v, i) => `<div role="img" data-minutes="${v ? Math.floor(v / minute) : ""}" aria-label="${progressDayLabel(days[i], v)}" style="--level:${(v / max) * 100}%" class="${v ? "recorded" : ""}${i === selected ? " inspected" : ""}"></div>`).join("")}
+ <div class="chart ${range === 7 ? "week-chart" : range>56?"long-chart":""}" ${range === 1 || !logged ? "hidden" : ""}>${values.map((v, i) => `<div role="img" data-minutes="${v ? Math.floor(v / minute) : ""}" aria-label="${progressDayLabel(days[i], v)}" style="--level:${(v / max) * 100}%" class="${v ? "recorded" : ""}${i === selected ? " inspected" : ""}"></div>`).join("")}
  <input type="range" min="0" max="${days.length - 1}" value="${selected}" aria-label="${copy("Время по дням", "Time by day")}" aria-valuetext="${selectedLabel}" aria-controls="progress-day-detail" name="inspectDay"></div>
  ${range === 7 && logged ? `<div class="week-legend" aria-hidden="true">${days.map((d) => `<span>${new Date(d).toLocaleDateString(locale, { weekday: "short" })}</span>`).join("")}</div>` : ""}
- <div class="actions" ${!logged || range === 1 ? "hidden" : ""}><small class="grow">${dateText(days[0])}</small><small>${t("todayTitle")}</small></div>
+ <div class="actions" ${!logged || range === 1 ? "hidden" : ""}><small class="grow">${dateText(days[0])}</small><small>${days.at(-1)===today()?t("todayTitle"):dateText(days.at(-1))}</small></div>
  ${range === 30 && kind === "all" && records.length ? `<small>${copy("Дней с учтённым временем", "Days with time logged")} · ${values.filter(Boolean).length} / 30</small>` : ""}
  ${logged ? `<section class="day-detail" id="progress-day-detail"><h3>${copy("Время по занятиям", "Time by activity")}</h3>
  <output class="day-readout">${selectedLabel}</output>
  <div class="day-detail-rows">${activityBreakdown(byDay.get(progressDate), values[selected])}</div></section>` : ""}
  </section>${breakdown}
- <div class="milestones"><section><small>${copy("Выполнение плана", "Plan completion")}</small><strong>${plans.length ? Math.round((plans.filter((p) => p.done).length / plans.length) * 100) + "%" : "—"}</strong></section><section><small>${copy("Средняя сессия", "Average session")}</small><strong>${sessions.length ? timeText(total(sessions) / sessions.length) : "—"}</strong></section></div>
- ${kind === "all" && state.history.some((entry) => entry.elapsed > 0) ? overview(true) : ""}${kind === "all" ? goals(range) : ""}`;
+ <div class="milestones"><section><small>${copy("Выполнение плана", "Plan completion")}</small><strong>${plans.length ? percentDisplay(Math.round((plans.filter((p) => p.done).length / plans.length) * 100)) : "—"}</strong></section><section><small>${copy("Средняя сессия", "Average session")}</small><strong>${sessions.length ? timeText(total(sessions) / sessions.length) : "—"}</strong></section></div>
+ ${kind === "all" && state.history.some((entry) => entry.elapsed > 0) ? overview(true) : ""}${kind === "all" ? goals(range,false,days) : ""}`;
 }
 let updateAvailable = false;
 function updateMessage() {
@@ -2183,6 +2776,21 @@ prefs.addEventListener("close", () => {
     (main.querySelector(".more-utility [data-action='go:4']") || nav.querySelector(".quick-menu"))?.focus({ preventScroll: true });
   }
 });
+function nativeFieldText(type,value){
+  if(!value)return copy("Не задано","Not set");
+  if(type==="time")return value.slice(0,5);
+  return new Date(value+"T12:00:00").toLocaleDateString(locale,{day:"numeric",month:"short",year:"numeric"});
+}
+function nativeField(name,type,value,required=false,min=""){
+  return '<span class="native-date-field"><span class="native-date-value" aria-hidden="true">'+escapeHTML(nativeFieldText(type,value))+'</span><input name="'+name+'" type="'+type+'" value="'+escapeHTML(value)+'" '+(required?"required":"")+(min?' min="'+escapeHTML(min)+'"':"")+'></span>';
+}
+document.addEventListener("input",event=>{
+  const input=event.target;
+  if(input.matches?.(".native-date-field input")){
+    const label=input.previousElementSibling;
+    if(label)label.textContent=nativeFieldText(input.type,input.value);
+  }
+});
 function settings() {
   const end = [state.endHour % 24, state.endMinute || 0]
     .map((n) => String(n).padStart(2, "0"))
@@ -2197,31 +2805,26 @@ function settings() {
       return `<button data-action="list:${key}" aria-haspopup="dialog">${icon(key === "interests" ? "heart" : "work")}<span>${listTitle(key)}</span><small>${summary}${icon(values.length ? "arrow" : "plus")}</small></button>`;
     })
     .join("");
-  return `<div class="choice-head">${grip("closePrefs")}</div><div class="preferences">
- <div><h2 id="prefs-heading" tabindex="-1" autofocus>${t("preferences")} Focuselle</h2><p>${copy("Персонализация и ритм дня", "Personalization and daily rhythm")}</p></div>
- <div class="rhythm"><h3>${copy("Суточный ритм продуктивности", "Daily productivity rhythm")}</h3><canvas class="living" aria-hidden="true"></canvas>
- <div class="day-times"><label><span>${t("desktopDayEnd")}</span><input type="time" required name="dayEnd" value="${end}"></label>
- ${timePicker("window", copy("Свободное время", "Free time"), state.window)}</div></div>
- <div><h3>${copy("Стиль таймера фокуса", "Focus timer style")}</h3>${faceOptions(true)}</div>
- <div><h3>${copy("Основной интервал работы", "Focus duration")}</h3><div class="work-lengths">${[25, 45, 50, 90].map((n) => `<button data-action="workLength:${n}" aria-pressed="${state.duration === n}" ${state.timer ? "disabled" : ""}>${mins(n)}</button>`).join("")}</div></div>
- <label class="pref-toggle"><span>${copy("Аудио-обратная связь", "Audio feedback")}<small>${copy("Звук перехода между интервалами", "Sound when the interval changes")}</small></span><input type="checkbox" role="switch" name="sound" ${state.sound ? "checked" : ""}></label>
- ${button("return", copy("Сохранить и закрыть", "Save and close"), "primary")}
- <div class="session-prefs">
+  return `<header class="settings-header"><h2 id="prefs-heading" tabindex="-1" autofocus>${t("preferences")}</h2>${iconButton("return","x",copy("Закрыть настройки","Close settings"))}</header><div class="preferences">
+ <section class="settings-section"><h3>${copy("Распорядок дня","Daily routine")}</h3>
+ <div class="settings-group day-times"><label><span>${t("desktopDayEnd")}</span>${nativeField("dayEnd","time",end,true)}</label>
+ ${timePicker("window", copy("Свободное время", "Free time"), state.window)}</div></section>
+ <section class="settings-section"><h3>${copy("Фокус","Focus")}</h3>
+ <div class="settings-group focus-preferences">
+ <div class="setting-block"><h4>${copy("Стиль таймера", "Timer style")}</h4>${faceOptions(true)}</div>
+ <div class="setting-block"><h4>${copy("Основной интервал работы", "Focus duration")}</h4><div class="work-lengths">${[25,45,50,90].map(n=>`<button data-action="workLength:${n}" aria-pressed="${state.duration===n}" ${state.timer?"disabled":""}>${mins(n)}</button>`).join("")}</div></div>
  ${button("routines", '<span class="grow">' + copy("Фокус и перерыв", "Focus and break") + "</span>" + cycleText() + icon("arrow"), "choose-routine", !!state.timer)}
- <label class="pref-toggle"><span>${copy("Автопереход", "Auto-advance")}<small>${copy("Чередовать фокус и перерывы", "Alternate focus and breaks")}</small></span><input type="checkbox" role="switch" name="autoAdvance" ${state.autoAdvance ? "checked" : ""}></label></div>
- <div class="personal-links">${options}</div>
- ${state.hidden.length ? button("restore", icon("refresh") + t("resetHidden"), "quiet") : ""}
- <div class="look">
- <h2>${copy("Оформление", "Appearance")}</h2>
- <div class="skins" role="group" aria-label="${copy("Тема", "Theme")}">${["systemMode", "lightMode", "darkMode"].map((mode) => `<button data-action="theme:${mode}" aria-pressed="${state.theme === mode}"><span class="sample ${mode}" aria-hidden="true"><i></i><i></i>${dayWave}<b></b></span>${mode === "systemMode" ? copy("Авто", "Auto") : t(mode)}</button>`).join("")}</div>
- <label class="pref-toggle"><span>${copy("Цветные акценты", "Color accents")}<small>${state.appearance === "classic" ? copy("Classic · только оттенки серого", "Classic · grayscale only") : copy("В календаре и статистике", "Calendar and stats")}</small></span><input type="checkbox" role="switch" name="accent" ${state.appearance === "ios" ? "checked" : ""}></label>
- <h2>${copy("Язык", "Language")}</h2>
- ${segments("language", copy("Язык", "Language"), ["auto", "ru", "en"], (k) => (k === "auto" ? copy("Авто", "Auto") : k === "ru" ? "Русский" : "English"))}
- </div>
- <h3>${copy("План на Mac и телефоне", "Plan on Mac and phone")}</h3>
- <p>${t("planScope")}</p><div class="transfer">${button("importPlan", t("planImport"))}${button("exportPlan", t("planExport"))}</div><input hidden type="file" name="planFile" accept=".json,application/json"><p id="transfer-status" role="status"></p><button hidden type="button" data-action="retryPlanImport">${copy("Повторить сохранение", "Retry saving")}</button>
- <footer>${button("checkUpdate", icon("refresh") + copy("Проверить обновления", "Check for updates"), "quiet")}
- <p id="update" role="status" ${updateAvailable ? "" : "hidden"}>${updateMessage()}</p><p id="version-note" role="status"></p></footer>
+ <label class="pref-toggle"><span>${copy("Автопереход", "Auto-advance")}<small>${copy("Чередовать фокус и перерывы", "Alternate focus and breaks")}</small></span><input type="checkbox" role="switch" name="autoAdvance" ${state.autoAdvance ? "checked" : ""}></label>
+ <label class="pref-toggle"><span>${copy("Звуки таймера", "Timer sounds")}<small>${copy("Звук перехода между интервалами", "Sound when the interval changes")}</small></span><input type="checkbox" role="switch" name="sound" ${state.sound ? "checked" : ""}></label>
+ </div></section>
+ <section class="settings-section"><h3>${copy("Персонализация","Personalization")}</h3><div class="settings-group personal-links">${options}</div>
+ ${state.hidden.length?button("restore",icon("refresh")+t("resetHidden"),"quiet"):""}</section>
+ <section class="settings-section"><h3>${copy("Оформление", "Appearance")}</h3><div class="settings-group look">
+ <div class="setting-block"><div class="skins" role="group" aria-label="${copy("Тема", "Theme")}">${["systemMode","lightMode","darkMode"].map(mode=>`<button data-action="theme:${mode}" aria-pressed="${state.theme===mode}"><span class="sample ${mode}" aria-hidden="true"><i></i><i></i>${dayWave}<b></b></span>${mode==="systemMode"?copy("Авто","Auto"):t(mode)}</button>`).join("")}</div></div>
+ <label class="pref-toggle"><span>${copy("Цветные акценты","Color accents")}<small>${state.appearance==="classic"?copy("Монохромный Focuselle","Monochrome Focuselle"):copy("В календаре и статистике","Calendar and stats")}</small></span><input type="checkbox" role="switch" name="accent" ${state.appearance==="ios"?"checked":""}></label></div></section>
+ <section class="settings-section"><h3>${copy("Язык","Language")}</h3><div class="settings-group setting-block">${segments("language",copy("Язык","Language"),["auto","ru","en"],k=>k==="auto"?copy("Авто","Auto"):k==="ru"?"Русский":"English")}</div></section>
+ <section class="settings-section"><h3>${copy("План на Mac и телефоне","Plan on Mac and phone")}</h3><div class="settings-group setting-block"><p>${t("planScope")}</p><div class="transfer">${button("importPlan",t("planImport"))}${button("exportPlan",t("planExport"))}</div><input hidden type="file" name="planFile" accept=".json,application/json"><p id="transfer-status" role="status"></p><button hidden type="button" data-action="retryPlanImport">${copy("Повторить сохранение","Retry saving")}</button></div></section>
+ <footer>${button("checkUpdate",icon("refresh")+copy("Проверить обновления","Check for updates"),"quiet")}<p id="update" role="status" ${updateAvailable?"":"hidden"}>${updateMessage()}</p><p id="version-note" role="status"></p></footer>
  </div>`;
 }
 async function checkUpdate(control) {
@@ -2284,6 +2887,16 @@ function show(content, sheet = moreChild ? "more-child" : "") {
   const heading = dialog.querySelector("h2");
   const head = document.createElement("div");
   head.className = "choice-head";
+  if(sheet==="account-profile"){
+    heading.before(head);head.append(heading);head.insertAdjacentHTML("beforeend",iconButton("cancel","x",copy("Закрыть","Close"),"round profile-close"));heading.id="dialog-title";heading.tabIndex=-1;dialog.setAttribute("aria-labelledby",heading.id);present(dialog);dialog.scrollTop=0;heading.focus({preventScroll:true});return;
+  }
+  if(sheet==="pro-modal"){
+    head.innerHTML=grip("cancel");
+    head.append(heading);head.insertAdjacentHTML("beforeend",iconButton("cancel","x",copy("Закрыть","Close"),"round pro-close"));
+    dialog.querySelector(".stack").prepend(head);
+    heading.id="dialog-title";heading.tabIndex=-1;dialog.setAttribute("aria-labelledby",heading.id);
+    present(dialog);dialog.scrollTop=0;heading.focus({preventScroll:true});return;
+  }
   heading.before(head);
   const editorSheet = ["quick-add", "log-time"].includes(sheet);
   if (!editorSheet) head.innerHTML = grip("cancel");
@@ -2422,6 +3035,7 @@ function stop(final = true) {
       const plan = findPlan(timer.planID);
       if (plan) {
         plan.done = true;
+        plan.completedAt = Date.now()/1000;
         plan.actual = Math.floor(sum(records.map((e) => e.elapsed)) / minute);
       }
     }
@@ -2507,7 +3121,7 @@ function renderDock() {
   if (!nav.classList.contains("dock")) {
     nav.classList.add("dock");
     nav.innerHTML = dockActions.map((action, slot) => {
-      const glyph = slot === 3 ? icon("more") :
+      const glyph = slot === 3 ? icon("more") : slot===0 ? icon("sun") :
         `<svg viewBox="0 0 24 24" aria-hidden="true">${tabs[[0, 1, 3][slot]]}</svg>`;
       return `<button type="button" data-action="${action}"${slot === 3 ? ' class="quick-menu"' : ""}>${glyph}</button>`;
     }).join("");
@@ -2554,7 +3168,7 @@ function render(moveFocus = false, intent = "") {
     : deviceLanguage;
   document.documentElement.lang = locale;
   const active = document.activeElement;
-  const attributes = ["data-action", "data-picker", "name", "value"].filter(
+  const attributes = ["data-action", "data-picker", "data-goal-day", "name", "value"].filter(
     (name) => active?.hasAttribute(name),
   );
   const scope = nav.contains(active) ? nav : main;
@@ -2581,7 +3195,7 @@ function render(moveFocus = false, intent = "") {
       (state.theme === "systemMode" && media.matches),
   );
   document.querySelector('meta[name="theme-color"]').content =
-    document.documentElement.classList.contains("dark") ? "#000000" : "#f2f2f7";
+    document.documentElement.classList.contains("dark") ? "#000000" : "#f3f3f3";
   main.dataset.page = page === morePage ? "more" : pages[page] || "settings";
   document.documentElement.dataset.appearance = state.appearance;
   renderDock();
@@ -2605,7 +3219,7 @@ function render(moveFocus = false, intent = "") {
     : page === morePage
       ? copy("Ещё", "More")
     : page === 1
-      ? copy("План", "Plan")
+      ? t("desktopPlanner")
       : page === 3
         ? copy("Прогресс", "Progress")
         : t(pages[page] || "preferences");
@@ -2621,12 +3235,7 @@ function render(moveFocus = false, intent = "") {
       : page === 3
         ? streakBadge()
         : "";
-  const eyebrow =
-    !catalogOpen && page === 1
-      ? copy("Неделя ", "Week ") + weekNumber(selectedDay)
-      : page === 3
-        ? ""
-        : "";
+  const eyebrow = "";
   const previousSegment = main.querySelector(".segments .selected")?.offsetLeft;
   main.innerHTML =
     (catalogOpen ? catalogNavigation : page && page !== morePage
@@ -2736,6 +3345,7 @@ function begin(item, p) {
 function record(entry, p) {
   if (p) {
     p.done = true;
+    p.completedAt = Date.now()/1000;
     p.actual = Math.floor(entry.elapsed / minute);
   }
   state.history.push(entry);
@@ -2745,12 +3355,23 @@ function newPlan(item) {
 }
 let draft;
 document.addEventListener("click", (event) => {
+  const cell=event.target.closest?.(".goal-heat-cell");
+  if(cell&&!cell.disabled){
+    const k=cell.dataset.goalDay;
+    if(k===dateKey(today()))chooseReportPeriod(1);
+    else if(calendarDays(k,k).length===1){reportCustom={start:k,end:k};range=1;progressDate=day(new Date(k+"T12:00:00"));}
+    render(false);
+    if(event.detail===0)document.querySelector('.goal-heat-cell[data-goal-day="'+k+'"]')?.focus({preventScroll:true});
+    return;
+  }
   if (choices.contains(event.target)) return;
   const pickerButton = event.target.closest("[data-picker]");
   if (pickerButton) return openChoices(pickerButton, event.detail === 0);
   const actionControl = event.target.closest("[data-action]");
   const action = actionControl?.dataset.action;
   if (!action) return;
+  if (action.startsWith("pro")) {event.preventDefault();void handleProAction(action);return;}
+  if (action.startsWith("account")) { event.preventDefault(); void handleAccountAction(action); return; }
   const [key, id, refID] = action.split(":");
   if (["addToday", "suggest", "logTime"].includes(key) && actionControl.closest(".more-page")) {
     moreChild = key;
@@ -2934,6 +3555,10 @@ document.addEventListener("click", (event) => {
       return checkUpdate(event.target.closest("button"));
     case "newTask":
       return taskForm();
+    case "newHabit": {
+      const items=all().filter(i=>!state.habits.some(h=>h.item.id===i.id));
+      return show("<h2>"+t("desktopHabitAdd")+"</h2>"+(items.length?items.map(i=>button("habit:"+i.id,'<span class="grow">'+title(i)+'</span>'+icon("plus"),"habit-choice")).join(""):"<p>"+copy("Все занятия уже добавлены.","All activities are already added.")+"</p>"));
+    }
     case "newGoal":
     case "goal":
       return goalForm(id);
@@ -2965,14 +3590,20 @@ document.addEventListener("click", (event) => {
             button("confirm-" + key + ":" + id, label, "destructive"),
         );
       }
-      state.habits.push({ item, checks: [] });
+      state.habits.push({ item, checks: (state.cloud?.orphanChecks||[]).filter(c=>c.itemID===item.id).map(c=>day(new Date(c.day+"T12:00:00"))) });
       break;
-    case "confirm-removeGoal":
+    case "confirm-removeGoal": {
+      const goal=state.goals.find(g=>g.item.id===id);
+      if(state.cloud&&goal?.cloudID)state.cloud.assignments=state.cloud.assignments.filter(a=>a.goalID!==goal.cloudID);
       state.goals = state.goals.filter((g) => g.item.id !== id);
       break;
-    case "confirm-habit":
+    }
+    case "confirm-habit": {
+      const habit=state.habits.find(h=>h.item.id===id);
+      if(state.cloud&&habit){const keys=habit.checks.map(v=>{const d=dateKey(v);return{id:id+"|"+d,itemID:id,day:d};});state.cloud.orphanChecks=[...(state.cloud.orphanChecks||[]).filter(c=>c.itemID!==id),...keys];}
       state.habits = state.habits.filter((h) => h.item.id !== id);
       break;
+    }
     case "checkHabit": {
       const habit = state.habits.find((h) => h.item.id === id);
       habit.checks = habit.checks.includes(today())
@@ -2982,16 +3613,29 @@ document.addEventListener("click", (event) => {
     }
     case "choose":
       return choose();
+    case "plannerCalendar":
+      return show('<h2>'+copy("Выбрать дату","Choose date")+'</h2><form class="stack" id="planner-date-form"><label class="planner-date-choice"><span>'+copy("Дата","Date")+'</span>'+nativeField("date","date",dateKey(selectedDay),true)+'</label><button type="submit" class="primary">'+copy("Перейти к дате","Go to date")+'</button></form>',"planner-calendar");
     case "date":
       selectedDay =
-        id === "today"
-          ? today()
-          : day(
-              new Date(selectedDay).setDate(
-                new Date(selectedDay).getDate() + Number(id) - 3,
-              ),
-            );
+        id === "today" ? today() : id==="prev" || id==="next"
+          ? day(new Date(selectedDay).setDate(new Date(selectedDay).getDate()+(id==="prev"?-1:1)))
+          : (plannerWeek(selectedDay)[Number(id)] || selectedDay);
       break;
+    case "gap": {
+      const start=Number(id),end=Number(refID);if(!Number.isInteger(start)||!Number.isInteger(end)||end-start<5)return;
+      const items=all().filter(i=>i.minutes<=end-start&&!state.hidden.includes(i.id));
+      return show('<h2>'+copy("Заполнить свободное окно","Fill available time")+'</h2><p>'+proClock(start)+' – '+proClock(end)+'</p>'+button("gapNew:"+start+":"+end,copy("Новое занятие","New activity"),"primary")+items.map(i=>button("gapItem:"+i.id+":"+start,'<span class="grow">'+title(i)+'</span><small>'+mins(i.minutes)+'</small>'+icon("arrow"),"habit-choice")).join(""));
+    }
+    case "gapItem": {
+      if(!item)return;const start=Number(refID);if(!Number.isInteger(start)||start<0||start>=1440)return;
+      const flexible=onDay(selectedDay).find(p=>!p.done&&!p.time&&p.item.id===item.id);
+      draft=flexible?null:{...newPlan(item),time:proClock(start)};
+      return schedule(flexible?{...flexible,time:proClock(start)}:draft);
+    }
+    case "gapNew": {
+      const start=Number(id),end=Number(refID);if(!Number.isInteger(start)||!Number.isInteger(end)||end-start<5)return;
+      return quickAdd({origin:page,date:selectedDay,name:"",duration:Math.min(45,end-start),slotStart:start,slotEnd:end});
+    }
     case "quickAdd":
       return quickAdd();
     case "selectPlan":
@@ -3056,7 +3700,9 @@ document.addEventListener("click", (event) => {
     case "scheduleNew":
       draft = newPlan(item);
       return schedule(draft);
+    case "reschedule":
     case "schedule":
+      if(!p)return;
       draft = null;
       return schedule(p);
     case "log":
@@ -3123,15 +3769,29 @@ document.addEventListener("click", (event) => {
       state.hidden = state.hidden.filter((v) => v !== id);
       state.own = state.own.filter((i) => i.id !== id);
       break;
+    case "sectionGoals":
+    case "sectionTime":
+      progressMode=key==="sectionGoals"?"goals":"time";
+      if(page!==3&&progressMode==="goals")chooseReportPeriod(1);
+      page=3;
+      break;
     case "report":
+      progressMode="time";
       progressDate = today();
-      range = Number(id) || 1;
+      chooseReportPeriod(Number(id) || 1);
       kind =
         id === "56" ? "focus" : ["activity", "focus"].includes(id) ? id : "all";
       page = 3;
       break;
+    case "reportPeriod":
+      return openReportPeriod();
+    case "rangeCustom":
+      return openReportCustom();
+    case "rangeToday":
+      chooseReportPeriod(1);
+      break;
     case "range":
-      range = Number(id);
+      if([1,7,30,56].includes(Number(id)))chooseReportPeriod(Number(id));
       break;
     case "run": {
       if (busy()) return;
@@ -3309,11 +3969,33 @@ document.addEventListener("change", (event) => {
   render(false, name === "kind" ? "kind" : ["filter", "category", "energy", "window"].includes(name) ? "catalogFilters" : "");
 });
 document.addEventListener("submit", (event) => {
+  if (event.target.id.startsWith("pro-")) {event.preventDefault();void handleProForm(event.target);return;}
+  if (event.target.id === "accountEmail") {
+    event.preventDefault();
+    const form=event.target, data=new FormData(form), submit=form.querySelector("button");
+    submit.disabled=true;
+    void cloud.emailLogin(data.get("email"),data.get("password")).then(enterAccount).catch(()=>{
+      notice(copy("Не удалось войти. Проверь почту и пароль.", "Sign-in failed. Check your email and password."));
+      submit.disabled=false;
+    });
+    return;
+  }
   event.preventDefault();
   const form = event.target;
   if (form.closest("dialog.leaving")) return;
   const data = Object.fromEntries(new FormData(form));
   const p = state.plans.find((p) => p.id === form.dataset.id);
+  if(form.id==="report-custom-form"){
+    const days=calendarDays(data.start,data.end), error=form.querySelector(".report-range-error");
+    if(!days.length){error.hidden=false;error.textContent=data.end<data.start?copy("Дата окончания должна быть не раньше начала.","The end date must not precede the start."):copy("Выбери период до 10 лет.","Choose a period of up to 10 years.");return;}
+    reportCustom={start:data.start,end:data.end};range=days.length;progressDate=days.at(-1);dismiss(dialog);render(true);return;
+  }
+  if(form.id==="planner-date-form"){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(data.date))return;
+    const target=new Date(data.date+"T12:00:00");
+    if(!Number.isFinite(+target)||dateKey(target)!==data.date)return;
+    selectedDay=day(target);dismiss(dialog);render(true);return;
+  }
   if (form.id === "quick-add") {
     const name = data.name.trim();
     if (!name) {
@@ -3333,9 +4015,14 @@ document.addEventListener("submit", (event) => {
       minutes: Number(data.quickDuration),
     };
     if (!Number.isInteger(item.minutes) || item.minutes < 1 || item.minutes > 480) return;
+    const planned={...newPlan(item),date:quickAddDraft?.date||selectedDay};
+    if(quickAddDraft?.slotStart!=null){
+      planned.time=proClock(quickAddDraft.slotStart);
+      if(quickAddDraft.slotStart+item.minutes>quickAddDraft.slotEnd||clashes(planned,state.plans)){notice(copy("Занятие не помещается в выбранное окно.","Activity does not fit the selected slot."));return;}
+    }
     form.querySelector('[type="submit"]').disabled = true;
     state.own.unshift(item);
-    state.plans.push({ ...newPlan(item), date: quickAddDraft?.date || selectedDay });
+    state.plans.push(planned);
     if (page === morePage) moreFeedback = copy("Добавлено в план на сегодня", "Added to today’s plan");
     dismiss(dialog);
     save();
@@ -3378,6 +4065,7 @@ document.addEventListener("submit", (event) => {
             ? { id: "focusTitle" }
             : all().find((i) => i.id === data.activity),
         target: Number(data.target),
+        cloudTitle: (data.activity === "focusTitle" ? t("focusTitle") : (all().find(i=>i.id===data.activity)?.name || t(data.activity))),
       });
   } else if (form.id === "schedule") {
     const next = {
@@ -3422,7 +4110,7 @@ document.addEventListener("submit", (event) => {
     else state.plans.push(next);
     state.plans.push(...series);
     if (series.length && !state.habits.some((h) => h.item.id === next.item.id))
-      state.habits.push({ item: next.item, checks: [] });
+      state.habits.push({ item: next.item, checks: (state.cloud?.orphanChecks||[]).filter(c=>c.itemID===next.item.id).map(c=>day(new Date(c.day+"T12:00:00"))) });
     selectedDay = next.date;
     showCatalog = false;
     page = 1;
@@ -3516,26 +4204,42 @@ try {
     state.tasksMigrated = true;
     save();
   }
+  if(stored&&!stored.nativeAppearance&&!recovered?.nativeAppearance){state.appearance="classic";state.nativeAppearance=1;save();}
   render();
   setInterval(tick, 1000);
-  if (changes) changes.onmessage = sync;
+  if (changes) changes.onmessage = event => {if(!event.data?.key || event.data.key===workspaceKey) sync();};
   for (const sheet of [choices, dialog, prefs])
-    sheet.addEventListener("close", sync);
+    sheet.addEventListener("close", () => {if(sheet===dialog){proScreen="";proPlanDraft=null;proTemplateDraft=null;}sync();scheduleCloud();});
   window.addEventListener("pageshow", () => {
     sync();
     tick();
+    scheduleCloud();
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       sync();
       tick();
+      scheduleCloud();
+      void refreshPro();
     }
   });
   for (const event of ["online", "offline"])
     window.addEventListener(event, () => {
       if (!choices.open) render();
+      if(event==="online") {scheduleCloud(0);void refreshPro();} else if(cloudSession && workspaceKey!=="v1") updateCloudStatus("offline");
     });
   media.addEventListener("change", () => render());
+  try {
+    const received=await cloud.consumeCallback();
+    const cached=received||cloud.readSession();
+    if(cached){
+      let v=cached;
+      if(navigator.onLine) v=await cloud.validSession(cached);
+      await enterAccount(v);
+    }
+  }catch {cloud.storeSession(null);updateCloudStatus("guest");notice(copy("Не удалось завершить вход. Открой аккаунт и попробуй снова.", "Sign-in could not be completed. Open Account and try again."));}
+  setInterval(()=>{if(cloudStatus!=="expired")scheduleCloud(0);},20000);
+  setInterval(()=>{if(cloudSession&&navigator.onLine&&performance.now()-proLastChecked>=60000)void refreshPro();if(proEntitlement?.status==="active"&&!proVerified())refreshProPresentation();},10000);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
       .register("./sw.js", { updateViaCache: "none" })

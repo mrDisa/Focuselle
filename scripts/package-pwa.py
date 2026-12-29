@@ -11,10 +11,11 @@ root = Path(__file__).resolve().parents[1]
 src = root / "pwa"
 out = root / ".build" / "mobile"
 out.mkdir(exist_ok=True, parents=True)
-files = ["index.html", "app.js", "style.css", "day.json", "manifest.webmanifest",
-         "icon192.png", "icon.png", "sw.js"]
+files = ["index.html", "app.js", "account-sync.js", "pro-entitlement.js", "pro-planner.js", "pro-analytics.js", "pro-templates.js", "pro-ui.js", "style.css", "day.json", "manifest.webmanifest",
+         "icon192.png", "icon.png", "sw.js", "inter-latin-wght-normal.woff2",
+         "inter-cyrillic-wght-normal.woff2", "Inter-OFL.txt"]
 bundle = {name: (src / name).read_bytes() for name in files}
-for name in ("app.js", "sw.js"):
+for name in ("app.js", "account-sync.js", "pro-entitlement.js", "pro-planner.js", "pro-analytics.js", "pro-templates.js", "pro-ui.js", "sw.js"):
     subprocess.run(["node", "--check", str(src / name)], check=True)
 manifest = json.loads(bundle["manifest.webmanifest"])
 for icon in manifest["icons"]:

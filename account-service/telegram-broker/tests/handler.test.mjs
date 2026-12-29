@@ -19,14 +19,16 @@ test("authorize exact client callback/PKCE, rejects duplicate and extra scope",a
  const v=await start(h);assert.equal(calls.length,1);assert.equal(v.get("browser").length,43);assert.equal(v.get("pin").length,8);
  assert.notEqual(calls[0][1].browser_hash,v.get("browser"));assert.notEqual(calls[0][1].pin_hash,v.get("pin"));assert.ok(!JSON.stringify(calls).includes(v.get("start")));
 });
-test("hosted Supabase forwards only the exact native redirect_to, never changes broker callback",async()=>{
+test("hosted Supabase forwards only the exact native and PWA redirect_to, never changes broker callback",async()=>{
  let calls=[];const h=make(async(op,x)=>{calls.push([op,x]);return {status:"pending"}});
  const native="dev.focuselle.auth://signin/callback";
  const r=await authorize(h,{...valid,redirect_to:native});assert.equal(r.status,303);assert.equal(calls[0][1].redirect_uri,redirectUri);assert.equal(new URL(r.headers.get("location")).origin,browserOrigin);
- for(const v of ["https://evil.test",native+"?evil=1",native+"/", ""])assert.equal((await authorize(h,{...valid,redirect_to:v})).status,400);
+ const mobile="https://mrdisa.github.io/Focuselle/mobile/";
+ const w=await authorize(h,{...valid,redirect_to:mobile});assert.equal(w.status,303);assert.equal(calls[1][1].redirect_uri,redirectUri);
+ for(const v of ["https://evil.test",native+"?evil=1",native+"/",mobile+"?evil=1",mobile+"../", ""])assert.equal((await authorize(h,{...valid,redirect_to:v})).status,400);
  assert.equal((await h(req("/authorize?"+new URLSearchParams({...valid,redirect_to:native})+"&redirect_to="+encodeURIComponent(native)))).status,400);
  assert.equal((await authorize(h,{...valid,redirect_to:native,extra:"no"})).status,400);
- assert.equal(calls.length,1);
+ assert.equal(calls.length,2);
 });
 test("browser strict CORS, token from fragment, CSRF, exact redirect, no cookie in static mode",async()=>{
  let calls=[];const h=make(async(op,x)=>{calls.push([op,x]);return op==="finish"?{status:"issued",redirect_uri:redirectUri,state:"a-state"}:{status:"approved"}});

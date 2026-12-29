@@ -66,10 +66,10 @@ export function createHandler(config,rpc,editConfirmation=async(_chatId,_message
       if(req.method==="GET"&&route==="/authorize"){
         const p=url.searchParams;
         // Hosted Supabase forwards the native redirect_to as an extra provider parameter.
-        // Accept only this documented app callback, once, and never use it as our redirect.
+        // Accept only documented app callbacks, once, and never use them as our redirect.
         const allowed=["client_id","redirect_uri","response_type","scope","state","code_challenge","code_challenge_method"];
         if(p.has("redirect_to")){
-          if(p.getAll("redirect_to").length!==1||p.get("redirect_to")!=="dev.focuselle.auth://signin/callback")return fault("invalid_request");
+          if(p.getAll("redirect_to").length!==1||!["dev.focuselle.auth://signin/callback","https://mrdisa.github.io/Focuselle/mobile/"].includes(p.get("redirect_to")))return fault("invalid_request");
           allowed.push("redirect_to");
         }
         if(!params(p,allowed)||p.get("client_id")!==clientId||p.get("redirect_uri")!==redirectUri||p.get("response_type")!=="code"||p.get("scope")!=="profile"||p.get("code_challenge_method")!=="S256"||!str(p.get("code_challenge"),tokenRe)||!str(p.get("state"),/^[A-Za-z0-9._~-]{1,4096}$/))return fault("invalid_request");
