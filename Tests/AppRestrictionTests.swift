@@ -70,6 +70,21 @@ struct AppRestrictionTests {
             _ = try JSONDecoder().decode(ActivityLedger.self, from: Data("{\"version\":999}".utf8))
             preconditionFailure("Unknown future versions must be rejected")
         } catch { }
+        // A syntactically valid corrupt tracking file must fail decoding before
+        // numeric UI conversions, never become a freshly reset ledger.
+        for malformed in [
+            ActivityDay(applications:[app:1e100]), ActivityDay(applications:[app:-1]),
+            ActivityDay(idle:-1), ActivityDay(unknown:1e100), ActivityDay(switches:Int.max)
+        ] {
+            var corrupt=ActivityLedger();corrupt.days["2026-11-01"]=malformed
+            let raw=try JSONEncoder().encode(corrupt)
+            do {_ = try JSONDecoder().decode(ActivityLedger.self,from:raw);preconditionFailure("Unsafe activity history accepted")} catch is CocoaError {}
+        }
+        var dstHistory=ActivityLedger();dstHistory.days["2026-11-01"]=ActivityDay(applications:[app:90_000],unknown:100_000,switches:25)
+        let validHistory=try JSONDecoder().decode(ActivityLedger.self,from:JSONEncoder().encode(dstHistory))
+        check(validHistory.days["2026-11-01"]?.applications[app]==90_000,"DST and long unknown gaps preserved")
+        var malformedReminder=ActivityLedger();malformedReminder.reminderSettings.quietStart=Int.max
+        do {_ = try JSONDecoder().decode(ActivityLedger.self,from:JSONEncoder().encode(malformedReminder));preconditionFailure("Invalid reminder accepted")} catch is CocoaError {}
         // Spring forward: nonexistent opening resolves to the first permitted instant.
         let spring = AppAllowedWindow(startMinute: 150, endMinute: 240)
         check(spring.nextAllowedDate(onOrAfter: date("2026-03-08T06:00:00Z"), calendar: calendar) == date("2026-03-08T07:00:00Z"), "Skipped opening uses 03:00")

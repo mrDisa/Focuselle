@@ -336,7 +336,8 @@ struct ActivityView: View {
         HStack { Spacer(); Button(state.text("activityDone"), action: action).buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction) }
     }
     static func duration(_ seconds: Double) -> String {
-        let seconds = Int(max(0, seconds))
+        guard seconds.isFinite,seconds>=0,seconds<Double(Int.max/2) else{return "—"}
+        let seconds = Int(seconds)
         return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
     private func time(_ seconds: Double) -> String {

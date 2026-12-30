@@ -150,7 +150,11 @@ final class ActivityTracker: ObservableObject {
         var pruned = false
         do {
             if FileManager.default.fileExists(atPath: url.path) {
-                ledger = try JSONDecoder().decode(ActivityLedger.self, from: Data(contentsOf: url))
+                let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                guard size<=64_000_000 else{throw CocoaError(.fileReadTooLarge)}
+                let data=try Data(contentsOf:url)
+                guard data.count<=64_000_000 else{throw CocoaError(.fileReadTooLarge)}
+                ledger = try JSONDecoder().decode(ActivityLedger.self, from:data)
                 guard ledger.version == 4 else { throw CocoaError(.fileReadUnknown) }
                 let previousCount = ledger.days.count
                 ledger.retainRecentDays(now: Date())

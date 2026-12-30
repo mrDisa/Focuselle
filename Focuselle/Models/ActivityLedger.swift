@@ -22,6 +22,13 @@ struct ActivityDay: Codable {
     var idle: Double = 0
     var unknown: Double = 0
     var switches: Int = 0
+    // Permit long unknown gaps and unusual local-day lengths, while rejecting
+    // impossible numeric values before they can overflow report aggregation.
+    var safeStoredValues:Bool {
+        let seconds=0.0...60_000_000.0
+        return applications.count<=10_000 && applications.values.allSatisfy{seconds.contains($0)} &&
+            seconds.contains(idle) && seconds.contains(unknown) && (0...10_000_000).contains(switches)
+    }
 }
 
 struct AppAllowedWindow: Codable, Equatable {
@@ -113,6 +120,15 @@ struct ActivityLedger: Codable {
         categories = try values.decodeIfPresent([String: ActivityCategory].self, forKey: .categories) ?? [:]
         reminderSettings = try values.decodeIfPresent(DistractionSettings.self, forKey: .reminderSettings) ?? DistractionSettings()
         reminderHistory = try values.decodeIfPresent(ReminderHistory.self, forKey: .reminderHistory) ?? ReminderHistory()
+        let dates=(-62_135_596_800.0...253_402_300_799.0)
+        func validDate(_ date:Date)->Bool {dates.contains(date.timeIntervalSince1970)}
+        guard days.count<=10_000,days.values.allSatisfy(\.safeStoredValues),
+              restrictionExceptions.values.allSatisfy(validDate),restrictionsPausedUntil.map(validDate) ?? true,
+              reminderHistory.lastSent.map(validDate) ?? true,reminderSettings.snoozedUntil.map(validDate) ?? true,
+              reminderHistory.dailyCounts.values.allSatisfy({(0...100_000).contains($0)}),
+              (1...1440).contains(reminderSettings.thresholdMinutes),(1...1440).contains(reminderSettings.cooldownMinutes),
+              (1...100).contains(reminderSettings.dailyMaximum),(0...23).contains(reminderSettings.quietStart),
+              (0...23).contains(reminderSettings.quietEnd) else {throw CocoaError(.fileReadCorruptFile)}
     }
 
     func restrictionState(for id: String, at date: Date, calendar: Calendar = .current) -> AppRestrictionState {
@@ -162,7 +178,7 @@ struct ActivityLedger: Codable {
         defer { previous = sample }
         guard let previous else { return [] }
         let elapsed = sample.uptime - previous.uptime
-        guard elapsed > 0, elapsed.isFinite else { return [] }
+        guard elapsed > 0, elapsed.isFinite,elapsed<=60_000_000 else { return [] }
         let wallElapsed = sample.date.timeIntervalSince(previous.date)
         // Delayed/missing notifications, clock changes and long stalls are never app time.
         // A stalled or reversed clock cannot locate the interval reliably.
