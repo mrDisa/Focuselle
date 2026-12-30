@@ -141,6 +141,18 @@ import Combine
         try await Task.sleep(for:.milliseconds(450))
         precondition(!animated.isRestMark && animated.renderedIcon?.tiffRepresentation==idleIcon)
         animated.remove()
+        // Every finish action carries the displayed ID; two successive
+        // sessions must not be affected by an old menu/button event.
+        let fixtureStart = Date().addingTimeInterval(-120)
+        let longActivity = Pastime(id: "activity-stage-fixture", category: "work", minutes: 25, energy: 1, resource: "screen",
+                                  name: "Разобрать обратную связь по монтажу и выбрать кадры для следующей версии")
+        let activeFixture = DayEntry(item: longActivity, start: fixtureStart, end: fixtureStart.addingTimeInterval(25*60))
+        state.day.active = activeFixture
+        let before = state.day.history.count
+        precondition(!state.finishActivity(expectedID: restID) && state.day.active?.id == activeFixture.id)
+        try await activityPreviews(state, out: out)
+        precondition(state.finishActivity(expectedID: activeFixture.id) && state.day.active == nil)
+        precondition(state.day.history.count == before + 1 && !state.finishActivity(expectedID: activeFixture.id))
         let start=FocuselleMenuMark.focusMorph(0),inside=FocuselleMenuMark.focusMorph(0.5),end=FocuselleMenuMark.focusMorph(1)
         precondition(start.scale==1 && start.opacity==1 && start.ring==0)
         precondition(inside.scale<0.6 && inside.opacity==1 && inside.ring==1,"F visibly falls inside the formed ring")
@@ -229,6 +241,43 @@ import Combine
         }
         print("PASS native titlebar drag on mouse-down, time input separator, wheel wrap, mini panel removed, shelf open/close preserves layout and scroll, empty today week current-time marker visible, native scrollbar quiet, user scroll retained")
     }
+    static func activityPreviews(_ state: AppState, out: URL) async throws {
+        let savedTheme = state.theme, savedScreen = state.screen
+        defer { state.theme = savedTheme; state.screen = savedScreen }
+        for dark in [false, true] {
+            state.theme = dark ? .dark : .light
+            let theme = dark ? "dark" : "light"
+            for (width, height) in [(360, 540), (920, 700)] {
+                let size = CGSize(width: width, height: height)
+                for screen in [Screen.home, .focus, .activity] {
+                    state.screen = screen
+                    try await renderActivity(WorkspaceView(state: state), size: size, dark: dark,
+                                             to: out.appendingPathComponent("active-\(screen.rawValue)-\(width)-\(theme).png"))
+                }
+            }
+            try await renderActivity(MenuTimerView(state: state), size: CGSize(width: 214, height: 152), dark: dark,
+                                     to: out.appendingPathComponent("active-menu-\(theme).png"))
+        }
+    }
+
+    private static func renderActivity<V: View>(_ view: V, size: CGSize, dark: Bool, to: URL) async throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
+            .frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(260))
+        host.layoutSubtreeIfNeeded()
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds),
+              host.bounds.width > 0, host.bounds.height > 0 else { throw CocoaError(.fileWriteUnknown) }
+        host.cacheDisplay(in: host.bounds, to: image)
+        guard let png = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: to, options: .atomic)
+    }
+
     static func find<T:NSView>(_ type:T.Type,in view:NSView)->T? {
         if let match=view as? T{return match}
         for child in view.subviews {if let match=find(type,in:child){return match}}

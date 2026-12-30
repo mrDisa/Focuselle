@@ -602,6 +602,15 @@ struct DayBook: Codable {
         active = nil
     }
 
+    /// A UI action is bound to the activity it displayed. A stale menu
+    /// or button must never finish a different activity that just started.
+    func finishing(expectedID: String, now: Date) -> DayBook? {
+        guard active?.id == expectedID, !history.contains(where: { $0.id == expectedID }) else { return nil }
+        var copy = self
+        copy.finish(now)
+        return copy
+    }
+
     private func hasRecordedPlan(_ id: String) -> Bool {
         history.contains { $0.planID == id } ||
             (focusLinks?.values.contains { $0.planID == id } ?? false)

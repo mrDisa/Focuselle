@@ -9,6 +9,7 @@ struct DayBookTests {
         testUnmarkedCapacity()
         testReviewAcrossDays()
         testAlreadyRecordedPlan()
+        testFinishSnapshot()
         testLaunchSafety()
         testInteractiveEditSnapshots()
         testSafeLocalValues()
@@ -171,6 +172,26 @@ struct DayBookTests {
         book.activityPlans=[shorter,next,flexible]
         let moved=DayAgenda(book,date:now,now:now)
         precondition(moved.needed==35 && moved.remaining == -5 && moved.missed.isEmpty)
+    }
+
+    static func testFinishSnapshot() {
+        let start = LocalDay.date("2026-12-31")!.addingTimeInterval(10*3600)
+        let item = Pastime(id: "finish", category: "work", minutes: 25, energy: 1, resource: "none")
+        let first = DayEntry(item: item, start: start, end: start.addingTimeInterval(25*60))
+        let second = DayEntry(item: item, start: start.addingTimeInterval(1800), end: start.addingTimeInterval(3300))
+        var book = DayBook()
+        book.active = first
+        let now = start.addingTimeInterval(120)
+        precondition(book.finishing(expectedID: second.id, now: now) == nil)
+        let finished = book.finishing(expectedID: first.id, now: now)!
+        precondition(finished.history.count == 1 && finished.history.first?.duration == 120 && finished.active == nil)
+        precondition(book.active?.id == first.id && book.history.isEmpty)
+        precondition(finished.finishing(expectedID: first.id, now: now) == nil)
+        book = finished; book.active = second
+        precondition(book.finishing(expectedID: first.id, now: second.start) == nil)
+        book.active = first
+        precondition(book.finishing(expectedID: first.id, now: now) == nil, "Existing entry must not be duplicated")
+        print("PASS stale finish actions and duplicate entries cannot alter a running activity")
     }
 
     static func testAlreadyRecordedPlan() {

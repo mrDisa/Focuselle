@@ -284,7 +284,7 @@ struct WorkspaceView: View {
                     .help(state.title(entry.item))
                 Button {
                     guard state.day.active?.id==entry.id,!state.dayError else{return}
-                    state.finishActivity()
+                    state.finishActivity(expectedID: entry.id)
                 } label:{
                     Image(systemName:"checkmark").font(.system(size:15,weight:.semibold))
                         .frame(width:40,height:40).foregroundStyle(palette.buttonInk)
@@ -339,7 +339,7 @@ struct WorkspaceView: View {
     @ViewBuilder private func activityFocusActions(_ entry:DayEntry)->some View {
         Button {
             guard state.day.active?.id==entry.id,!state.dayError else{return}
-            state.finishActivity()
+            state.finishActivity(expectedID: entry.id)
         } label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
             .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(state.dayError)
         Button(state.text("desktopMVPDiscard")){activityToDiscard=entry.id}

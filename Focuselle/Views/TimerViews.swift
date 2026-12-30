@@ -451,7 +451,7 @@ struct MenuTimerView: View {
                     Text(countdown.digits).font(.system(size:32,weight:.medium)).monospacedDigit()
                     if countdown.timeUp {Text(state.text(countdown.statusKey)).font(.caption).foregroundStyle(palette.secondary)}
                 }
-                Button {state.finishActivity()} label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
+                Button {state.finishActivity(expectedID: active.id)} label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
                     .disabled(state.dayError)
             } else {

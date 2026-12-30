@@ -936,13 +936,14 @@ final class AppState: ObservableObject {
         return commitActivityChange(next,checkSyncRecords:false)
     }
 
-    func finishActivity() {
-        guard !dayError, let entry = day.active else { return }
-        var finished=day
-        finished.finish(.now)
-        guard commitActivityChange(finished,checkSyncRecords:true) else{return}
+    @discardableResult
+    func finishActivity(expectedID: String) -> Bool {
+        guard !dayError, let entry = day.active,
+              let finished = day.finishing(expectedID: expectedID, now: .now),
+              commitActivityChange(finished,checkSyncRecords:true) else{return false}
         lastActivityResult=finished.history.last
         if entry.goalID != nil { refreshGoalPlanAfterActivity(on: entry.start) }
+        return true
     }
 
     /// The confirmation is linked to the active ID; a newly started different

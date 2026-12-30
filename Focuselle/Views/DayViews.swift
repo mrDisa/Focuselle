@@ -596,12 +596,12 @@ struct TodayView: View {
                 layout {
                     if !timed.isEmpty {
                         VStack(alignment: .leading, spacing: 20) {
-                            queueGroup(agenda.upcoming, "desktopPlannerTimed", agenda)
-                            if busy, let current = agenda.current { queueGroup([current], "dayDue", agenda) }
-                            queueGroup(agenda.missed, "dayMissed", agenda)
+                            queueGroup(agenda.upcoming, "desktopPlannerTimed")
+                            if busy, let current = agenda.current { queueGroup([current], "dayDue") }
+                            queueGroup(agenda.missed, "dayMissed")
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    queueGroup(later, "desktopPlannerNoTime", agenda)
+                    queueGroup(later, "desktopPlannerNoTime")
                 }
                 TodaySummaryView(state: state, palette: palette, now: now, agenda: agenda)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -801,7 +801,7 @@ struct TodayView: View {
         }
     }
 
-    @ViewBuilder private func queueGroup(_ plans: [ActivityPlan], _ title: String, _ agenda: DayAgenda) -> some View {
+    @ViewBuilder private func queueGroup(_ plans: [ActivityPlan], _ title: String) -> some View {
         if !plans.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(state.text(title)).font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
@@ -895,37 +895,41 @@ struct TodayView: View {
 
     private func activeActivity(_ entry: DayEntry) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                ActivityIcon(item: entry.item, palette: palette, size: 44)
-                activityHeading(state.title(entry.item), status: "activityRunning")
-            }
-            if let goal = state.goals.first(where: { $0.id == entry.goalID }) {
-                Text(state.text("focusGoal") + " · " + goal.title).font(.callout).foregroundStyle(palette.secondary)
-            }
             TimelineView(.periodic(from: .now, by: 1)) { tick in
                 let countdown = ActivityCountdown(end:entry.end,now:tick.date)
                 let remaining = countdown.seconds
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(countdown.digits)
-                        .font(.system(size: 48, weight: .medium)).monospacedDigit()
-                        .accessibilityLabel(state.text("timerRemaining"))
-                        .accessibilityValue(Text(Duration.seconds(remaining).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))
-                    Text(state.text(remaining == 0 ? "activityTimeUp" : "timerRemaining"))
-                        .font(.system(size: 13)).foregroundStyle(palette.secondary)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        ActivityIcon(item: entry.item, palette: palette, size: 44)
+                        activityHeading(state.title(entry.item), status: countdown.statusKey)
+                    }
+                    if let goal = state.goals.first(where: { $0.id == entry.goalID }) {
+                        Text(state.text("focusGoal") + " · " + goal.title).font(.callout).foregroundStyle(palette.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(countdown.digits)
+                            .font(.system(size: 48, weight: .medium)).monospacedDigit()
+                            .accessibilityLabel(state.text("timerRemaining"))
+                            .accessibilityValue(Text(Duration.seconds(remaining).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))
+                        if !countdown.timeUp {
+                            Text(state.text("timerRemaining")).font(.system(size: 13)).foregroundStyle(palette.secondary)
+                        }
+                    }
                 }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { activeActions }.fixedSize()
-                VStack(alignment: .leading, spacing: 8) { activeActions }
+                HStack(spacing: 8) { activeActions(entry) }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { activeActions(entry) }
             }
             Text(state.text("activityFinishHint")).font(.system(size: 13)).foregroundStyle(palette.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private var activeActions: some View {
-        primaryAction("activityFinishAction", symbol: "checkmark") { state.finishActivity() }
-        Button(state.text("desktopMVPDiscard")) { activityToDiscard = state.day.active?.id }
-            .buttonStyle(WorkspaceActionStyle(palette: palette))
+    @ViewBuilder private func activeActions(_ entry: DayEntry) -> some View {
+        primaryAction("activityFinishAction", symbol: "checkmark") { state.finishActivity(expectedID: entry.id) }
+            .disabled(state.dayError)
+        Button(state.text("desktopMVPDiscard")) { activityToDiscard = entry.id }
+            .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(state.dayError)
     }
 
     private func activityHeading(_ title: String, status: String) -> some View {
