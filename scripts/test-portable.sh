@@ -38,4 +38,7 @@ done
 "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "$model/DistractionAdvisor.swift" "$model/ActivityLedger.swift" "$model/ProProtection.swift" Tests/ProProtectionTests.swift -o .build/ProProtectionTests
 .build/ProProtectionTests
+"${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    "${calendar_sources[@]}" "$model/AccountSync.swift" Tests/AccountSyncModelTests.swift -o .build/AccountSyncModelTests
+.build/AccountSyncModelTests
 node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs

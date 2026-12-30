@@ -37,6 +37,7 @@ enum AccountSyncStatus: Equatable {
 }
 enum SyncFailure: Error { case invalid, unavailable }
 
+#if os(macOS)
 struct SyncScope: Equatable {
     let projectHost: String
     let accountID: String
@@ -51,6 +52,8 @@ struct SyncScope: Equatable {
             .appendingPathComponent("focuselle.sqlite")
     }
 }
+
+#endif
 
 /// Canonical encoding avoids false conflicts from dictionary or set ordering.
 struct SyncCodec {
@@ -200,6 +203,9 @@ enum SyncMerge {
     }
 }
 
+// Native authentication/network and SQLite adapter remain macOS-only. The
+// exact record validation and merge engines above/below are portable.
+#if os(macOS)
 final class AccountSyncClient {
     private let project: SupabaseProject
     private let network: URLSession
@@ -454,6 +460,8 @@ extension FocusStore {
         }
     }
 }
+
+#endif
 
 // DayBook is its own versioned collection. The legacy v1 RPC never sees these
 // kinds. A durable account cache stores its records and checkpoint together.
