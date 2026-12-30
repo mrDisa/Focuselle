@@ -422,7 +422,7 @@ final class AppState: ObservableObject {
     private func syncProfile() {
         guard profileTask == nil, let sent = profileSnapshot, sent.cache.conflict == nil,
               accountSyncEnabled, activeSyncScope == sent.scope, let client = syncClient,
-              let session = account.session, !account.offline, !session.isExpired else { return }
+              let session = account.session, !account.offline, !account.busy, !session.isExpired else { return }
         let generation = profileGeneration
         profileTask = Task { [weak self] in
             let response = try? await client.exchangeProfile(sent.cache,session:session)
@@ -790,9 +790,19 @@ final class AppState: ObservableObject {
     }
 
     func finishActivity() {
-        guard let entry = day.active else { return }
-        day.finish(.now)
-        lastActivityResult = day.history.last
+        guard !dayError, let entry = day.active else { return }
+        var finished=day
+        finished.finish(.now)
+        do {
+            if activeSyncScope != nil { _ = try DayCloudCodec.snapshot(finished) }
+            try persistDayWorkspace(finished,base:syncDayBase,scope:activeSyncScope)
+        } catch {
+            // Keep the activity and plan intact if persistence fails.
+            dayError=true
+            return
+        }
+        day=finished
+        lastActivityResult=finished.history.last
         if entry.goalID != nil { refreshGoalPlanAfterActivity(on: entry.start) }
     }
 
@@ -1149,7 +1159,7 @@ final class AppState: ObservableObject {
               let session = account.session, let project = account.project,
               let scope = SyncScope(project: project, session: session), let guestURL = guestStorageURL,
               let localStore = store, syncClient != nil else { return false }
-        if activeSyncScope == scope { queueAccountSync(); return true }
+        if activeSyncScope == scope { syncProfile(); queueAccountSync(); return true }
         guard activeSyncScope == nil else { return false }
         do {
             // Reject a corrupted account-local DayBook before even copying
@@ -1173,7 +1183,7 @@ final class AppState: ObservableObject {
             try switchAccountStorage(scope: scope, opened: target)
             defaults.set(true, forKey: syncEnabledKey(scope))
             accountSyncEnabled = true; accountSyncStatus = .idle
-            recordProfileVisit(); queueAccountSync()
+            recordProfileVisit(); syncProfile(); queueAccountSync()
             return true
         } catch { accountSyncStatus = .localFailure; return false }
     }
@@ -1191,9 +1201,15 @@ final class AppState: ObservableObject {
             Task { [weak self] in
                 guard let self else { return }
                 await self.account.restoreOrRefresh()
+                self.syncProfile()
                 self.queueAccountSync(delay: .zero)
             }
-        } else { queueAccountSync(delay: .zero) }
+        } else {
+            // Profile must not wait for an idle/compatible productivity sync.
+            // That RPC may remain pending while a new calendar schema is absent.
+            syncProfile()
+            queueAccountSync(delay: .zero)
+        }
     }
 
     private func reconcileAccountSync() {
@@ -1219,7 +1235,7 @@ final class AppState: ObservableObject {
             } catch { accountSyncStatus = .localFailure; return }
         }
         if account.offline { accountSyncStatus = .offline }
-        else { queueAccountSync() }
+        else { syncProfile(); queueAccountSync() }
     }
 
     private func switchAccountStorage(scope: SyncScope?, opened: FocusStore) throws {
@@ -1402,23 +1418,29 @@ final class AppState: ObservableObject {
 
     private func sync() {
         guard let controller else { return }
-        timer = controller.timer
+        // The ticker refreshes at 4 Hz. Publishing eight unchanged fields
+        // used to invalidate every observer even when only remaining time moved.
+        // Keep the precise timer (including pause/resume and deadline) intact.
+        if timer != controller.timer { timer = controller.timer }
         // Refresh on pause/resume and phase changes, including expiration
         // between polls. Unchanged contexts do not sample the foreground app.
         activity.refreshProProtection()
-        workMinutes = controller.active.workMinutes
-        restMinutes = controller.active.restMinutes
-        restoredSession = controller.wasRestored
-        currentTaskID = controller.active.taskID
-        currentGoalID = controller.active.goalID
-        currentGoalTitle = goals.first { $0.id == currentGoalID }?.title ?? controller.active.goalTitle
-        currentTaskTitle = tasks.first { $0.id == controller.active.taskID }?.title ?? controller.active.taskTitle
+        let active=controller.active
+        if workMinutes != active.workMinutes { workMinutes = active.workMinutes }
+        if restMinutes != active.restMinutes { restMinutes = active.restMinutes }
+        if restoredSession != controller.wasRestored { restoredSession = controller.wasRestored }
+        if currentTaskID != active.taskID { currentTaskID = active.taskID }
+        if currentGoalID != active.goalID { currentGoalID = active.goalID }
+        let goalTitle=goals.first { $0.id == active.goalID }?.title ?? active.goalTitle
+        let taskTitle=tasks.first { $0.id == active.taskID }?.title ?? active.taskTitle
+        if currentGoalTitle != goalTitle { currentGoalTitle = goalTitle }
+        if currentTaskTitle != taskTitle { currentTaskTitle = taskTitle }
     }
 
     private func perform(_ operation: () throws -> Void) {
         do {
             try operation()
-            storageError = nil
+            if storageError != nil { storageError = nil }
         } catch {
             controller?.freezeAfterFailure(now: ProcessInfo.processInfo.systemUptime)
             storageError = error.localizedDescription

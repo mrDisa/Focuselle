@@ -875,9 +875,10 @@ struct TodayView: View {
                 Text(state.text("focusGoal") + " · " + goal.title).font(.callout).foregroundStyle(palette.secondary)
             }
             TimelineView(.periodic(from: .now, by: 1)) { tick in
-                let remaining = max(0, Int(ceil(entry.end.timeIntervalSince(tick.date))))
+                let countdown = ActivityCountdown(end:entry.end,now:tick.date)
+                let remaining = countdown.seconds
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+                    Text(countdown.digits)
                         .font(.system(size: 48, weight: .medium)).monospacedDigit()
                         .accessibilityLabel(state.text("timerRemaining"))
                         .accessibilityValue(Text(Duration.seconds(remaining).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))

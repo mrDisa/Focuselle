@@ -22,6 +22,21 @@ struct FocusTimerTests {
         timer.toggle(now: 7000)
         timer.reset()
         precondition(!timer.isRunning && !timer.refresh(now: 9000))
-        print("Passed: pause/resume, delayed refresh, one completion, reset and phase selection")
+        for pomodoro in [false,true] {
+            for activity in [false,true] {
+                let route=WorkspaceIntervalPresentation.resolve(hasPomodoro:pomodoro,hasActivity:activity)
+                precondition(route == (pomodoro ? .pomodoro : activity ? .activity : .idle))
+                precondition(route.showsDock(fullSessionPage:false) == (pomodoro || activity))
+                precondition(!route.showsDock(fullSessionPage:true))
+                precondition(route.showsDock(fullSessionPage:true,conflictingActivity:true) == pomodoro)
+            }
+        }
+        let now=Date(timeIntervalSince1970:1_000)
+        let active=ActivityCountdown(end:now.addingTimeInterval(65.1),now:now)
+        precondition(active.seconds==66 && active.digits=="01:06" && !active.timeUp)
+        let expired=ActivityCountdown(end:now.addingTimeInterval(-2),now:now)
+        precondition(expired.timeUp && expired.digits=="00:00" && expired.statusKey=="activityTimeUp")
+        precondition(ActivityCountdown(end:now.addingTimeInterval(144_000),now:now).seconds==86400)
+        print("Passed: pause/resume, delayed refresh, one completion, reset, phase selection, activity countdown and dock routing")
     }
 }

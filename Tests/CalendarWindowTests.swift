@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 
 @main @MainActor struct CalendarWindowTests {
     final class DragWindow:NSWindow {
@@ -85,6 +86,10 @@ import SwiftUI
         let animated=FocuselleStatusMenu(state:state,visible:false,animate:true,reduceMotion:{false},onOpen:{})
         state.selectPreset(work:1,rest:1)
         let idleIcon=animated.renderedIcon?.tiffRepresentation
+        var unchangedWorkEvents=0, unchangedRestEvents=0, unchangedStorageEvents=0
+        let works=state.$workMinutes.dropFirst().sink {_ in unchangedWorkEvents+=1}
+        let rests=state.$restMinutes.dropFirst().sink {_ in unchangedRestEvents+=1}
+        let errors=state.$storageError.dropFirst().sink {_ in unchangedStorageEvents+=1}
         state.toggleTimer()
         try await Task.sleep(for:.milliseconds(125))
         precondition(state.timer.isRunning && animated.renderedIcon?.tiffRepresentation != idleIcon && !animated.isFocusMark,
@@ -95,6 +100,9 @@ import SwiftUI
         try await Task.sleep(for:.milliseconds(630))
         precondition(animated.isFocusMark && animated.renderedIcon?.tiffRepresentation != liveIcon && animated.focusFraction>0,
                      "While focus is running the F and progress actually change")
+        precondition(unchangedWorkEvents==0 && unchangedRestEvents==0 && unchangedStorageEvents==0,
+                     "Timer ticks must not repeatedly publish unchanged settings and storage status")
+        withExtendedLifetime((works,rests,errors)) {}
         state.toggleTimer()
         try await Task.sleep(for:.milliseconds(450))
         precondition(!animated.isFocusMark,"Real pause restores F")

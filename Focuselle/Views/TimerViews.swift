@@ -446,8 +446,9 @@ struct MenuTimerView: View {
             if let active=state.day.active {
                 Text(state.title(active.item)).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
                 TimelineView(.periodic(from:.now,by:1)) {tick in
-                    let seconds=max(0,Int(ceil(active.end.timeIntervalSince(tick.date))))
-                    Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.system(size:32,weight:.medium)).monospacedDigit()
+                    let countdown=ActivityCountdown(end:active.end,now:tick.date)
+                    Text(countdown.digits).font(.system(size:32,weight:.medium)).monospacedDigit()
+                    if countdown.timeUp {Text(state.text(countdown.statusKey)).font(.caption).foregroundStyle(palette.secondary)}
                 }
                 Button {state.finishActivity()} label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))

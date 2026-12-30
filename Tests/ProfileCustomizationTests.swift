@@ -131,6 +131,21 @@ final class ProfileRPCMock: URLProtocol {
         precondition(b.saveProfile(.init(),from:b.profileSnapshot!))
         try await AccountSyncTests.wait { b.profileSnapshot?.cache.local.revision == 5 }
         precondition(b.displayedName == auth.username && b.displayedNickname == nil)
+        // The deployed focus-only workspace RPC cannot acknowledge newer
+        // calendar records. A server profile edit must still be fetched.
+        AccountSyncMock.version=1
+        let now=Date()
+        let item=Pastime(id:"profile-sync-calendar-fixture",category:"work",minutes:15,energy:1,resource:"screen",name:"Local calendar",detail:nil)
+        b.day.activityPlans=[ActivityPlan(item:item,day:LocalDay.string(now),startMinute:nil)]
+        let remote=ProfileCustomization(name:"Имя с другого Mac",nickname:"other_mac")
+        ProfileRPCMock.version=ProfileVersion(revision:6,value:remote)
+        b.syncAccountNow()
+        try await AccountSyncTests.wait { b.profileSnapshot?.cache.local.revision == 6 && b.displayedName == remote.name }
+        try await AccountSyncTests.wait { b.accountSyncStatus == .idle }
+        precondition(b.day.activityPlans?.contains(where:{$0.item.id==item.id})==true,
+                     "Unsupported calendar records remain local while profile sync succeeds")
+        AccountSyncMock.version=3
+        print("PASS profile sync independent of workspace compatibility")
         let stale = a.profileSnapshot!
         await a.account.logout()
         precondition(a.profileSnapshot == nil && a.displayedPhoto == nil && a.displayedName == nil)

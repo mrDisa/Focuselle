@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     @ObservedObject private var updates: UpdateController
     @ViewState<Bool> private var showSessionSetup = false
     @ViewState<Bool> private var profileMenuOpen = false
+    @ViewState<String?> private var activityToDiscard = nil
     @FocusState private var profileTriggerFocused: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,6 +25,16 @@ struct WorkspaceView: View {
     }
 
     private let sidebarWidth: CGFloat = 56
+    private var intervalPresentation: WorkspaceIntervalPresentation {
+        .resolve(hasPomodoro: state.hasOpenInterval, hasActivity: state.day.active != nil)
+    }
+
+    private var showIntervalDock: Bool {
+        let fullPage = !state.showsAccountProfile && !state.showsPlanComparison &&
+            (state.screen == .home || state.screen == .focus)
+        return intervalPresentation.showsDock(fullSessionPage: fullPage,
+            conflictingActivity: fullPage && state.screen == .home && state.day.active != nil)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -38,10 +49,8 @@ struct WorkspaceView: View {
                         VStack(spacing: 0) {
                             if state.showsPlanComparison {
                                 PlanComparisonPage(state: state, account: state.account, palette: palette).focusellePanelEntrance()
-                                if state.hasOpenInterval { timerDock }
                             } else if state.showsAccountProfile {
                                 AccountProfilePage(state: state, account: state.account, palette: palette).focusellePanelEntrance()
-                                if state.hasOpenInterval { timerDock }
                             } else if minimal {
                                 minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
                             } else if state.screen == .planner {
@@ -52,7 +61,6 @@ struct WorkspaceView: View {
                                     .padding(.bottom, geometry.size.height < 500 ? 12 : 24)
                                     .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
                                     .transition(.identity)
-                                if state.hasOpenInterval { timerDock }
                             } else if state.screen == .settings {
                                 header.frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, contentWidth < 480 ? 16 : 24)
@@ -61,7 +69,6 @@ struct WorkspaceView: View {
                                 SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
                                     .id(state.settingsRequest)
                                     .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity).focusellePanelEntrance()
-                                if state.timer.isRunning || state.hasProgress { timerDock }
                             } else {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 28) {
@@ -76,8 +83,13 @@ struct WorkspaceView: View {
                                     .frame(maxWidth: .infinity)
                                     .background(QuietScrollStyle())
                                 }.id(state.screen).transition(.opacity)
-                                if state.screen != .focus && state.hasOpenInterval &&
-                                    (state.screen != .home || state.day.active != nil) { timerDock }
+                            }
+                            if showIntervalDock {
+                                if intervalPresentation == .activity, let entry=state.day.active {
+                                    activityDock(entry)
+                                } else {
+                                    timerDock
+                                }
                             }
                         }
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -135,6 +147,15 @@ struct WorkspaceView: View {
         // rail-colour stripe through the green window button.
         .toolbarBackground(state.showsAccountAuth ? palette.background:palette.navigationBackground, for:.windowToolbar)
         .toolbarBackground(.visible,for:.windowToolbar)
+        .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
+            get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
+            Button(state.text("desktopMVPDiscard"),role:.destructive) {
+                guard state.day.active?.id==id,!state.dayError else{return}
+                state.day.active=nil
+                activityToDiscard=nil
+            }
+            Button(state.text("cancel"),role:.cancel){activityToDiscard=nil}
+        } message:{_ in Text(state.text("desktopMVPDiscardDetail"))}
     }
 
     private var workspacePaneShape:UnevenRoundedRectangle {
@@ -171,7 +192,7 @@ struct WorkspaceView: View {
     }
 
     private func navigationButton(_ screen: Screen) -> some View {
-        let active = !state.showsAccountProfile && state.screen == screen
+        let active = !state.showsAccountProfile && !state.showsPlanComparison && state.screen == screen
         return Button {
             if screen == .planner { state.openPlanner() }
             else { state.screen = screen }
@@ -184,6 +205,7 @@ struct WorkspaceView: View {
                 .contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette: palette))
             .delayedIconLabel(state.text(screen.titleKey), palette: palette, shortcut: screen.shortcut)
+            .accessibilityLabel(state.text(screen.titleKey))
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityHint(screen.shortcut)
     }
@@ -219,6 +241,89 @@ struct WorkspaceView: View {
         }.padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: .infinity).background(palette.panel)
             .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
+    }
+
+    private func activityDock(_ entry:DayEntry) -> some View {
+        TimelineView(.periodic(from:.now,by:1)) {tick in
+            let countdown=ActivityCountdown(end:entry.end,now:tick.date)
+            HStack(spacing:12) {
+                Button {state.screen = .focus} label:{
+                    HStack(spacing:10) {
+                        ActivityIcon(item:entry.item,palette:palette,size:32)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(state.text(countdown.statusKey)).font(.system(size:12)).foregroundStyle(palette.secondary)
+                            HStack(spacing:8) {
+                                Text(countdown.digits).font(.system(size:20,weight:.medium)).monospacedDigit()
+                                Text(state.title(entry.item)).font(.system(size:14)).foregroundStyle(palette.ink).lineLimit(1)
+                            }
+                        }.frame(maxWidth:.infinity,minHeight:40,alignment:.leading)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                    .accessibilityLabel(state.text("desktopMVPOpenActivity") + " · " + state.title(entry.item))
+                    .accessibilityValue(Text(state.text(countdown.statusKey) + " · " + countdown.digits))
+                    .help(state.title(entry.item))
+                Button {
+                    guard state.day.active?.id==entry.id,!state.dayError else{return}
+                    state.finishActivity()
+                } label:{
+                    Image(systemName:"checkmark").font(.system(size:15,weight:.semibold))
+                        .frame(width:40,height:40).foregroundStyle(palette.buttonInk)
+                        .background(palette.accent,in:palette.actionShape)
+                }.buttonStyle(FocusPressStyle()).disabled(state.dayError)
+                    .accessibilityLabel(state.text("activityFinishAction")).help(state.text("activityFinishAction"))
+            }.padding(.horizontal,16).padding(.vertical,12)
+                .frame(maxWidth:.infinity).background(palette.panel)
+                .overlay(alignment:.top){Rectangle().fill(palette.border).frame(height:1)}
+                .accessibilityIdentifier("workspace-activity-dock")
+        }
+    }
+
+    private func activityFocusStage(_ entry:DayEntry,diameter:CGFloat,small:Bool)->some View {
+        TimelineView(.periodic(from:.now,by:1)) {tick in
+            let countdown=ActivityCountdown(end:entry.end,now:tick.date)
+            let duration=max(1,entry.end.timeIntervalSince(entry.start))
+            let fraction=max(0,min(1,1-Double(countdown.seconds)/duration))
+            VStack(spacing:small ? 12:22) {
+                VStack(spacing:6) {
+                    Text(state.title(entry.item))
+                        .font(.system(size:small ? 19:25,weight:.semibold,design:.rounded))
+                        .multilineTextAlignment(.center).lineLimit(3).accessibilityAddTraits(.isHeader)
+                    if let goal=state.goals.first(where:{$0.id==entry.goalID}) {
+                        Text(goal.title).font(.callout).foregroundStyle(palette.secondary).lineLimit(2)
+                    }
+                }
+                ZStack {
+                    Circle().stroke(palette.border,lineWidth:2)
+                    Circle().trim(from:0,to:fraction).stroke(palette.accent,style:StrokeStyle(lineWidth:3,lineCap:.round))
+                        .rotationEffect(.degrees(-90))
+                    VStack(spacing:8) {
+                        ActivityIcon(item:entry.item,palette:palette,size:small ? 30:42)
+                        Text(state.text(countdown.statusKey)).font(.system(size:small ? 12:14,weight:.medium))
+                            .foregroundStyle(palette.secondary)
+                        Text(countdown.digits).font(.system(size:diameter*0.19,weight:.medium,design:.rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .accessibilityLabel(state.text("timerRemaining"))
+                            .accessibilityValue(Text(Duration.seconds(countdown.seconds).formatted(.units(allowed:[.hours,.minutes,.seconds],width:.wide).locale(state.locale))))
+                    }.padding(16)
+                }.frame(width:diameter,height:diameter)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8){activityFocusActions(entry)}.fixedSize()
+                    VStack(spacing:8){activityFocusActions(entry)}
+                }
+                Text(state.text("activityFinishHint")).font(.caption).foregroundStyle(palette.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity)
+        }.accessibilityIdentifier("workspace-active-activity")
+    }
+
+    @ViewBuilder private func activityFocusActions(_ entry:DayEntry)->some View {
+        Button {
+            guard state.day.active?.id==entry.id,!state.dayError else{return}
+            state.finishActivity()
+        } label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
+            .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(state.dayError)
+        Button(state.text("desktopMVPDiscard")){activityToDiscard=entry.id}
+            .buttonStyle(WorkspaceActionStyle(palette:palette)).disabled(state.dayError)
     }
 
     private var sessionSubject: String {
@@ -293,22 +398,21 @@ struct WorkspaceView: View {
             }
     }
 
-    private func focusStage(diameter: CGFloat, small: Bool, wide: Bool) -> some View {
-        VStack(spacing: small ? 12 : 22) {
-            sessionCaption(small: small)
-            focusClock(diameter: diameter, wide: wide)
-            if state.day.active != nil && !state.hasOpenInterval {
-                Button(state.text("desktopMVPOpenActivity")) { state.screen = .home }
-                    .buttonStyle(WorkspaceActionStyle(palette: palette))
-            } else {
+    @ViewBuilder private func focusStage(diameter: CGFloat, small: Bool, wide: Bool) -> some View {
+        if intervalPresentation == .activity, let entry=state.day.active {
+            activityFocusStage(entry,diameter:diameter,small:small)
+        } else {
+            VStack(spacing: small ? 12 : 22) {
+                sessionCaption(small: small)
+                focusClock(diameter: diameter, wide: wide)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: small ? 6 : 10) { focusCommands(small: small) }.fixedSize()
                     VStack(spacing: 8) { focusCommands(small: small) }
                 }
                 if !state.hasOpenInterval && state.timer.phase != .focus { returnToFocus }
-            }
-            savedSession
-        }.frame(maxWidth: .infinity)
+                savedSession
+            }.frame(maxWidth: .infinity)
+        }
     }
 
     @ViewBuilder private func focusCommands(small: Bool) -> some View {
