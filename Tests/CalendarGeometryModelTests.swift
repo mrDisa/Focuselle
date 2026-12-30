@@ -47,6 +47,18 @@ import Foundation
         precondition(reversal.restoring(in:movedBook,now:cal.date(bySettingHour:11,minute:0,second:0,of:today)!)==nil,"Undo cannot invent retroactive time")
         let queued=ActivityPlan(item:item("English",25),day:next)
         book.activityPlans?.append(queued)
+        let encodedBefore=try! JSONEncoder().encode(book)
+        precondition(CalendarQuickPlan.canMake(name:" english ",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id}))
+        precondition(!CalendarQuickPlan.canMake(name:"Late",selectedID:nil,start:1435,end:1450,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id}))
+        let encodedAfter=try! JSONEncoder().encode(book)
+        let beforeObject=try! JSONSerialization.jsonObject(with:encodedBefore) as! NSDictionary
+        let afterObject=try! JSONSerialization.jsonObject(with:encodedAfter) as! NSDictionary
+        precondition(beforeObject==afterObject,"Enabling Save never changes the calendar")
+        var synonym=queued.item;synonym.id="other-English"
+        let exact=CalendarQuickPlan.make(name:"English",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[synonym,queued.item],now:now,title:{$0.name ?? $0.id})!
+        precondition(exact.plan.id==queued.id,"Queued exact match wins over another identically named item")
+        let selected=CalendarQuickPlan.make(name:"English",selectedID:synonym.id,start:720,end:750,date:tomorrow,book:book,items:[synonym,queued.item],now:now,title:{$0.name ?? $0.id})!
+        precondition(selected.plan.item.id==synonym.id && selected.plan.id != queued.id,"Explicit selection beats automatic matching")
         let new=CalendarQuickPlan.make(name:" english ",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id})!
         precondition(new.plan.id==queued.id && new.plan.item.minutes==30 && new.book.own.isEmpty)
         precondition(CalendarQuickPlan.make(name:"New",selectedID:nil,start:730,end:760,date:tomorrow,book:new.book,items:[queued.item],now:now,title:{$0.name ?? $0.id})==nil)

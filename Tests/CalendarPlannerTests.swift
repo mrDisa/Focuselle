@@ -153,6 +153,8 @@ import SwiftUI
             let palette=FocusPalette(phase:.focus,dark:dark)
             let editor=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:slot,palette:palette,initialTitle:"анг"){_ in}
             try await render(editor.background(palette.panel),size:CGSize(width:342,height:390),dark:dark,to:out.appendingPathComponent("calendar-quick-\(dark ? "dark":"light").png"))
+            let unscheduled=ActivityPlanEditor(state:state,date:tomorrow,item:study,startsUnscheduled:true)
+            try await render(unscheduled.background(palette.panel),size:CGSize(width:360,height:430),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
         }
         print("PASS calendar modes, manual today future, elapsed rejection and beyond cutoff, auto time separator, move constraints, duplicate prevention, quick-create exact reuse, frequency matching, new activity, invalid time and overlap, light/dark/compact/quick editor rendering")
     }

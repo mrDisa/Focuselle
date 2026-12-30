@@ -1142,7 +1142,7 @@ struct CalendarQuickEditor: View {
     }
     private var canSave:Bool {
         guard openedWorkspace==state.proWorkspaceGeneration,!state.dayError,let a=start,let b=end,validTitle,!pastTime else{return false}
-        return CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title) != nil
+        return CalendarQuickPlan.canMake(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
@@ -1784,6 +1784,7 @@ struct ActivityPlannerView: View {
     @DayState private var removalWorkspace:UUID?
     @DayState private var showsCalendar = false
     @DayState private var addingPlan = false
+    @DayState private var addingWithoutTime=false
     @DayState private var calendarMode: PlannerCalendarMode
     @DayState private var showUnscheduled = false
     @DayState private var reviewRoute: EveningReviewRoute?
@@ -1857,8 +1858,9 @@ struct ActivityPlannerView: View {
             if requested {consumeCreateRequest()}
         }
         .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
-        .sheet(isPresented: $addingPlan) {
-            ActivityPlanEditor(state: state, date: state.plannerDate, listHeight: listHeight, scheduleFirst: true)
+        .sheet(isPresented:$addingPlan,onDismiss:{addingWithoutTime=false}) {
+            ActivityPlanEditor(state:state,date:state.plannerDate,listHeight:listHeight,
+                               scheduleFirst:!addingWithoutTime,startsUnscheduled:addingWithoutTime)
         }
         .sheet(item: $slot) { choice in
             GapPicker(state: state, day: choice.day, range: choice.range, listHeight: listHeight) {
@@ -1891,6 +1893,15 @@ struct ActivityPlannerView: View {
         guard !addingPlan,draft==nil,moving==nil,recording==nil,slot==nil,
               reviewRoute==nil,pendingRemoval==nil else{return}
         showUnscheduled=false
+        addingWithoutTime=false
+        addingPlan=true
+    }
+
+    private func openWithoutTime() {
+        guard state.canRequestNewActivity,!addingPlan else{return}
+        if LocalDay.string(state.plannerDate)<LocalDay.string(.now){state.plannerDate = .now}
+        showUnscheduled=false
+        addingWithoutTime=true
         addingPlan=true
     }
 
@@ -1909,14 +1920,14 @@ struct ActivityPlannerView: View {
                 if LocalDay.string(state.plannerDate) <= LocalDay.string(now) {
                     ReviewEntryButton(state: state, date: state.plannerDate, palette: palette, compact: !wide, route: $reviewRoute)
                 }
-                Button {addingPlan=true} label:{
+                Button {state.requestNewActivity()} label:{
                     ViewThatFits(in:.horizontal) {
                         Label(state.text("desktopPlannerAdd"),systemImage:"plus").fixedSize()
                         Image(systemName:"plus").frame(width:14)
                     }
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
                  .accessibilityLabel(state.text("desktopPlannerAdd"))
-                 .help(state.text("desktopPlannerAdd")+" · ⌘N").disabled(state.dayError)
+                 .help(state.text("desktopPlannerAdd")+" · ⌘N").disabled(!state.canRequestNewActivity)
             }
             if !agenda.past {
                 HStack(spacing:8) {
@@ -1960,8 +1971,10 @@ struct ActivityPlannerView: View {
                              if flexible.isEmpty {Text(state.text("desktopPlannerEmpty")).font(.callout).foregroundStyle(palette.secondary)}
                              planGroup(loose,title:"desktopPlannerNoTime")
                              planGroup(flexible.filter{!$0.isOpen},title:"reviewed")
-                             Button {showUnscheduled=false;addingPlan=true} label:{Label(state.text("desktopPlannerAdd"),systemImage:"plus")}
-                                 .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                             Button(action:openWithoutTime) {
+                                 Label(state.language == "ru" ? "Добавить без времени":"Add without time",systemImage:"plus")
+                             }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                                 .disabled(!state.canRequestNewActivity)
                          }.padding(16).frame(width:340,alignment:.leading)
                      }.frame(maxHeight:380).focusellePanelEntrance()
                  }
@@ -2082,7 +2095,7 @@ struct ActivityPlannerView: View {
                 plannerTitle.lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
                 if !state.plannerCatalogOpen && (!agenda.plans.isEmpty || agenda.past) {
-                    Button { addingPlan = true } label: {
+                    Button { state.requestNewActivity() } label: {
                         ViewThatFits(in: .horizontal) {
                             Label(state.text("desktopPlannerAdd"), systemImage: "plus").fixedSize()
                             Image(systemName: "plus").frame(width: 14)
@@ -2154,7 +2167,7 @@ struct ActivityPlannerView: View {
     }
 
     @ViewBuilder private var plannerEmptyActions: some View {
-        Button { addingPlan = true } label: {
+        Button { state.requestNewActivity() } label: {
             Label(state.text("desktopPlannerAdd"), systemImage: "plus")
         }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(state.dayError)
         if !state.plannerCatalogOpen {
@@ -2535,6 +2548,7 @@ struct ActivityPlanEditor: View {
     let listHeight: CGFloat
     let scheduleFirst: Bool
     let fromCalendarGrid: Bool
+    let startsUnscheduled:Bool
     private var manualCalendar:Bool {state.screen == .planner || fromCalendarGrid || scheduleFirst}
     @DayState private var schedulePrimed = false
     @DayState private var openedWorkspace:UUID
@@ -2556,7 +2570,7 @@ struct ActivityPlanEditor: View {
         FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
     }
 
-    init(state: AppState, date: Date, existing: ActivityPlan? = nil, item: Pastime? = nil, moving: Bool = false, listHeight: CGFloat = 240, search: String = "", scheduleFirst: Bool = false, initialMinute: Int? = nil) {
+    init(state: AppState, date: Date, existing: ActivityPlan? = nil, item: Pastime? = nil, moving: Bool = false, listHeight: CGFloat = 240, search: String = "", scheduleFirst: Bool = false, initialMinute: Int? = nil,startsUnscheduled:Bool=false) {
         self.state = state
         _openedWorkspace=DayState(initialValue:state.proWorkspaceGeneration)
         self.existing = existing
@@ -2564,6 +2578,7 @@ struct ActivityPlanEditor: View {
         self.listHeight = listHeight
         self.scheduleFirst = scheduleFirst
         self.fromCalendarGrid = initialMinute != nil
+        self.startsUnscheduled=startsUnscheduled
         _schedulePrimed = DayState(initialValue: initialMinute != nil)
         _date = DayState(initialValue: date)
         _query = DayState(initialValue: search)
@@ -2577,7 +2592,7 @@ struct ActivityPlanEditor: View {
             Self.startSuggestion(state: state, date: date, minutes: $0.minutes)
         }
         let initialTime = scheduleFirst ? (Self.startSuggestion(state: state, date: date, minutes: item?.minutes ?? 25) ?? PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).first{$0.count>=(item?.minutes ?? 25)}?.lowerBound) : nil
-        _hasTime = DayState(initialValue: initialMinute != nil || scheduleFirst || existing?.startMinute != nil || proposed != nil)
+        _hasTime = DayState(initialValue:!startsUnscheduled && (initialMinute != nil || scheduleFirst || existing?.startMinute != nil || proposed != nil))
         _time = DayState(initialValue: plannedTime(existing?.startMinute ?? initialMinute ?? proposed ?? initialTime ?? 9 * 60))
     }
 
@@ -2800,8 +2815,10 @@ struct ActivityPlanEditor: View {
                 HStack {
                     Text(state.text("desktopPlannerStart")).font(.system(size: 13, weight: .medium))
                     Spacer(minLength: 4)
-                    Button { hasTime = false } label: { Image(systemName: "xmark.circle") }
-                        .buttonStyle(.plain).accessibilityLabel(state.text("desktopPlannerNoTime"))
+                    Button { hasTime = false } label: {
+                        Text(state.text("desktopPlannerNoTime")).font(.system(size:12,weight:.medium))
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:24,compact:true))
+                        .accessibilityLabel(state.text("desktopPlannerNoTime"))
                         .help(state.text("desktopPlannerNoTime"))
                 }
                 PlanTimePicker(time: $time, palette: palette,
@@ -2844,7 +2861,7 @@ struct ActivityPlanEditor: View {
         if let existing, existing.item.id == item.id { chosen.minutes = existing.item.minutes }
         selected = chosen
         minutes = String(chosen.minutes)
-        guard existing == nil, !scheduleFirst, !schedulePrimed else { return }
+        guard existing == nil, !scheduleFirst, !schedulePrimed,!startsUnscheduled else { return }
         let proposed = Self.startSuggestion(state: state, date: date, minutes: chosen.minutes)
         time = plannedTime(proposed ?? 9 * 60)
         hasTime = proposed != nil

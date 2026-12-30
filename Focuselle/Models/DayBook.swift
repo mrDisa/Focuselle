@@ -330,12 +330,17 @@ struct DayBook: Codable {
     /// Interactive edits must compare the original snapshot, not just its ID.
     /// A remote completion, move or deletion while the editor is open is not
     /// permission to overwrite or recreate that plan.
-    func editingPlan(_ proposed: ActivityPlan, replacing expected: ActivityPlan?, dayLimit: Int? = nil) -> DayBook? {
-        let existing = (activityPlans ?? []).filter { $0.id == proposed.id }
-        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id else{return nil}
+    func canEditPlan(_ proposed:ActivityPlan,replacing expected:ActivityPlan?,dayLimit:Int?=nil)->Bool {
+        let existing=(activityPlans ?? []).filter{$0.id==proposed.id}
+        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id else{return false}
         if let expected {
-            guard expected.id==proposed.id,expected.isOpen,existing==[expected] else{return nil}
-        } else {guard existing.isEmpty else{return nil}}
+            guard expected.id==proposed.id,expected.isOpen,existing==[expected] else{return false}
+        } else {guard existing.isEmpty else{return false}}
+        return canSchedule(proposed,dayLimit:dayLimit)
+    }
+
+    func editingPlan(_ proposed: ActivityPlan, replacing expected: ActivityPlan?, dayLimit: Int? = nil) -> DayBook? {
+        guard canEditPlan(proposed,replacing:expected,dayLimit:dayLimit) else{return nil}
         var copy=self
         return copy.savePlan(proposed,dayLimit:dayLimit) ? copy:nil
     }
@@ -1003,6 +1008,15 @@ enum CalendarQuickPlan {
     static func suggestions(query:String,items:[Pastime],book:DayBook,date:Date,now:Date,title:(Pastime)->String)->[Pastime] {
         let term=canonical(query)
         guard !term.isEmpty else{return []}
+        // Normalize each title only once per keystroke. Repeating locale
+        // folding in every sort comparison becomes expensive for large shelves.
+        let candidates=items.compactMap { item -> (item:Pastime,key:String)? in
+            guard !book.hidden.contains(item.id) else{return nil}
+            let key=canonical(title(item))
+            return key.contains(term) ? (item,key):nil
+        }
+        // A unique or empty match needs no history scan or sorting.
+        guard candidates.count>1 else{return candidates.map{$0.item}}
         let cutoff=Calendar.current.date(byAdding:.day,value:-30,to:now) ?? now
         let first=LocalDay.string(cutoff),last=LocalDay.string(now)
         let records=book.history.filter{$0.end>=cutoff && $0.end<=now}
@@ -1014,13 +1028,6 @@ enum CalendarQuickPlan {
         }
         let queued=Set(book.plans(on:date).filter{$0.startMinute==nil && $0.isOpen}.map{$0.item.id})
         var seen=Set<String>()
-        // Normalize each title only once per keystroke. Repeating locale
-        // folding in every sort comparison becomes expensive for large shelves.
-        let candidates=items.compactMap { item -> (item:Pastime,key:String)? in
-            guard !book.hidden.contains(item.id) else{return nil}
-            let key=canonical(title(item))
-            return key.contains(term) ? (item,key):nil
-        }
         return candidates.sorted{ a,b in
                 let ta=a.key,tb=b.key
                 let ea=ta==term,eb=tb==term
@@ -1036,25 +1043,47 @@ enum CalendarQuickPlan {
     }
 
     struct Result {let book:DayBook;let plan:ActivityPlan}
+    private struct Proposal {let plan:ActivityPlan;let original:ActivityPlan?;let newItem:Pastime?}
+
+    /// Called repeatedly by the editor's enabled state. Validate without
+    /// cloning/mutating the entire day book or building a second history list.
+    static func canMake(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
+                        items:[Pastime],now:Date,title:(Pastime)->String)->Bool {
+        proposal(name:name,selectedID:selectedID,start:start,end:end,date:date,book:book,items:items,now:now,title:title) != nil
+    }
+
     static func make(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
                      items:[Pastime],now:Date,title:(Pastime)->String)->Result? {
+        guard let draft=proposal(name:name,selectedID:selectedID,start:start,end:end,date:date,book:book,items:items,now:now,title:title),
+              var result=book.editingPlan(draft.plan,replacing:draft.original,dayLimit:1440) else{return nil}
+        if let item=draft.newItem {result.own.insert(item,at:0)}
+        return .init(book:result,plan:draft.plan)
+    }
+
+    private static func proposal(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
+                                items:[Pastime],now:Date,title:(Pastime)->String)->Proposal? {
         let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !trimmed.isEmpty,trimmed.utf8.count<=1024,(0..<1440).contains(start),end>start,end<=1440 else{return nil}
+        let term=canonical(trimmed)
         let available=items.filter{!book.hidden.contains($0.id)}
-        let exact=suggestions(query:trimmed,items:available,book:book,date:date,now:now,title:title)
-            .first{canonical(title($0))==canonical(trimmed)}
-        let match=available.first{$0.id==selectedID && canonical(title($0))==canonical(trimmed)} ?? exact
+        let match:Pastime?
+        if let selected=available.first(where:{$0.id==selectedID && canonical(title($0))==term}) {match=selected}
+        else {
+            let exact=available.filter{canonical(title($0))==term}
+            // Most typed names are new or uniquely match. Only a genuinely
+            // ambiguous exact title needs the frequency/queue tie-breaker.
+            match=exact.count<=1 ? exact.first:suggestions(query:trimmed,items:exact,book:book,date:date,now:now,title:title).first
+        }
         let duration=end-start
         var item=match ?? Pastime(id:UUID().uuidString,category:"work",minutes:duration,energy:1,resource:"none",name:trimmed)
         item.minutes=duration
-        var result=book
-        // Re-use an existing unscheduled plan rather than silently making a duplicate.
-        var plan=book.plans(on:date).filter{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen && book.active?.planID != $0.id}
-            .sorted{$0.id<$1.id}.first ?? ActivityPlan(item:item,day:LocalDay.string(date))
+        let original=book.plans(on:date).filter{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen && book.active?.planID != $0.id}
+            .sorted{$0.id<$1.id}.first
+        var plan=original ?? ActivityPlan(item:item,day:LocalDay.string(date))
         plan.item.minutes=duration;plan.startMinute=start
-        guard PlannerCalendarGeometry.slotAvailable(plan,in:book,date:date,now:now),result.savePlan(plan,dayLimit:1440) else{return nil}
-        if match==nil {result.own.insert(item,at:0)}
-        return .init(book:result,plan:plan)
+        guard PlannerCalendarGeometry.slotAvailable(plan,in:book,date:date,now:now),
+              book.canEditPlan(plan,replacing:original,dayLimit:1440) else{return nil}
+        return .init(plan:plan,original:original,newItem:match==nil ? item:nil)
     }
 }
 
