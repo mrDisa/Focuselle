@@ -2,7 +2,13 @@ import Foundation
 
 /// The display tick is only a refresh signal. A monotonic clock measures active work.
 struct FocusTimer {
-    enum Phase: String, Codable { case focus, shortBreak, longBreak }
+    enum Phase: String, Codable {
+        case focus, shortBreak, longBreak
+        var transitionCueName:String { self == .focus ? "Focuselle-Return":"Focuselle-Rest" }
+        // Existing macOS alert effects, played from the operating system,
+        // never copied into or distributed with the application.
+        var systemTransitionCueName:String { self == .focus ? "Hero":"Glass" }
+    }
     private(set) var phase: Phase = .focus
     private(set) var duration: TimeInterval = 25 * 60
     private(set) var remaining: TimeInterval = 25 * 60

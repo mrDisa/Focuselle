@@ -452,7 +452,8 @@ final class SupabaseAuthClient {
                     !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0)
                 }.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
                 return AccountIdentity(id: id.lowercased(), username: safe.isEmpty ? "Telegram" : safe,
-                                       provider: provider, pictureURL: TelegramAvatarURL.validated(user_metadata?.picture), registeredAt: registeredAt)
+                                       provider: provider, pictureURL: TelegramAvatarURL.validated(user_metadata?.picture), registeredAt: registeredAt,
+                                       providerNickname:user_metadata?.preferred_username)
             }
             guard provider == "email", let email, SupabaseCredentials.emailValid(email),
                   let confirmed = email_confirmed_at, !confirmed.isEmpty else { throw AccountFailure.emailNotConfirmed }

@@ -1,8 +1,11 @@
 import SwiftUI
 import AppKit
 import UserNotifications
+import Combine
 
+#if !FOCUS_WINDOW_TESTS
 @main
+#endif
 struct FocuselleApp: App {
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -51,8 +54,9 @@ struct FocuselleApp: App {
     }
 
     var body: some Scene {
-        Window("Focuselle", id: "main") {
-            FocuselleRoot(state: state, showMini: { delegate.showMini(state: state) })
+        Window("", id: "main") {
+            FocuselleRoot(state: state)
+                .background(MainWindowDragSetup())
                 .preferredColorScheme(state.theme.scheme)
                 .environment(\.locale, state.locale)
                 .task { await state.account.restore() }
@@ -65,6 +69,7 @@ struct FocuselleApp: App {
                 .onAppear {
                     state.recordProfileVisit()
                     state.updates.start()
+                    delegate.configureStatusMenu(state: state) { openWindow(id: "main"); delegate.showMain() }
                     delegate.configureNotifications(state: state) { openWindow(id: "main"); delegate.showMain() }
                 }
                 .onChange(of: state.language) {
@@ -72,7 +77,7 @@ struct FocuselleApp: App {
                 }
         }
         .defaultSize(width: 1200, height: 760)
-        .windowStyle(.hiddenTitleBar)
+        .windowStyle(.titleBar)
         .windowToolbarStyle(.unifiedCompact)
         .windowResizability(.contentMinSize)
         .commands {
@@ -84,10 +89,6 @@ struct FocuselleApp: App {
             }
             CommandGroup(after: .appInfo) {
                 UpdateCheckButton(state: state, updates: state.updates)
-            }
-            CommandGroup(after: .windowArrangement) {
-                Button(state.text("miniTimer")) { delegate.showMini(state: state) }
-                    .keyboardShortcut("m", modifiers: [.command, .shift])
             }
             CommandMenu(state.text("navigation")) {
                 if !state.showsOnboarding {
@@ -102,7 +103,7 @@ struct FocuselleApp: App {
                     Button(state.text("desktopCatalogSearch")) { state.openPlanner(catalog: true); revealMainWindow() }
                         .keyboardShortcut("5", modifiers: .command)
                     Divider()
-                    Button(state.text("desktopPlannerOpen")) { state.openPlanner(); revealMainWindow() }
+                    Button(state.text("calendar")) { state.openPlanner(); revealMainWindow() }
                         .keyboardShortcut("p", modifiers: [.command, .shift])
                     Button(state.text(state.transportTitle)) { state.toggleTimer() }
                         .keyboardShortcut("s", modifiers: [.command, .shift])
@@ -117,23 +118,11 @@ struct FocuselleApp: App {
             }
         }
 
-        MenuBarExtra {
-            MenuContent(state: state, showMain: delegate.showMain,
-                        showMini: { delegate.showMini(state: state) })
-        } label: {
-            HStack(spacing: 4) {
-                Image(nsImage: FocuselleMenuMark.image).renderingMode(.template)
-                if state.timer.isRunning || state.hasProgress {
-                    Text(state.digits).monospacedDigit()
-                }
-            }.accessibilityLabel(state.timer.isRunning || state.hasProgress ? "Focuselle " + state.digits : "Focuselle")
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
 // Template image: the rounded silhouette of the native Focuselle F, without the icon tile.
-private enum FocuselleMenuMark {
+enum FocuselleMenuMark {
     static let image: NSImage = {
         let image = NSImage(size: NSSize(width: 16, height: 18), flipped: true) { _ in
             let path = NSBezierPath()
@@ -156,15 +145,336 @@ private enum FocuselleMenuMark {
             path.fill()
             return true
         }
+        image.size = NSSize(width:13,height:14.5)
         image.isTemplate = true
         return image
     }()
+
+    // The ring opens first. F shrinks into its centre and stays visible,
+    // with an unobtrusive movement confined inside the progress track.
+    // The same geometry runs backwards for pause/finish.
+    static func focusMorph(_ amount: Double) -> (scale:Double,opacity:Double,ring:Double,track:Double) {
+        let t=max(0,min(1,amount))
+        let scale=0.44+0.56*pow(max(0,1-t/0.85),1.6)
+        let opacity=1.0
+        let ring=min(1,t/0.32)
+        let track=(0.26+0.38*sin(Double.pi*t))*ring
+        return (scale,opacity,ring,track)
+    }
+
+    // Tiny, slow orbit within the ring. Ramp in from the exact centre;
+    // the 1.1pt radius keeps the F fully inside even at the edge.
+    static func orbitOffset(_ elapsed: TimeInterval) -> CGPoint {
+        let t=max(0,elapsed)
+        let radius=1.1*min(1,t/0.6)
+        let angle=2*Double.pi*t/4.5
+        return CGPoint(x:radius*sin(angle),y:radius*cos(angle))
+    }
+
+    static func focusRing(morph: Double, progress: Double, orbit:CGPoint = .zero, restMix:Double = 0) -> NSImage {
+        let t=max(0,min(1,morph)), p=max(0,min(1,progress))
+        let pose=focusMorph(t)
+        let rest=max(0,min(1,restMix))
+        let rendered=NSImage(size:NSSize(width:18,height:18),flipped:true) { _ in
+            if pose.ring > 0 {
+                let r=6.9*(0.92+0.08*pose.ring)
+                let track=NSBezierPath(ovalIn:NSRect(x:9-r,y:9-r,width:2*r,height:2*r))
+                track.lineWidth=1.65
+                if rest>0.5 {track.setLineDash([1.2,1.8],count:2,phase:0)}
+                NSColor.black.withAlphaComponent(pose.track).setStroke();track.stroke()
+                let arc=NSBezierPath()
+                arc.lineWidth=2.2;arc.lineCapStyle = .round
+                // Keep a small starting cap visible without implying completed time.
+                let angle=2*Double.pi*max(0.001,p)
+                let count=max(1,Int(ceil(angle*14)))
+                for i in 0...count {
+                    let a = -Double.pi/2 + angle*Double(i)/Double(count)
+                    let pt=NSPoint(x:9+r*cos(a),y:9+r*sin(a))
+                    if i==0 {arc.move(to:pt)} else {arc.line(to:pt)}
+                }
+                NSColor.black.withAlphaComponent(pose.ring).setStroke();arc.stroke()
+            }
+            if pose.scale > 0.015 && pose.opacity > 0.01 && rest<0.999 {
+                let size=NSSize(width:image.size.width*pose.scale,height:image.size.height*pose.scale)
+                // Sub-point travel towards the lower centre gives the F a
+                // drop rather than a cross-fade.
+                let drop=0.6*sin(Double.pi*t)
+                let offsetX=t*orbit.x
+                let offsetY=t*orbit.y + 0.25*t
+                image.draw(in:NSRect(x:(18-size.width)/2+offsetX,y:(18-size.height)/2+drop+offsetY,width:size.width,height:size.height),
+                           from:.zero,operation:.sourceOver,fraction:pose.opacity*(1-rest),respectFlipped:true,hints:nil)
+            }
+            // The same ring measures the break. A small cup replaces F, and
+            // the dotted unfilled track makes the phase recognisable in mono.
+            if rest>0.001 {
+                let ink=NSColor.black.withAlphaComponent(rest)
+                let cup=NSBezierPath()
+                cup.move(to:NSPoint(x:5.7,y:6.1))
+                cup.line(to:NSPoint(x:11.2,y:6.1))
+                cup.line(to:NSPoint(x:11.0,y:8.8))
+                cup.curve(to:NSPoint(x:8.45,y:10.7),controlPoint1:NSPoint(x:10.9,y:10.0),controlPoint2:NSPoint(x:9.9,y:10.7))
+                cup.curve(to:NSPoint(x:5.9,y:8.8),controlPoint1:NSPoint(x:7.0,y:10.7),controlPoint2:NSPoint(x:6.0,y:10.0))
+                cup.close()
+                ink.setFill();cup.fill()
+                let handle=NSBezierPath()
+                handle.move(to:NSPoint(x:11.0,y:6.9))
+                handle.curve(to:NSPoint(x:11.0,y:9.1),controlPoint1:NSPoint(x:13.6,y:6.4),controlPoint2:NSPoint(x:13.6,y:9.1))
+                handle.lineWidth=0.85;handle.lineCapStyle = .round
+                ink.setStroke();handle.stroke()
+                let saucer=NSBezierPath()
+                saucer.move(to:NSPoint(x:5.4,y:12));saucer.line(to:NSPoint(x:12.0,y:12))
+                saucer.lineWidth=0.9;saucer.lineCapStyle = .round;saucer.stroke()
+            }
+            return true
+        }
+        rendered.isTemplate=true
+        return rendered
+    }
+}
+
+// A fixed-width native status item preserves the original click popover,
+// without shifting adjacent menu extras on start, pause or the next tick.
+@MainActor
+final class FocuselleStatusMenu: NSObject {
+    private let item: NSStatusItem
+    private let popover = NSPopover()
+    private var timerObservation: AnyCancellable?
+    private var activityClock: Timer?
+    private var latestTimer=FocusTimer()
+    private var latestActivity:DayEntry?
+    private var transition: Task<Void,Never>?
+    private var orbitLoop: Task<Void,Never>?
+    private var orbit=CGPoint.zero
+    private enum MarkMode {case idle,focus,rest}
+    private var desiredMode:MarkMode = .idle
+    private var restMix=0.0
+    private var morph = 0.0
+    private var progress = 0.0
+    private var displayedProgress = -1.0
+    private let animateMark: Bool
+    private let reduceMotion: () -> Bool
+    private weak var state:AppState?
+    var onOpen: () -> Void
+    var title: String { item.button?.title ?? "" }
+    var isFocusMark: Bool { morph > 0.999 && restMix < 0.001 }
+    var isRestMark:Bool { morph > 0.999 && restMix > 0.999 }
+    var focusFraction: Double { progress }
+    var renderedIcon:NSImage? {item.button?.image}
+
+    init(state: AppState, visible: Bool = true, animate:Bool? = nil,
+         reduceMotion:@escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+         onOpen: @escaping () -> Void) {
+        self.onOpen = onOpen
+        self.state=state
+        self.reduceMotion = reduceMotion
+        animateMark = animate ?? visible
+        item = NSStatusBar.system.statusItem(withLength: 29)
+        super.init()
+        item.isVisible = visible
+        if let button = item.button {
+            button.image = FocuselleMenuMark.focusRing(morph:0,progress:0)
+            button.imagePosition = .imageOnly
+            button.title = ""
+            button.target = self
+            button.action = #selector(togglePopover)
+        }
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: MenuContent(state: state, showMain: { [weak self] in
+            self?.popover.performClose(nil)
+            self?.onOpen()
+        }))
+        timerObservation = state.$timer.combineLatest(state.$day.map(\.active)).sink { [weak self] timer,activity in
+            guard let self else{return}
+            self.latestTimer=timer; self.latestActivity=activity
+            self.update()
+        }
+    }
+    private func render() {
+        guard let button=item.button else{return}
+        button.image=FocuselleMenuMark.focusRing(morph:morph,progress:progress,orbit:orbit,restMix:restMix)
+        button.needsDisplay=true
+        displayedProgress=progress
+    }
+
+    // Timed activities use DayBook, not the Pomodoro timer. Observe both paths
+    // and tick an activity only while it actually has time left.
+    private func updateActivityClock(active:Bool) {
+        if !active {activityClock?.invalidate();activityClock=nil;return}
+        guard activityClock == nil else{return}
+        let clock=Timer(timeInterval:0.25,repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated {self?.update()}
+        }
+        activityClock=clock
+        RunLoop.main.add(clock,forMode:.common)
+    }
+    private func stopOrbit() {
+        orbitLoop?.cancel();orbitLoop=nil
+    }
+    private func startOrbit() {
+        guard animateMark,desiredMode == .focus,orbitLoop==nil,transition==nil,
+              !reduceMotion() else{return}
+        let start=ProcessInfo.processInfo.systemUptime
+        orbitLoop=Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for:.milliseconds(40))
+                guard !Task.isCancelled,let self,self.desiredMode == .focus else{return}
+                if self.reduceMotion() {
+                    self.orbit = .zero;self.render();self.orbitLoop=nil;return
+                }
+                self.orbit=FocuselleMenuMark.orbitOffset(ProcessInfo.processInfo.systemUptime-start)
+                self.render()
+            }
+        }
+    }
+    private func update() {
+        guard let button = item.button else {return}
+        let timer=latestTimer
+        let now=Date()
+        let active=latestActivity.flatMap { entry in
+            entry.start <= now && now < entry.end ? entry:nil
+        }
+        updateActivityClock(active:active != nil)
+        let pomodoro=timer.isRunning && timer.remaining > 0
+        let activityRunning = !timer.isRunning && active != nil
+        let running=pomodoro || activityRunning
+        let mode:MarkMode = !running ? .idle : (pomodoro && timer.phase != .focus ? .rest:.focus)
+        let remaining=activityRunning ? active!.end.timeIntervalSince(now):timer.remaining
+        let duration=activityRunning ? active!.duration:timer.duration
+        let seconds = max(0, Int(ceil(remaining)))
+        let digits = String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        if running {progress=max(0,min(1,1-remaining/max(1,duration)))}
+        let russian=state?.language == "ru"
+        let phase=mode == .rest ? (russian ? "Отдых":"Break") : (russian ? "Фокус":"Focus")
+        button.setAccessibilityLabel(running ? "Focuselle · " + phase + " · " + digits:"Focuselle")
+        button.toolTip=running ? "Focuselle · " + phase + " · " + digits:"Focuselle"
+        guard desiredMode != mode else {
+            if running && transition == nil {
+                if orbitLoop == nil && abs(displayedProgress-progress)>=0.0005 {render()}
+                startOrbit()
+            }
+            return
+        }
+        desiredMode=mode
+        stopOrbit()
+        orbit = .zero
+        transition?.cancel();transition=nil
+        let target=running ? 1.0:0.0
+        let restTarget=mode == .rest ? 1.0:0.0
+        guard animateMark, !reduceMotion() else {
+            morph=target;restMix=restTarget;render();return
+        }
+        let start=morph, restStart=restMix
+        transition=Task { @MainActor [weak self] in
+            for step in 1...19 {
+                try? await Task.sleep(for:.milliseconds(17))
+                guard !Task.isCancelled,let self else{return}
+                let t=Double(step)/19
+                let eased=t*t*(3-2*t)
+                self.morph=start+(target-start)*eased
+                self.restMix=restStart+(restTarget-restStart)*eased
+                self.render()
+            }
+            guard !Task.isCancelled,let self else{return}
+            self.morph=target;self.restMix=restTarget;self.orbit = .zero;self.render()
+            self.transition=nil
+            self.startOrbit()
+        }
+    }
+    @objc private func togglePopover() {
+        guard let button = item.button else { return }
+        if popover.isShown { popover.performClose(nil) }
+        else { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
+    }
+    func remove() {
+        timerObservation = nil
+        activityClock?.invalidate();activityClock=nil
+        transition?.cancel();transition=nil
+        stopOrbit()
+        popover.performClose(nil)
+        NSStatusBar.system.removeStatusItem(item)
+    }
+}
+
+// The actual blank AppKit titlebar surface receives mouse-down, then
+// hands the entire drag to the WindowServer. No per-event setFrame calls.
+struct MainWindowDragSetup: NSViewRepresentable {
+    func makeNSView(context:Context)->Probe { Probe() }
+    func updateNSView(_ view:Probe,context:Context){view.configure()}
+    final class Probe:NSView {
+        private var surface:MainWindowDragSurface?
+        private var installingChrome=false
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            configure()
+            DispatchQueue.main.async{[weak self] in self?.configure()}
+        }
+        override func layout(){super.layout();configure()}
+        func configure(){
+            guard let window,!(window is NSPanel),let frame=window.contentView?.superview else{return}
+            if window.titleVisibility != .hidden {window.titleVisibility = .hidden}
+            if !window.title.isEmpty {window.title = ""}
+            // Compact AppKit header keeps the traffic lights at the same
+            // vertical position as a normal macOS utility/chat window.
+            // No filler item or second toolbar row.
+            if window.toolbarStyle != .unifiedCompact {window.toolbarStyle = .unifiedCompact}
+            if !installingChrome, (window.toolbar == nil ||
+                (window.toolbar?.items.isEmpty == true && window.toolbar?.identifier != "Focuselle.main.chrome")) {
+                installingChrome=true
+                let toolbar=NSToolbar(identifier:"Focuselle.main.chrome")
+                toolbar.allowsUserCustomization=false
+                toolbar.autosavesConfiguration=false
+                window.toolbar=toolbar
+                installingChrome=false
+            }
+            if #unavailable(macOS 15) { window.toolbar?.showsBaselineSeparator=false }
+            if !window.isMovable {window.isMovable=true}
+            if window.isMovableByWindowBackground {window.isMovableByWindowBackground=false}
+            // Only cover blank native chrome, never traffic lights or calendar content.
+            let h=window.frame.height
+            let bottom=max(h-64,min(h-20,window.contentLayoutRect.maxY))
+            let rect=frame.convert(NSRect(x:84,y:bottom,width:max(0,window.frame.width-84-56),height:max(0,h-bottom-4)),from:nil)
+            let drag:MainWindowDragSurface
+            if let surface,surface.superview === frame {drag=surface}
+            else {
+                surface?.removeFromSuperview()
+                drag=MainWindowDragSurface(frame:rect)
+                drag.autoresizingMask=[.width,.minYMargin]
+                frame.addSubview(drag,positioned:.above,relativeTo:nil)
+                surface=drag
+            }
+            if drag.frame != rect {drag.frame=rect}
+            let hidden=window.styleMask.contains(.fullScreen) || window.attachedSheet != nil
+            if drag.isHidden != hidden {drag.isHidden=hidden}
+        }
+        override func hitTest(_ point:NSPoint)->NSView? {nil}
+    }
+}
+
+final class MainWindowDragSurface:NSView {
+    override var mouseDownCanMoveWindow:Bool {false}
+    override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
+    override func accessibilityIsIgnored()->Bool {true}
+    override func mouseDown(with event:NSEvent) {
+        guard event.clickCount==1,!event.modifierFlags.contains(.control),
+              let window,window.isMovable,!(window is NSPanel),
+              window.attachedSheet==nil,!window.styleMask.contains(.fullScreen) else{
+            super.mouseDown(with:event);return
+        }
+        // This surface is mounted in the real titlebar, not the SwiftUI
+        // content. Native dragging begins on the original down event.
+        window.performDrag(with:event)
+    }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let limitShield = ActivityLimitShield()
-    private var miniPanel: NSPanel?
+    private var statusMenu: FocuselleStatusMenu?
+    func configureStatusMenu(state: AppState, open: @escaping () -> Void) {
+        if let statusMenu { statusMenu.onOpen = open }
+        else { statusMenu = FocuselleStatusMenu(state:state,onOpen:open) }
+    }
+    func applicationWillTerminate(_ notification: Notification) { statusMenu?.remove(); statusMenu=nil }
     private var appearanceObservation: NSKeyValueObservation?
     private var dockIcons: [String: NSImage] = [:]
     private var notificationAction: ((String, String?) -> Void)?
@@ -262,30 +572,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func showMain() {
         limitShield.dismiss()
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" })
-            ?? NSApp.windows.first(where: { $0.title == "Focuselle" && !($0 is NSPanel) }) {
+            ?? NSApp.windows.first(where: { $0.toolbar?.identifier == "Focuselle.main.chrome" && !($0 is NSPanel) }) {
             window.makeKeyAndOrderFront(nil)
         }
         NSApp.activate(ignoringOtherApps: true)
-    }
-    func showMini(state: AppState) {
-        if miniPanel == nil {
-            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 248, height: 176),
-                                styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
-                                backing: .buffered, defer: false)
-            panel.title = "Focuselle · " + state.text("miniTimer")
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.titlebarAppearsTransparent = true
-            panel.isFloatingPanel = true
-            panel.level = .floating
-            panel.hidesOnDeactivate = false
-            panel.isReleasedWhenClosed = false
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = NSHostingView(rootView: MiniTimerView(state: state))
-            panel.center()
-            panel.setFrameAutosaveName("FocuselleMiniTimer")
-            miniPanel = panel
-        }
-        miniPanel?.orderFrontRegardless()
     }
 }

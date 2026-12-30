@@ -58,7 +58,7 @@ struct AppAllowedWindow: Codable, Equatable {
 
 struct AppRestrictionState: Equatable {
     enum Reason: String {
-        case available, inactive, paused, temporaryException, outsideWindow, dailyLimit
+        case available, inactive, paused, temporaryException, outsideWindow, dailyLimit, proProfile
         var textKey: String {
             switch self {
             case .available: return "restrictionsAvailable"
@@ -67,12 +67,13 @@ struct AppRestrictionState: Equatable {
             case .temporaryException: return "restrictionsExceptionActive"
             case .outsideWindow: return "restrictionsOutsideWindow"
             case .dailyLimit: return "restrictionsDailyLimitReached"
+            case .proProfile: return "restrictionsBlocked"
             }
         }
     }
     var reason: Reason
     var until: Date? = nil
-    var isBlocked: Bool { reason == .outsideWindow || reason == .dailyLimit }
+    var isBlocked: Bool { reason == .outsideWindow || reason == .dailyLimit || reason == .proProfile }
 }
 
 struct ActivityLedger: Codable {
@@ -164,8 +165,9 @@ struct ActivityLedger: Codable {
         guard elapsed > 0, elapsed.isFinite else { return [] }
         let wallElapsed = sample.date.timeIntervalSince(previous.date)
         // Delayed/missing notifications, clock changes and long stalls are never app time.
-        let uncertain = elapsed > 30 || abs(wallElapsed - elapsed) > 2
-        if uncertain {
+        // A stalled or reversed clock cannot locate the interval reliably.
+        // Keep monotonic elapsed time visible as unknown, never as usage.
+        if !wallElapsed.isFinite || wallElapsed <= 0 || abs(wallElapsed - elapsed) > 2 {
             let key = Self.key(previous.date, calendar: calendar)
             days[key, default: ActivityDay()].unknown += elapsed
             return []
@@ -176,7 +178,10 @@ struct ActivityLedger: Codable {
             let seconds = end.timeIntervalSince(start) * elapsed / wallElapsed
             guard seconds > 0 else { break }
             let key = Self.key(start, calendar: calendar)
-            if previous.status == "active", let id = previous.bundleID, !excluded.contains(id) {
+            if elapsed > 30 {
+                // A long gap can cross midnight. Split it without crediting an app.
+                days[key, default: ActivityDay()].unknown += seconds
+            } else if previous.status == "active", let id = previous.bundleID, !excluded.contains(id) {
                 days[key, default: ActivityDay()].applications[id, default: 0] += seconds
                 let domainEnd = previous.domainExpires.map { min(end, $0) }
                 accruals.append(ActivityAccrual(bundleID: id, start: start, end: end,
@@ -188,7 +193,7 @@ struct ActivityLedger: Codable {
             }
             start = end
         }
-        if previous.status == "active", sample.status == "active",
+        if elapsed <= 30, previous.status == "active", sample.status == "active",
            let before = previous.bundleID, let after = sample.bundleID, before != after,
            !excluded.contains(before), !excluded.contains(after) {
             days[Self.key(sample.date, calendar: calendar), default: ActivityDay()].switches += 1

@@ -58,7 +58,7 @@ struct RenderPreview {
     }
 
     @MainActor static func snapshot(state: AppState, dark: Bool, name: String, directory: URL, width: CGFloat = 1060, height: CGFloat = 760, holdCommand: Bool = false) throws {
-        let view = WorkspaceView(state: state, showMini: {})
+        let view = WorkspaceView(state: state)
             .environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.locale, state.locale)
             .frame(width: width, height: height)

@@ -19,12 +19,12 @@ struct AccountPreview {
                              resourceBundle: bundle, accountConfiguration: nil, supabaseProject: nil)
         local.language = "ru"
         precondition(local.showsInitialAccountAuth && local.showsOnboarding)
-        try await render(FocuselleRoot(state: local, showMini: {}), size: CGSize(width: 940, height: 700),
+        try await render(FocuselleRoot(state: local), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("first-launch-auth.png"))
         // Skip account, preserve onboarding across restarts, then finish it once.
         local.finishAccountAuth(initial: true)
         precondition(!local.showsInitialAccountAuth && local.showsOnboarding)
-        try await render(FocuselleRoot(state: local, showMini: {}), size: CGSize(width: 940, height: 700),
+        try await render(FocuselleRoot(state: local), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("first-launch-onboarding.png"))
         let returningBeforeOnboarding = AppState(defaults: defaults,
               storageURL: temporary.appendingPathComponent("local.sqlite"), resourceBundle: bundle,
@@ -42,16 +42,16 @@ struct AccountPreview {
         ProfileMenuEntry.profile.open(in: local)
         precondition(local.showsAccountProfile && !local.showsAccountAuth)
         precondition(local.settingsRequest == originalRequest)
-        try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: local), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("avatar-guest-profile.png"))
         ProfileMenuEntry.general.open(in: local)
         precondition(local.screen == .settings && local.settingsArea == .general)
         precondition(local.settingsRequest == originalRequest + 1 && !local.showsAccountAuth)
-        try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 340, height: 650),
+        try await render(WorkspaceView(state: local), size: CGSize(width: 340, height: 650),
                    to: output.appendingPathComponent("avatar-guest-general-compact.png"), dark: true)
-        try await render(WorkspaceView(state: local, showMini: {}, profileMenuInitiallyOpen: true),
+        try await render(WorkspaceView(state: local, profileMenuInitiallyOpen: true),
                          size: CGSize(width: 940, height: 650), to: output.appendingPathComponent("avatar-internal-menu-light.png"))
-        try await render(WorkspaceView(state: local, showMini: {}, profileMenuInitiallyOpen: true),
+        try await render(WorkspaceView(state: local, profileMenuInitiallyOpen: true),
                          size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("avatar-internal-menu-compact-dark.png"), dark: true)
         let lightPalette = FocusPalette(phase: .focus, dark: false)
         try await render(ProfileMenuContent(state: local, account: local.account, palette: lightPalette) {
@@ -59,7 +59,7 @@ struct AccountPreview {
         }, size: CGSize(width: 252, height: 155),
                    to: output.appendingPathComponent("avatar-menu-guest.png"))
         local.openAccountProfile()
-        try await render(WorkspaceView(state: local, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: local), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("local-only.png"))
         local.openAccountAuth()
         precondition(local.showsAccountAuth)
@@ -74,7 +74,7 @@ struct AccountPreview {
         precondition(!state.showsOnboarding && !state.showsInitialAccountAuth)
         precondition(state.tasks.map(\.id) == before.map(\.id))
         state.openAccountAuth()
-        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: state), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("sign-in.png"), dark: true)
         try await render(AccountAuthPage(state: state, account: state.account,
                                          palette: FocusPalette(phase: .focus, dark: false), initialEmail: true),
@@ -93,14 +93,14 @@ struct AccountPreview {
                    to: output.appendingPathComponent("avatar-menu-signed-in.png"), dark: true)
         ProfileMenuEntry.profile.open(in: state)
         precondition(state.showsAccountProfile && !state.showsAccountAuth)
-        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: state), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("avatar-signed-in-profile.png"), dark: true)
         ProfileMenuEntry.general.open(in: state)
         precondition(state.settingsArea == .general)
-        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: state), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("avatar-signed-in-general.png"))
         state.openAccountProfile()
-        try await render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 650),
+        try await render(WorkspaceView(state: state), size: CGSize(width: 940, height: 650),
                    to: output.appendingPathComponent("signed-in.png"))
         for _ in 0..<100 {
             if !state.account.busy { break }
@@ -123,9 +123,9 @@ struct AccountPreview {
         ProfileMenuEntry.profile.open(in: online)
         precondition(online.showsAccountProfile && !online.showsAccountAuth)
         online.openAccountAuth()
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 700),
+        try await render(WorkspaceView(state: online), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("telegram-auth-light.png"))
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 340, height: 700),
+        try await render(WorkspaceView(state: online), size: CGSize(width: 340, height: 700),
                          to: output.appendingPathComponent("telegram-auth-compact-dark.png"), dark: true)
         try await render(AccountAuthPage(state: online, account: online.account,
                                          palette: FocusPalette(phase: .focus, dark: false), initialEmail: true),
@@ -141,7 +141,7 @@ struct AccountPreview {
                          to: output.appendingPathComponent("email-register-dark.png"), dark: true)
         await online.account.authenticate(username: SupabaseAuthMock.email, password: "temporary-test-password", register: true)
         precondition(online.account.confirmationEmail != nil)
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 760),
+        try await render(WorkspaceView(state: online), size: CGSize(width: 940, height: 760),
                          to: output.appendingPathComponent("email-verification.png"), dark: true)
         await online.account.confirm(code: "123456")
         precondition(online.account.session?.account.provider == "email")
@@ -163,9 +163,9 @@ struct AccountPreview {
         }
         precondition(online.account.avatar?.width == 96)
         ProfileMenuEntry.profile.open(in: online)
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 940, height: 860),
+        try await render(WorkspaceView(state: online), size: CGSize(width: 940, height: 860),
                          to: output.appendingPathComponent("telegram-profile.png"), dark: true)
-        try await render(WorkspaceView(state: online, showMini: {}), size: CGSize(width: 440, height: 700),
+        try await render(WorkspaceView(state: online), size: CGSize(width: 440, height: 700),
                          to: output.appendingPathComponent("telegram-profile-compact.png"))
         try await render(ProfileMenuContent(state: online, account: online.account, palette: lightPalette) {
             $0.open(in: online)
@@ -192,7 +192,7 @@ struct AccountPreview {
                              cloudClient: cloud, accountSessionStore: firstMemory, accountAvatarClient: photoClient)
         first.language = "ru"
         precondition(first.showsInitialAccountAuth && first.showsOnboarding)
-        try await render(FocuselleRoot(state: first, showMini: {}), size: CGSize(width: 340, height: 700),
+        try await render(FocuselleRoot(state: first), size: CGSize(width: 340, height: 700),
                          to: output.appendingPathComponent("first-launch-telegram-compact.png"), dark: true)
         await first.account.signInWithTelegram { _, _ in throw CancellationError() }
         precondition(first.account.session == nil && first.showsInitialAccountAuth && first.showsOnboarding)
@@ -208,7 +208,7 @@ struct AccountPreview {
             return URL(string: "dev.focuselle.auth://signin/callback?code=mock-oauth-code")!
         }
         precondition(restarted.account.session != nil)
-        try await render(FocuselleRoot(state: restarted, showMini: {}), size: CGSize(width: 940, height: 700),
+        try await render(FocuselleRoot(state: restarted), size: CGSize(width: 940, height: 700),
                          to: output.appendingPathComponent("first-login-onboarding.png"))
         precondition(!restarted.showsInitialAccountAuth && restarted.showsOnboarding)
         restarted.closeOnboarding()

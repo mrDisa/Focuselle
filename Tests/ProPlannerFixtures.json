@@ -1,0 +1,922 @@
+[
+  {
+    "name": "everyday",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 660,
+      "budgetMinutes": 120,
+      "goals": [
+        {
+          "id": "m",
+          "title": "Монтаж",
+          "targetMinutes": 300,
+          "completedMinutes": 120,
+          "daysRemaining": 3
+        },
+        {
+          "id": "e",
+          "title": "English",
+          "targetMinutes": 180,
+          "completedMinutes": 60,
+          "daysRemaining": 4
+        }
+      ],
+      "candidates": [
+        {
+          "id": "m1",
+          "title": "Монтаж",
+          "minutes": 60,
+          "goalID": "m",
+          "splittable": true
+        },
+        {
+          "id": "e1",
+          "title": "English",
+          "minutes": 30,
+          "goalID": "e",
+          "splittable": true
+        },
+        {
+          "id": "b",
+          "title": "Bible",
+          "minutes": 15
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "030290d66c3fb5ea",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "m1",
+          "title": "Монтаж",
+          "startMinute": 540,
+          "endMinute": 590,
+          "reasons": [
+            "goal-behind",
+            "partial",
+            "fits-window"
+          ],
+          "goalID": "m"
+        },
+        {
+          "kind": "break",
+          "startMinute": 590,
+          "endMinute": 600,
+          "reasons": [
+            "rest"
+          ]
+        },
+        {
+          "kind": "activity",
+          "candidateID": "e1",
+          "title": "English",
+          "startMinute": 600,
+          "endMinute": 630,
+          "reasons": [
+            "goal-behind",
+            "fits-window"
+          ],
+          "goalID": "e"
+        },
+        {
+          "kind": "activity",
+          "candidateID": "m1",
+          "title": "Монтаж",
+          "startMinute": 630,
+          "endMinute": 640,
+          "reasons": [
+            "goal-behind",
+            "fits-window"
+          ],
+          "goalID": "m"
+        },
+        {
+          "kind": "activity",
+          "candidateID": "b",
+          "title": "Bible",
+          "startMinute": 640,
+          "endMinute": 655,
+          "reasons": [
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [],
+      "goalProgress": [
+        {
+          "goalID": "e",
+          "targetTodayMinutes": 30,
+          "fixedMinutes": 0,
+          "proposedMinutes": 30,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 120
+        },
+        {
+          "goalID": "m",
+          "targetTodayMinutes": 60,
+          "fixedMinutes": 0,
+          "proposedMinutes": 60,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 180
+        }
+      ],
+      "freeMinutes": 120,
+      "plannedMinutes": 105,
+      "restMinutes": 10,
+      "remainingFreeMinutes": 5,
+      "errors": []
+    }
+  },
+  {
+    "name": "scarcity",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 650,
+      "budgetMinutes": 50,
+      "windows": [
+        {
+          "startMinute": 540,
+          "endMinute": 560
+        },
+        {
+          "startMinute": 600,
+          "endMinute": 650
+        }
+      ],
+      "candidates": [
+        {
+          "id": "urgent",
+          "title": "Deadline",
+          "minutes": 45,
+          "deadlineDays": 0
+        },
+        {
+          "id": "low",
+          "title": "Later",
+          "minutes": 20,
+          "priority": 1
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "cb24a659ca9969a9",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "urgent",
+          "title": "Deadline",
+          "startMinute": 600,
+          "endMinute": 645,
+          "reasons": [
+            "deadline",
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "low",
+          "reason": "no-time",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [],
+      "freeMinutes": 50,
+      "plannedMinutes": 45,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 5,
+      "errors": []
+    }
+  },
+  {
+    "name": "overlap",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 720,
+      "fixed": [
+        {
+          "id": "x1",
+          "startMinute": 600,
+          "endMinute": 660,
+          "goalID": "g1",
+          "candidateID": "already"
+        },
+        {
+          "id": "x2",
+          "startMinute": 630,
+          "endMinute": 690,
+          "goalID": "g2",
+          "status": "running"
+        }
+      ],
+      "goals": [
+        {
+          "id": "g1",
+          "title": "Goal one",
+          "targetMinutes": 120,
+          "completedMinutes": 0
+        },
+        {
+          "id": "g2",
+          "title": "Goal two",
+          "targetMinutes": 90,
+          "completedMinutes": 0
+        }
+      ],
+      "candidates": [
+        {
+          "id": "already",
+          "title": "Already booked",
+          "minutes": 30,
+          "goalID": "g1"
+        },
+        {
+          "id": "done",
+          "title": "Finished",
+          "minutes": 10,
+          "status": "completed"
+        },
+        {
+          "id": "live",
+          "title": "In progress",
+          "minutes": 15,
+          "status": "running"
+        },
+        {
+          "id": "study",
+          "title": "Study",
+          "minutes": 60,
+          "goalID": "g2",
+          "splittable": true
+        },
+        {
+          "id": "read",
+          "title": "Read",
+          "minutes": 60,
+          "goalID": "g1",
+          "splittable": true
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "69bd9123eaec5fcf",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "read",
+          "title": "Read",
+          "startMinute": 540,
+          "endMinute": 590,
+          "reasons": [
+            "goal-behind",
+            "partial",
+            "fits-window"
+          ],
+          "goalID": "g1"
+        },
+        {
+          "kind": "activity",
+          "candidateID": "study",
+          "title": "Study",
+          "startMinute": 690,
+          "endMinute": 720,
+          "reasons": [
+            "goal-behind",
+            "partial",
+            "fits-window"
+          ],
+          "goalID": "g2"
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "read",
+          "reason": "no-time",
+          "remainingMinutes": 10
+        },
+        {
+          "candidateID": "study",
+          "reason": "no-time",
+          "remainingMinutes": 30
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "g1",
+          "targetTodayMinutes": 120,
+          "fixedMinutes": 60,
+          "proposedMinutes": 50,
+          "remainingMinutes": 10,
+          "remainingTotalMinutes": 120
+        },
+        {
+          "goalID": "g2",
+          "targetTodayMinutes": 90,
+          "fixedMinutes": 30,
+          "proposedMinutes": 30,
+          "remainingMinutes": 30,
+          "remainingTotalMinutes": 90
+        }
+      ],
+      "freeMinutes": 90,
+      "plannedMinutes": 80,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 10,
+      "errors": []
+    }
+  },
+  {
+    "name": "met",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 600,
+      "goals": [
+        {
+          "id": "g",
+          "title": "Goal",
+          "targetMinutes": 60,
+          "completedMinutes": 80
+        }
+      ],
+      "candidates": [
+        {
+          "id": "goal-done",
+          "title": "Past goal",
+          "minutes": 20,
+          "goalID": "g"
+        },
+        {
+          "id": "done",
+          "title": "Done",
+          "minutes": 20,
+          "status": "completed"
+        },
+        {
+          "id": "running",
+          "title": "Running",
+          "minutes": 20,
+          "status": "running"
+        },
+        {
+          "id": "new",
+          "title": "New",
+          "minutes": 20
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "cbe68f7b6b75867f",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "new",
+          "title": "New",
+          "startMinute": 540,
+          "endMinute": 560,
+          "reasons": [
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "goal-done",
+          "reason": "goal-met",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "g",
+          "targetTodayMinutes": 0,
+          "fixedMinutes": 0,
+          "proposedMinutes": 0,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 0
+        }
+      ],
+      "freeMinutes": 60,
+      "plannedMinutes": 20,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 40,
+      "errors": []
+    }
+  },
+  {
+    "name": "optional",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 570,
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Demanding",
+          "minutes": 30,
+          "energy": 2
+        },
+        {
+          "id": "b",
+          "title": "Gentle",
+          "minutes": 30,
+          "energy": 0
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "a7ab07ad0852afd1",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "a",
+          "title": "Demanding",
+          "startMinute": 540,
+          "endMinute": 570,
+          "reasons": [
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "b",
+          "reason": "no-time",
+          "remainingMinutes": 30
+        }
+      ],
+      "goalProgress": [],
+      "freeMinutes": 30,
+      "plannedMinutes": 30,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 0,
+      "errors": []
+    }
+  },
+  {
+    "name": "energy",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 570,
+      "energy": 0,
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Demanding",
+          "minutes": 30,
+          "energy": 2
+        },
+        {
+          "id": "b",
+          "title": "Gentle",
+          "minutes": 30,
+          "energy": 0
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "4a8b86076ccd410b",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "b",
+          "title": "Gentle",
+          "startMinute": 540,
+          "endMinute": 570,
+          "reasons": [
+            "energy-fit",
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "a",
+          "reason": "no-time",
+          "remainingMinutes": 30
+        }
+      ],
+      "goalProgress": [],
+      "freeMinutes": 30,
+      "plannedMinutes": 30,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 0,
+      "errors": []
+    }
+  },
+  {
+    "name": "priorityHistory",
+    "input": {
+      "nowMinute": 600,
+      "endMinute": 640,
+      "goals": [
+        {
+          "id": "g",
+          "title": "Goal",
+          "targetMinutes": 80,
+          "completedMinutes": 0,
+          "daysRemaining": 2,
+          "priority": 3
+        }
+      ],
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Reliable task",
+          "minutes": 35,
+          "goalID": "g",
+          "completionRate": 90
+        },
+        {
+          "id": "b",
+          "title": "Uncertain task",
+          "minutes": 35,
+          "goalID": "g",
+          "completionRate": 25
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "382b43ddd0d3a32d",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "a",
+          "title": "Reliable task",
+          "startMinute": 600,
+          "endMinute": 635,
+          "reasons": [
+            "goal-behind",
+            "priority",
+            "history-achievable",
+            "fits-window"
+          ],
+          "goalID": "g"
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "b",
+          "reason": "no-time",
+          "remainingMinutes": 35
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "g",
+          "targetTodayMinutes": 40,
+          "fixedMinutes": 0,
+          "proposedMinutes": 35,
+          "remainingMinutes": 5,
+          "remainingTotalMinutes": 80
+        }
+      ],
+      "freeMinutes": 40,
+      "plannedMinutes": 35,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 5,
+      "errors": []
+    }
+  },
+  {
+    "name": "invalid",
+    "input": {
+      "nowMinute": 600,
+      "endMinute": 660,
+      "fixed": [
+        {
+          "id": "x",
+          "startMinute": 600,
+          "endMinute": 630
+        },
+        {
+          "id": "x",
+          "startMinute": 640,
+          "endMinute": 660
+        }
+      ],
+      "candidates": [
+        {
+          "id": "a",
+          "title": "A",
+          "minutes": 20
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "93df44581dc8627c",
+      "blocks": [],
+      "deferred": [
+        {
+          "candidateID": "a",
+          "reason": "invalid-input",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [],
+      "freeMinutes": 0,
+      "plannedMinutes": 0,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 0,
+      "errors": [
+        "invalid-fixed"
+      ]
+    }
+  },
+  {
+    "name": "empty",
+    "input": {
+      "nowMinute": 720,
+      "endMinute": 720,
+      "candidates": [
+        {
+          "id": "a",
+          "title": "A",
+          "minutes": 20
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "8fa5f2235cefc793",
+      "blocks": [],
+      "deferred": [
+        {
+          "candidateID": "a",
+          "reason": "no-time",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [],
+      "freeMinutes": 0,
+      "plannedMinutes": 0,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 0,
+      "errors": []
+    }
+  },
+  {
+    "name": "deadlineAfterGoalMet",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 600,
+      "goals": [
+        {
+          "id": "g",
+          "title": "Weekly finished",
+          "targetMinutes": 30,
+          "completedMinutes": 40
+        }
+      ],
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Due today",
+          "minutes": 20,
+          "goalID": "g",
+          "deadlineDays": 0
+        },
+        {
+          "id": "b",
+          "title": "Optional",
+          "minutes": 20,
+          "goalID": "g"
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "01177829968a40f5",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "a",
+          "title": "Due today",
+          "startMinute": 540,
+          "endMinute": 560,
+          "reasons": [
+            "deadline",
+            "fits-window"
+          ],
+          "goalID": "g"
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "b",
+          "reason": "goal-met",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "g",
+          "targetTodayMinutes": 0,
+          "fixedMinutes": 0,
+          "proposedMinutes": 20,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 0
+        }
+      ],
+      "freeMinutes": 60,
+      "plannedMinutes": 20,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 40,
+      "errors": []
+    }
+  },
+  {
+    "name": "goalCoveredByFixed",
+    "input": {
+      "nowMinute": 540,
+      "endMinute": 720,
+      "fixed": [
+        {
+          "id": "f",
+          "startMinute": 600,
+          "endMinute": 660,
+          "goalID": "g"
+        }
+      ],
+      "goals": [
+        {
+          "id": "g",
+          "title": "Daily",
+          "targetMinutes": 60,
+          "completedMinutes": 0
+        }
+      ],
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Extra",
+          "minutes": 20,
+          "goalID": "g"
+        },
+        {
+          "id": "b",
+          "title": "Independent",
+          "minutes": 20
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "92e48844fa10c13c",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "b",
+          "title": "Independent",
+          "startMinute": 540,
+          "endMinute": 560,
+          "reasons": [
+            "fits-window"
+          ]
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "a",
+          "reason": "goal-met",
+          "remainingMinutes": 20
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "g",
+          "targetTodayMinutes": 60,
+          "fixedMinutes": 60,
+          "proposedMinutes": 0,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 60
+        }
+      ],
+      "freeMinutes": 120,
+      "plannedMinutes": 20,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 100,
+      "errors": []
+    }
+  },
+  {
+    "name": "replan",
+    "input": {
+      "nowMinute": 600,
+      "endMinute": 660,
+      "budgetMinutes": 50,
+      "goals": [
+        {
+          "id": "m",
+          "title": "Монтаж",
+          "targetMinutes": 300,
+          "completedMinutes": 170,
+          "daysRemaining": 3
+        },
+        {
+          "id": "e",
+          "title": "English",
+          "targetMinutes": 180,
+          "completedMinutes": 60,
+          "daysRemaining": 4
+        }
+      ],
+      "fixed": [
+        {
+          "id": "away",
+          "startMinute": 620,
+          "endMinute": 630
+        }
+      ],
+      "candidates": [
+        {
+          "id": "m1",
+          "title": "Монтаж",
+          "minutes": 10,
+          "goalID": "m",
+          "splittable": true
+        },
+        {
+          "id": "e1",
+          "title": "English",
+          "minutes": 30,
+          "goalID": "e",
+          "splittable": true
+        },
+        {
+          "id": "b",
+          "title": "Bible",
+          "minutes": 15
+        }
+      ]
+    },
+    "expected": {
+      "fingerprint": "01c3c5384562834c",
+      "blocks": [
+        {
+          "kind": "activity",
+          "candidateID": "m1",
+          "title": "Монтаж",
+          "startMinute": 600,
+          "endMinute": 610,
+          "reasons": [
+            "goal-behind",
+            "fits-window"
+          ],
+          "goalID": "m"
+        },
+        {
+          "kind": "activity",
+          "candidateID": "e1",
+          "title": "English",
+          "startMinute": 610,
+          "endMinute": 620,
+          "reasons": [
+            "goal-behind",
+            "partial",
+            "fits-window"
+          ],
+          "goalID": "e"
+        },
+        {
+          "kind": "activity",
+          "candidateID": "e1",
+          "title": "English",
+          "startMinute": 630,
+          "endMinute": 650,
+          "reasons": [
+            "goal-behind",
+            "fits-window"
+          ],
+          "goalID": "e"
+        }
+      ],
+      "deferred": [
+        {
+          "candidateID": "b",
+          "reason": "no-time",
+          "remainingMinutes": 15
+        }
+      ],
+      "goalProgress": [
+        {
+          "goalID": "e",
+          "targetTodayMinutes": 30,
+          "fixedMinutes": 0,
+          "proposedMinutes": 30,
+          "remainingMinutes": 0,
+          "remainingTotalMinutes": 120
+        },
+        {
+          "goalID": "m",
+          "targetTodayMinutes": 44,
+          "fixedMinutes": 0,
+          "proposedMinutes": 10,
+          "remainingMinutes": 34,
+          "remainingTotalMinutes": 130
+        }
+      ],
+      "freeMinutes": 50,
+      "plannedMinutes": 40,
+      "restMinutes": 0,
+      "remainingFreeMinutes": 10,
+      "errors": []
+    }
+  }
+]

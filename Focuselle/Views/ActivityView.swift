@@ -128,8 +128,12 @@ struct ActivityView: View {
         card {
             VStack(alignment: .leading, spacing: 16) {
                 Text(state.text("activityAppTime")).font(.system(size: 13)).foregroundStyle(.secondary)
-                Text(time(total)).font(.system(size: 42, weight: .semibold, design: .rounded)).tracking(-1.5).monospacedDigit()
+                Text(Self.duration(total)).font(.system(size: 42, weight: .semibold, design: .rounded)).tracking(-1.5).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
+                Text(state.language == "ru"
+                     ? "Часы, минуты, секунды. Оценка по активному окну. Паузы, простой и пропуски не входят."
+                     : "Hours, minutes, seconds. Estimated from the frontmost window. Pauses, idle time and gaps are excluded.")
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
                 if !day.applications.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 14) {
                         ForEach(ActivityCategory.allCases.filter { $0 != .unknown }, id: \.self) { category in
@@ -415,9 +419,18 @@ final class ActivityLimitShield {
     private var timer: Timer?
     private let windowFrames: @MainActor (String) -> [CGWindowID: CGRect]
     private let frontmostID: @MainActor () -> String?
+    private let runningName: @MainActor (String) -> String?
+    private let takesKeyboardFocus: Bool
 
     init(windowFrames: @escaping @MainActor (String) -> [CGWindowID: CGRect] = ActivityLimitShield.applicationWindows,
-         frontmostID: @escaping @MainActor () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }) {
+         frontmostID: @escaping @MainActor () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
+         runningName: @escaping @MainActor (String) -> String? = { id in
+             NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                 .first { !$0.isTerminated && $0.bundleIdentifier == id }?.localizedName
+         },
+         takesKeyboardFocus: Bool = true) {
+        self.runningName = runningName
+        self.takesKeyboardFocus = takesKeyboardFocus
         self.windowFrames = windowFrames
         self.frontmostID = frontmostID
     }
@@ -445,6 +458,17 @@ final class ActivityLimitShield {
         // The nonactivating panel takes keyboard focus without bringing Focuselle forward.
         let front = frontmostID()
         if front != id {
+            // A transient nil frontmost app is common during a window switch.
+            // Hide immediately. Retry only while the same Pro rule is live.
+            if state.activity.proShieldActive, state.activity.blockedAppID == id,
+               state.activity.restrictionState(for: id, at: Date()).reason == .proProfile {
+                panels.values.forEach { if $0.isVisible { $0.orderOut(nil) } }
+            } else { dismiss() }
+            return
+        }
+        // The Pro overlay is fail-open even between tracking polls: a stopped
+        // session, expired entitlement or expired browser snapshot releases it.
+        if state.activity.proShieldActive && !state.activity.restrictionState(for: id, at: Date()).isBlocked {
             dismiss()
             return
         }
@@ -467,11 +491,11 @@ final class ActivityLimitShield {
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.contentView = NSHostingView(rootView: ActivityLimitShieldView(
-                state: state, tracker: state.activity, appName: ActivityView.name(id), bundleID: id, openFocuselle: openFocuselle))
+                state: state, tracker: state.activity, appName: runningName(id), bundleID: id, openFocuselle: openFocuselle))
             panels[key] = panel
         }
         for (key, panel) in panels { panel.order(.above, relativeTo: Int(key)) }
-        if !panels.isEmpty, front == id {
+        if takesKeyboardFocus, !panels.isEmpty, front == id {
             if !panels.values.contains(where: { $0.isKeyWindow }) { panels.values.first?.makeKey() }
         }
     }
@@ -523,27 +547,55 @@ private final class LimitShieldPanel: NSPanel {
 struct ActivityLimitShieldView: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
-    let appName: String
+    let appName: String?
     let bundleID: String
     var openFocuselle: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    static func title(_ name: String?, id: String, domain: String?, ru: Bool) -> String {
+        if let domain, !domain.isEmpty { return domain }
+        let fallback = ru ? "Приложение" : "Application"
+        guard let value = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty, value.caseInsensitiveCompare(id) != .orderedSame,
+              value.range(of: #"^[\w-]+(?:\.[\w-]+){2,}$"#, options: .regularExpression) == nil else { return fallback }
+        return value
+    }
+
     var body: some View {
+        let palette = FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
+        let ru = state.language == "ru"
+        let pro = tracker.proShieldActive && tracker.blockedAppID == bundleID
+        let title = Self.title(appName, id: bundleID, domain: pro ? tracker.proBlockedDomain : nil, ru: ru)
         GeometryReader { geometry in
             ScrollView {
-                VStack(spacing: 16) {
-                    Image(systemName: "hourglass.bottomhalf.filled").font(.system(size: 32))
-                    Text(state.text("restrictionsBlocked")).font(.title2.weight(.medium)).accessibilityAddTraits(.isHeader)
-                    Text(appName).font(.headline)
-                    if let window = tracker.ledger.allowedWindows[bundleID] {
-                        Text(state.text("restrictionsAllowed") + " " + window.label).font(.headline)
-                    }
-                    AppRestrictionStatusView(state: state, tracker: tracker, bundleID: bundleID, alignment: .center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(state.text("activityShieldOpen"), action: openFocuselle)
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }.multilineTextAlignment(.center).padding(24).frame(maxWidth: 480)
+                VStack(spacing: 18) {
+                    VStack(spacing: 10) {
+                        Image(systemName: "lock.shield").font(.system(size: 27, weight: .medium))
+                        Text(title).font(.system(size: 23, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                        if pro {
+                            Text(ru ? "Окно закрыто на время фокуса. На паузе защита снимается."
+                                    : "This window is covered during focus. Pause to lift protection.")
+                                .foregroundStyle(palette.secondary)
+                        } else {
+                            Text(state.text("restrictionsBlocked"))
+                            if let window = tracker.ledger.allowedWindows[bundleID] {
+                                Text(state.text("restrictionsAllowed") + " " + window.label)
+                            }
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 10) {
+                        AppRestrictionStatusView(state: state, tracker: tracker, bundleID: bundleID,
+                                                 alignment: .center, shieldPalette: palette)
+                        Button(action: openFocuselle) {
+                            Text(state.text("activityShieldOpen")).frame(maxWidth: .infinity)
+                        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, minimumHeight: 40))
+                    }.frame(maxWidth: 320)
+                }.multilineTextAlignment(.center).foregroundStyle(palette.ink)
+                    .frame(maxWidth: 370).padding(20)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-        }.background(Color(nsColor: .windowBackgroundColor))
+        }.background(palette.background)
     }
 }
 
@@ -599,21 +651,39 @@ struct AppRestrictionStatusView: View {
     @ObservedObject var tracker: ActivityTracker
     let bundleID: String
     var alignment: HorizontalAlignment = .leading
+    var shieldPalette: FocusPalette?
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let decision = tracker.restrictionState(for: bundleID, at: context.date)
             VStack(alignment: alignment, spacing: 8) {
-                Label(state.text(decision.reason.textKey), systemImage: decision.isBlocked ? "lock.fill" : "lock.open")
-                    .font(.caption)
+                Label(decision.reason == .proProfile ? (state.language == "ru" ? "Профиль защиты Pro" : "Pro protection profile") : state.text(decision.reason.textKey),
+                      systemImage: decision.isBlocked ? "lock.fill" : "lock.open")
+                    .font(.caption).foregroundStyle(shieldPalette?.secondary ?? Color.primary)
                 if let until = decision.until {
                     let key = decision.isBlocked ? "restrictionsBlockedUntil" : decision.reason == .paused ? "restrictionsPausedUntil" : "restrictionsAllowedUntil"
                     Text(state.text(key) + " " + until.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(state.locale)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if decision.isBlocked || decision.reason == .temporaryException {
-                    Button(state.text(decision.reason == .temporaryException ? "restrictionsEndException" : "restrictionsAllowTenMinutes")) {
+                    let domain = tracker.proBlockedDomain
+                    let ru = state.language == "ru"
+                    let target = domain == nil ? (ru ? "приложение" : "app") : (ru ? "сайт" : "site")
+                    let label = decision.reason == .proProfile
+                        ? (ru ? "Разрешить \(target) на 10 минут" : "Allow this \(target) for 10 minutes")
+                        : state.text(decision.reason == .temporaryException ? "restrictionsEndException" : "restrictionsAllowTenMinutes")
+                    let perform = {
+                        guard tracker.restrictionState(for: bundleID, at: Date()).reason == decision.reason,
+                              decision.reason != .proProfile || domain == tracker.proBlockedDomain else { return }
                         tracker.allowTemporarily(decision.reason != .temporaryException, for: bundleID)
-                    }.buttonStyle(.bordered)
+                    }
+                    if let palette = shieldPalette {
+                        Button(action: perform) {
+                            Text(decision.reason == .temporaryException ? state.text("restrictionsEndException")
+                                     : (ru ? "Разрешить на 10 минут" : "Allow for 10 minutes")).frame(maxWidth: .infinity)
+                        }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 40))
+                    } else {
+                        Button(label, action: perform).buttonStyle(.bordered)
+                    }
                 }
             }
         }

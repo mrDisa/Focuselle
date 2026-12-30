@@ -154,6 +154,28 @@ extension Animation {
     }
 }
 
+// A short native-feeling entrance for presented content. Keep it local
+// to the actual new page/panel, never the ticking timer or entire window.
+private struct FocusellePanelEntrance:ViewModifier {
+    private typealias PanelState<Value> = SwiftUI.State<Value>
+    @PanelState private var appeared=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content:Content)->some View {
+        content.opacity(reduceMotion || appeared ? 1:0)
+            .offset(y:reduceMotion || appeared ? 0:6)
+            .animation(reduceMotion ? nil:.focuselle(0.20),value:appeared)
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else{return}
+                appeared=true
+            }
+            .onDisappear{appeared=false}
+    }
+}
+extension View {
+    func focusellePanelEntrance()->some View {modifier(FocusellePanelEntrance())}
+}
+
 struct FocusPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
@@ -415,18 +437,28 @@ struct TimerTransport: View {
     }
 }
 
-struct MiniTimerView: View {
+struct MenuTimerView: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
         VStack(spacing: 9) {
+            if let active=state.day.active {
+                Text(state.title(active.item)).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                TimelineView(.periodic(from:.now,by:1)) {tick in
+                    let seconds=max(0,Int(ceil(active.end.timeIntervalSince(tick.date))))
+                    Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.system(size:32,weight:.medium)).monospacedDigit()
+                }
+                Button {state.finishActivity()} label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+            } else {
             Text(state.text(state.timer.remaining == 0 ? "completed" : (state.hasOpenInterval ? state.intervalStatus : state.phaseTitle)))
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                .lineLimit(1)
-            Text(state.digits).font(.system(size: 35, weight: .medium, design: .monospaced)).monospacedDigit()
+                .lineLimit(1).frame(maxWidth:.infinity)
+            Text(state.digits).font(.system(size: 32, weight: .medium)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.72)
             TimerTransport(state: state, layout: .menu)
+            }
             if state.storageError != nil {
                 Button(state.text("retryStorage")) { state.retryStorage() }.font(.caption)
                     .help(state.text("storageErrorTitle"))
@@ -441,22 +473,17 @@ struct MiniTimerView: View {
 }
 
 struct MenuContent: View {
-    @Environment(\.openWindow) private var openWindow
     @ObservedObject var state: AppState
     var showMain: () -> Void
-    var showMini: () -> Void
     var body: some View {
         VStack(spacing: 9) {
-            MiniTimerView(state: state).frame(minHeight: 124, idealHeight: 142, maxHeight: state.storageError == nil ? 142 : 184)
+            MenuTimerView(state: state).frame(minHeight: 124, idealHeight: 142, maxHeight: state.storageError == nil ? 142 : 184)
             Divider()
             Button(state.text("openFocuselle")) {
-                openWindow(id: "main")
                 showMain()
             }
-            Button(state.text("miniTimer"), action: showMini)
             Divider()
             ActivityMenuControls(state: state, tracker: state.activity) {
-                openWindow(id: "main")
                 showMain()
             }
             Divider()

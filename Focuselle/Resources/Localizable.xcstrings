@@ -1,6 +1,183 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "welcomeTimeFormat": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введи время в формате ЧЧ:ММ."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the time as HH:MM."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時刻を HH:MM 形式で入力してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按 HH:MM 格式输入时间。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HH:MM 형식으로 시간을 입력하세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die Uhrzeit im Format HH:MM ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’heure au format HH:MM."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce la hora en formato HH:MM."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite a hora no formato HH:MM."
+          }
+        }
+      }
+    },
+    "welcomeFirstStep": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начни с одного занятия"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start with one activity"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まずは一つの活動から"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从一项活动开始"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 가지 활동부터 시작하세요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginne mit einer Aktivität"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commencez par une activité"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza con una actividad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece com uma atividade"
+          }
+        }
+      }
+    },
+    "welcomeFirstStepHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На экране «Сегодня» выбери занятие и запусти фокус. Остальное можно добавить позже."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an activity on Today and start a focus session. You can add the rest later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「今日」で活動を選び、集中セッションを開始します。残りは後から追加できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「今天」选择一项活动并开始专注，其余内容可稍后添加。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오늘에서 활동을 선택하고 집중 세션을 시작하세요. 나머지는 나중에 추가할 수 있어요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle unter Heute eine Aktivität und starte eine Fokussitzung. Den Rest kannst du später hinzufügen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une activité dans Aujourd’hui et lancez une session de concentration. Vous pourrez ajouter le reste plus tard."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una actividad en Hoy e inicia una sesión de concentración. Puedes añadir el resto después."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma atividade em Hoje e inicie uma sessão de foco. O restante pode ser adicionado depois."
+          }
+        }
+      }
+    },
     "focus": {
       "extractionState": "manual",
       "localizations": {
@@ -27667,55 +27844,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Синхронизируются задачи, цели, дневные итоги целей, история фокуса и посещения. Гостевой набор останется на Mac отдельно. История приложений и сайтов не отправляется."
+            "value": "Задачи, цели, занятия, расписание, привычки и история будут доступны в аккаунте. Гостевые данные сохранятся отдельно; история сайтов и приложений не отправляется."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Your account will sync tasks, goals, activities, plans, habits and history. Guest data stays separate; app and website usage is not sent."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "タスク、目標、活動、予定、習慣、履歴が同期されます。ゲストデータは別に保持され、アプリやサイトの利用履歴は送信されません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "账户将同步任务、目标、活动、计划、习惯和历史记录。访客数据单独保留；不发送应用和网站使用记录。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "계정에 작업, 목표, 활동, 계획, 습관 및 기록이 동기화됩니다. 게스트 데이터는 별도로 유지되며 앱 및 웹사이트 사용 기록은 전송하지 않습니다."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Aufgaben, Ziele, Aktivitäten, Pläne, Gewohnheiten und Verlauf werden synchronisiert. Gastdaten bleiben getrennt; App- und Webnutzung werden nicht übertragen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "Les tâches, objectifs, activités, plans, habitudes et historiques seront synchronisés. Les données invité restent séparées ; l’utilisation des apps et sites n’est pas envoyée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "La cuenta sincronizará tareas, objetivos, actividades, planes, hábitos e historial. Los datos de invitado quedan separados; no se envía el uso de apps ni sitios."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits will sync. Guest data remains separately on this Mac. App and website history is not sent."
+            "value": "A conta sincronizará tarefas, metas, atividades, planos, hábitos e histórico. Dados de convidado ficam separados; o uso de apps e sites não é enviado."
           }
         }
       }
@@ -28192,61 +28369,238 @@
         }
       }
     },
+    "proSmartPlanTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умный план"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart plan"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intelligenter Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan inteligente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan intelligent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートプラン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스마트 계획"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plano inteligente"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能计划"
+          }
+        }
+      }
+    },
+    "proAdaptiveTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перестроить день"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adapt day"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tag neu planen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reorganizar el día"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réorganiser la journée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予定を調整"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일정 조정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reorganizar o dia"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整日程"
+          }
+        }
+      }
+    },
+    "proTemplatesTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаблоны дня"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day templates"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plantillas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テンプレート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "템플릿"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模板"
+          }
+        }
+      }
+    },
     "profileSyncPrivacy": {
       "extractionState": "manual",
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Задачи, цели, дневные итоги целей, история фокуса и посещения синхронизируются с аккаунтом. Занятия, история сайтов и приложений, настройки и пароли остаются на Mac."
+            "value": "Синхронизируются задачи, цели, занятия, планы, привычки, история фокуса, дни посещений, шаблоны и приоритеты со сроками. История сайтов и приложений, правила блокировки и пароли остаются на устройстве."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "Tasks, goals, activities, plans, habits, focus history, visit days, templates, priorities and deadlines sync with your account. App and website usage, blocking rules and passwords stay on this device."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "タスク、目標、活動、予定、習慣、集中履歴、利用日、テンプレート、優先度、期限を同期します。アプリとウェブサイトの利用履歴、ブロックルール、パスワードは端末に残ります。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "同步任务、目标、活动、计划、习惯、专注记录、访问日期、模板、优先级和截止日期。应用和网站使用记录、屏蔽规则和密码仅保存在本机。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "작업, 목표, 활동, 일정, 습관, 집중 기록, 방문일, 템플릿, 우선순위와 마감일을 동기화합니다. 앱 및 웹사이트 사용 기록, 차단 규칙과 비밀번호는 기기에만 저장됩니다."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "Aufgaben, Ziele, Aktivitäten, Pläne, Gewohnheiten, Fokusverlauf, Besuchstage, Vorlagen, Prioritäten und Fristen werden synchronisiert. App- und Webnutzung, Sperrregeln und Passwörter bleiben auf dem Gerät."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "Les tâches, objectifs, activités, plannings, habitudes, sessions de concentration, jours de visite, modèles, priorités et échéances sont synchronisés. L’historique des apps et sites, les règles de blocage et les mots de passe restent sur cet appareil."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "Se sincronizan tareas, objetivos, actividades, planes, hábitos, historial de concentración, días de visita, plantillas, prioridades y plazos. El uso de apps y sitios, las reglas de bloqueo y las contraseñas se quedan en este dispositivo."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks, goals, daily goal totals, focus history and visits sync with your account. Activities, website and app history, settings and passwords stay on this Mac."
+            "value": "Tarefas, metas, atividades, planos, hábitos, histórico de foco, dias de visita, modelos, prioridades e prazos são sincronizados. O uso de apps e sites, as regras de bloqueio e as senhas ficam neste dispositivo."
           }
         }
       }
@@ -29555,55 +29909,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Синхронизация работает · пока нет задач и целей"
+            "value": "Данные синхронизированы · пока нет записей"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "Data synced · no records yet"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "同期済み・記録なし"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "已同步 · 暂无记录"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "동기화됨 · 기록 없음"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "Synchronisiert · noch keine Einträge"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "Synchronisé · aucune entrée"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "Sincronizado · sin registros"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is working · no tasks or goals yet"
+            "value": "Sincronizado · sem registros"
           }
         }
       }
@@ -29663,6 +30017,819 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose an activity"
+          }
+        }
+      }
+    },
+    "profileSyncScheduleOverlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Занятия пересекаются или выходят за конец дня. Все записи сохранены."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activities overlap or run past the end of the day. All entries are saved."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktivitäten überschneiden sich oder überschreiten das Tagesende. Alle wurden gespeichert. Passe die Zeiten bei Bedarf an."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des activités se chevauchent ou dépassent la fin de journée. Toutes sont enregistrées ; ajustez les horaires si besoin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas actividades se solapan o exceden el fin del día. Se han guardado todas; ajusta los horarios."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas atividades se sobrepõem ou passam do fim do dia. Todas foram salvas; ajuste os horários."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重複または終了時刻を超える予定があります。予定はすべて保存されました。必要に応じて時刻を調整してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分活动重叠或超过当天结束时间。所有活动均已保存，请按需调整时间。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 활동 시간이 겹치거나 하루 종료 시간을 넘습니다. 모두 저장되었으니 필요하면 시간을 조정하세요."
+          }
+        }
+      }
+    },
+    "plannerCalendarModeDay": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "День"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tag"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Día"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jour"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dia"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日"
+          }
+        }
+      }
+    },
+    "plannerCalendarModeWeek": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неделя"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Week"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Woche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semaine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "週"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semana"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "周"
+          }
+        }
+      }
+    },
+    "plannerCalendarModeMonth": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Месяц"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mois"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "월"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mês"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月"
+          }
+        }
+      }
+    },
+    "plannerCalendarClock": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hora"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heure"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時刻"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시간"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间"
+          }
+        }
+      }
+    },
+    "plannerCalendarPastTime": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нельзя планировать прошедшее время"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past times cannot be scheduled"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergangene Zeiten können nicht geplant werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pueden programar horas pasadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de planifier une heure passée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去の時刻は予定に追加できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난 시간에는 일정을 추가할 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível agendar horários passados"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能安排过去的时间"
+          }
+        }
+      }
+    },
+    "plannerCalendarMore": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ещё"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "more"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "weitere"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "más"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "autres"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "件"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "개 더"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mais"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        }
+      }
+    },
+    "plannerCalendarMoveConflict": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось перенести: это время недоступно."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to move: this time is unavailable."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschieben nicht möglich: Diese Zeit ist nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede mover: este horario no está disponible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacement impossible : ce créneau est indisponible."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動できません。この時間は利用できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이동할 수 없습니다. 해당 시간은 사용할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível mover: este horário não está disponível."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法移动：此时间不可用。"
+          }
+        }
+      }
+    },
+    "plannerQuickTitle": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Название занятия"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity name"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name der Aktivität"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre de la actividad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom de l’activité"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活動名"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "활동 이름"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome da atividade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动名称"
+          }
+        }
+      }
+    },
+    "plannerQuickSuggestions": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подсказки"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschläge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugerencias"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "候補"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugestões"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议"
+          }
+        }
+      }
+    },
+    "plannerQuickEnd": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конец"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ende"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fin"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fin"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fim"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束"
+          }
+        }
+      }
+    },
+    "plannerQuickInvalidRange": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конец должен быть позже начала."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End must be after start."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Ende muss nach dem Beginn liegen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El final debe ser posterior al inicio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fin doit être après le début."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了時刻は開始時刻より後にしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료 시간은 시작 시간 이후여야 합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O fim deve ser após o início."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束时间必须晚于开始时间。"
+          }
+        }
+      }
+    },
+    "plannerQuickReuse": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используем существующее занятие"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using the existing activity"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorhandene Aktivität wird verwendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usará la actividad existente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activité existante utilisée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既存の活動を使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기존 활동을 사용합니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usando a atividade existente"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用已有活动"
+          }
+        }
+      }
+    },
+    "miniTimerClose": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть мини-таймер"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close mini timer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mini-Timer schließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar minitemporizador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer le mini-minuteur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミニタイマーを閉じる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "미니 타이머 닫기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar minitemporizador"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭迷你计时器"
           }
         }
       }

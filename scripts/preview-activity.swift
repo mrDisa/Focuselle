@@ -115,7 +115,7 @@ struct ActivityPreview {
         print("Activity UI previews (synthetic data): \(output.path)")
     }
     @MainActor static func render(_ state: AppState, size: CGSize, to url: URL) throws {
-        let view = WorkspaceView(state: state, showMini: {})
+        let view = WorkspaceView(state: state)
             .environment(\.colorScheme, .light).environment(\.locale, state.locale)
             .frame(width: size.width, height: size.height)
         let host = NSHostingView(rootView: view)

@@ -1,0 +1,952 @@
+import SwiftUI
+
+private typealias ProViewState<Value> = SwiftUI.State<Value>
+
+struct ProBadge: View {
+    let palette: FocusPalette
+    var body: some View {
+        Text("PRO")
+            .font(.system(size: 10, weight: .bold)).kerning(1)
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(palette.secondary, lineWidth: 1) }
+            .foregroundStyle(palette.ink)
+            .fixedSize()
+            .accessibilityLabel("Focuselle Pro")
+    }
+}
+
+struct ProfilePlanRow: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { _ in
+            let status = state.planStatus.publicPreview
+            let ru = state.language == "ru"
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    summary(status, ru).fixedSize()
+                    Spacer(minLength: 0)
+                    action(status, ru).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    summary(status, ru)
+                    action(status, ru)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func summary(_ status: PlanStatus, _ ru: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "creditcard").font(.system(size: 18)).foregroundStyle(palette.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(status.name(ru)).font(.system(size: 14, weight: .medium))
+                Text(status.detail(ru, state.locale)).font(.system(size: 12))
+                    .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func action(_ status: PlanStatus, _ ru: Bool) -> some View {
+        Button(status.action(ru)) { state.openPlanComparison() }
+            .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: status == .free, minimumHeight: 32, rounded: true))
+            .accessibilityIdentifier("profile.plans")
+    }
+}
+
+private extension PlanStatus {
+    var publicPreview:PlanStatus {
+        guard !ProBillingClient.releaseEnabled else{return self}
+        switch self {
+        case .unavailable,.checking: return .free
+        default:return self
+        }
+    }
+    var isPro: Bool {
+        if case .pro = self { return true }
+        return false
+    }
+    func name(_ ru: Bool) -> String {
+        switch self {
+        case .guest: return ru ? "Гостевой режим" : "Guest mode"
+        case .free: return "Focuselle Free"
+        case .pro: return "Focuselle Pro"
+        default: return ru ? "Тариф" : "Plan"
+        }
+    }
+    func detail(_ ru: Bool, _ locale: Locale) -> String {
+        switch self {
+        case .guest: return ru ? "Бесплатные функции на этом Mac" : "Free features on this Mac"
+        case .free: return ProBillingClient.releaseEnabled ? (ru ? "Бесплатный план" : "Free plan") : (ru ? "Бесплатный план · Pro скоро" : "Free plan · Pro coming soon")
+        case .checking: return ru ? "Проверяем подписку…" : "Checking subscription…"
+        case .unavailable: return ru ? "Не удалось подтвердить план" : "Could not verify your plan"
+        case .pending: return ru ? "Ожидаем подтверждения Pro" : "Pro activation pending"
+        case .pro(let date):
+            return (ru ? "Доступ до " : "Access until ") + date.formatted(.dateTime.day().month(.wide).year().locale(locale))
+        }
+    }
+    func action(_ ru: Bool) -> String {
+        switch self {
+        case .pro: return ru ? "Мой план" : "My plan"
+        case .free: return ru ? "Обновить план" : "Upgrade plan"
+        default: return ru ? "Сравнить планы" : "Compare plans"
+        }
+    }
+}
+
+struct PlanComparisonPage: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    private var ru: Bool { state.language == "ru" }
+    private func text(_ russian: String, _ english: String) -> String { ru ? russian : english }
+
+    var body: some View {
+        GeometryReader { area in
+            let wide = area.size.width >= 660
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: wide ? 2 : 1)
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                let status = state.planStatus.publicPreview
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { state.closePlanComparison() } label: {
+                        Label(text("Назад", "Back"), systemImage: "chevron.left")
+                            .font(.system(size: 13, weight: .medium)).padding(8).contentShape(Rectangle())
+                    }
+                    .buttonStyle(WorkspaceRowStyle(palette: palette))
+                    .accessibilityIdentifier("plans.back")
+                    .keyboardShortcut(.cancelAction)
+                    .padding(.leading, -8).padding(.vertical, 12)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            Text(status.action(ru)).font(.system(size: 28, weight: .medium)).accessibilityAddTraits(.isHeader)
+                            LazyVGrid(columns: columns, spacing: 16) {
+                                ForEach(!wide && status.isPro ? [true, false] : [false, true], id: \.self) { pro in
+                                    card(pro: pro, current: pro ? status.isPro : status == .free, compact: !wide)
+                                }
+                            }
+                            footer(status)
+                            if ProBillingClient.releaseEnabled, let project = account.project,
+                               let session = account.session, !account.offline, !session.isExpired {
+                                ProBillingPanel(state: state, account: account, project: project, palette: palette)
+                                    .id(session.account.id)
+                            }
+                            #if FOCUSELLE_DEMO_CHECKOUT
+                            if ProcessInfo.processInfo.environment["FOCUSELLE_TEST_CHECKOUT"] == "1",
+                               let project = account.project, let session = account.session,
+                               !account.offline, !session.isExpired {
+                                CheckoutTestPanel(account: account, project: project, russian: ru, palette: palette)
+                                    .id(session.account.id)
+                            }
+                            #endif
+                        }.padding(.bottom, 28).frame(maxWidth: .infinity, alignment: .leading)
+                    }.scrollBounceBehavior(.basedOnSize)
+                }
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, area.size.width < 440 ? 16 : 28)
+                .frame(maxWidth: 836, alignment: .leading).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func card(pro: Bool, current: Bool, compact: Bool) -> some View {
+        let items = pro ? [
+            text("Всё из Free", "Everything in Free"),
+            text("Умный план под цели", "Smart planning for your goals"),
+            text("Перенос и адаптация дня", "Rescheduling and day adjustments"),
+            text("Расширенная аналитика", "Advanced analytics"),
+            text("Повторяемые шаблоны", "Reusable day templates"),
+            text("Расширенные профили защиты фокуса", "Advanced focus protection profiles")
+        ] : [
+            text("Таймер фокуса", "Focus timer"), text("Планировщик дня", "Day planner"),
+            text("Привычки", "Habits"), text("Цели", "Goals"),
+            text("Базовая статистика", "Basic statistics"), text("Синхронизация с аккаунтом", "Account sync")
+        ]
+        return VStack(alignment: .leading, spacing: compact ? 10 : 16) {
+            HStack(spacing: 8) {
+                Text(pro ? "Pro" : "Free").font(.system(size: 19, weight: .semibold))
+                Spacer(minLength: 0)
+                if current {
+                    Text(text("Текущий план", "Current plan")).font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 9).padding(.vertical, 5).background(palette.selected, in: Capsule())
+                }
+            }.frame(minHeight: 26)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(pro ? "249 ₽" : "0 ₽").font(.system(size: 27, weight: .semibold))
+                    Text(text("/ месяц", "/ month")).font(.callout).foregroundStyle(palette.secondary)
+                }
+                Text(pro ? text("Планируемая цена", "Planned price") : text("Без оплаты", "No payment required"))
+                    .font(.system(size: 12)).foregroundStyle(palette.secondary)
+            }
+            Divider()
+            ForEach(items, id: \.self) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+                    Text(item).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(compact ? 14 : 18).frame(maxWidth: .infinity, alignment: .leading).workspacePanel(palette, radius: 14)
+    }
+
+    @ViewBuilder private func footer(_ status: PlanStatus) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch status {
+            case .pro:
+                Text(status.detail(ru, state.locale))
+                if state.hasPro {
+                    Button(text("Инструменты Pro", "Pro tools")) { state.openPro() }
+                        .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+                } else {
+                    Text(text("Для работы с Pro включи синхронизацию в профиле.", "Enable sync in your profile to use Pro tools."))
+                    Button(text("В профиль", "Open profile")) { state.openAccountProfile() }
+                        .buttonStyle(WorkspaceActionStyle(palette: palette))
+                }
+            case .guest:
+                Text(text("Войди, чтобы проверить план и включить синхронизацию.", "Sign in to check your plan and enable sync."))
+                Button(text("Войти", "Sign in")) { state.openAccountAuth() }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+            case .unavailable, .pending:
+                Text(status.detail(ru, state.locale))
+                Button(text("Проверить ещё раз", "Check again")) { Task { await state.refreshProEntitlement(force: true) } }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+            case .checking: Text(status.detail(ru, state.locale))
+            case .free: EmptyView()
+            }
+            if !state.proVerified && (!ProBillingClient.releaseEnabled || account.offline || account.session == nil) {
+                Text(text("Оформление Pro пока недоступно.", "Pro purchases are not available yet."))
+            }
+        }.font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct ProShortcut: View {
+    @ObservedObject var state: AppState
+    let page: ProPage
+    let palette: FocusPalette
+    var body: some View {
+        Button { state.openPro(page) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: page.symbol).font(.system(size: 16, weight: .medium)).frame(width: 32,height: 32)
+                    .background(palette.elevated,in:RoundedRectangle(cornerRadius: 9))
+                VStack(alignment:.leading,spacing:3) {
+                    Text(page.title(state.language=="ru")).font(.system(size:14,weight:.semibold))
+                    Text(page.detail(state.language=="ru")).font(.system(size:11)).foregroundStyle(palette.secondary).lineLimit(2)
+                }
+                Spacer()
+                if !state.hasPro { ProBadge(palette:palette) } else { Image(systemName:"chevron.right").foregroundStyle(palette.secondary) }
+            }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+                .workspacePanel(palette,radius:14)
+        }.buttonStyle(FocusPressStyle())
+    }
+}
+
+struct ProHubView: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ProViewState<ProPage> private var page: ProPage
+    init(state:AppState,palette:FocusPalette,entry:ProPage) {
+        self.state=state;self.palette=palette;_page=ProViewState(initialValue:entry)
+    }
+    private var ru:Bool { state.language=="ru" }
+    private func text(_ ru:String,_ en:String)->String { self.ru ? ru:en }
+    var body:some View {
+        TimelineView(.periodic(from:.now,by:15)) { _ in
+            VStack(alignment:.leading,spacing:0) {
+                HStack {
+                    if page != .overview && state.hasPro {
+                        Button {page = .overview} label: {Image(systemName:"chevron.left").font(.system(size:14,weight:.medium)).frame(width: 32, height: 32)}
+                            .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(text("Назад","Back"))
+                    }
+                    Text("Focuselle").font(.system(size:15,weight:.semibold));ProBadge(palette:palette)
+                    Spacer()
+                    Button {dismiss()} label: {Image(systemName:"xmark").font(.system(size:13,weight:.medium)).frame(width: 32, height: 32)}
+                        .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(text("Закрыть","Close"))
+                }.padding(.horizontal,24).padding(.vertical,12)
+                Divider().foregroundStyle(palette.border)
+                ScrollView {
+                    VStack(alignment:.leading,spacing:18) {
+                        if page == .overview || !state.hasPro { overview }
+                        else {
+                            switch page {
+                            case .plan, .adapt: ProPlannerPanel(state:state,palette:palette,adaptive:page == .adapt).id(page)
+                            case .report: ProAnalyticsPanel(state:state,palette:palette)
+                            case .protect: ProProtectionView(state:state,tracker:state.activity,palette:palette)
+                            case .templates: ProTemplatesPanel(state:state,palette:palette)
+                            case .overview: overview
+                            }
+                        }
+                    }.padding(24).frame(maxWidth:640,alignment:.leading).frame(maxWidth:.infinity)
+                        .focusellePanelEntrance().id(page).transition(.opacity)
+                }.scrollBounceBehavior(.basedOnSize)
+                    .animation(reduceMotion ? nil:.focuselle(0.20),value:page)
+            }.foregroundStyle(palette.ink).background(palette.background)
+                .frame(minWidth: 340, idealWidth: 550, minHeight: 400, idealHeight: 650)
+        }.focusellePanelEntrance().task { await state.refreshProEntitlement() }
+    }
+
+    private var overview:some View {
+        VStack(alignment:.leading,spacing:16) {
+            if !state.hasPro {
+                Button(text("Сравнить планы", "Compare plans")) { dismiss(); state.openPlanComparison() }
+                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+            }
+            ForEach(ProPage.allCases.filter { $0 != .overview }) { entry in
+                Button { if state.hasPro {page=entry} } label: {
+                    HStack(spacing:12) {
+                        Image(systemName:entry.symbol).font(.system(size:17,weight:.medium)).frame(width:36,height:36)
+                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(entry.title(ru)).font(.system(size:14,weight:.semibold))
+                            Text(entry.detail(ru)).font(.system(size:12)).foregroundStyle(palette.secondary)
+                        }
+                        Spacer()
+                        if state.hasPro {Image(systemName:"chevron.right").foregroundStyle(palette.secondary)}
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,7)
+                }.buttonStyle(.plain).disabled(!state.hasPro)
+                Divider()
+            }
+        }
+    }
+}
+
+private struct ProDateControl: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let title: String
+    @Binding var date: Date
+    var earliest: Date? = nil
+    @ProViewState<Bool> private var showing = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 13, weight: .medium))
+            Spacer(minLength: 4)
+            Button { showing = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                    Text(date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year()))
+                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium)).foregroundStyle(palette.secondary)
+                }.padding(.horizontal, 10).frame(minHeight: 30).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette: palette))
+                .accessibilityLabel(title + ", " + date.formatted(.dateTime.locale(state.locale).day().month(.wide).year()))
+                .popover(isPresented: $showing) {
+                    PlannerCalendar(state: state, selected: date, palette: palette, earliestDate: earliest) { selected in
+                        date = selected; showing = false
+                    }.padding(16).foregroundStyle(palette.ink)
+                }
+        }.frame(minHeight: 34)
+    }
+}
+
+private struct ProNumberControl: View {
+    let palette: FocusPalette
+    let title: String
+    @Binding var value: Int
+    let limits: ClosedRange<Int>
+    var step: Int = 1
+    var unit: String = ""
+    private var boundedValue: Binding<Int> {
+        Binding(get: { value }, set: { value = min(limits.upperBound, max(limits.lowerBound, $0)) })
+    }
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 13, weight: .medium))
+            Spacer(minLength: 4)
+            HStack(spacing: 4) {
+                adjustment(-step, symbol: "minus").disabled(value <= limits.lowerBound)
+                TextField(title, value: boundedValue, format: .number.grouping(.never))
+                    .textFieldStyle(.plain).multilineTextAlignment(.center).font(.system(size: 13, weight: .medium))
+                    .monospacedDigit().frame(width: 40).accessibilityLabel(title)
+                if !unit.isEmpty { Text(unit).font(.caption).foregroundStyle(palette.secondary) }
+                adjustment(step, symbol: "plus").disabled(value >= limits.upperBound)
+            }.padding(3).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
+        }.frame(minHeight: 34)
+    }
+    private func adjustment(_ delta: Int, symbol: String) -> some View {
+        Button { boundedValue.wrappedValue = value + delta } label: {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityLabel(symbol == "plus" ? "+" : "−")
+    }
+}
+
+private struct ProPlannerPanel: View {
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    let adaptive:Bool
+    @ProViewState<Int> private var budget = 120
+    @ProViewState<Int> private var energy = -1
+    @ProViewState<Date> private var date = Date()
+    @ProViewState<ProWorkspacePlan?> private var draft = nil
+    @ProViewState<String> private var message = ""
+    private var ru:Bool{state.language=="ru"}
+    private func text(_ r:String,_ e:String)->String{ru ? r:e}
+    private func time(_ n:Int)->String{String(format:"%02d:%02d",n/60,n%60)}
+    private func reason(_ code:String)->String{
+        switch code {
+        case "user-planned":return text("Уже в твоём плане","Already on your plan")
+        case "missed-activity":return text("Неотмеченное занятие","Unmarked activity")
+        case "goal-behind":return text("Вклад в цель","Goal progress")
+        case "deadline":return text("Близкий срок","Deadline soon")
+        case "priority":return text("Высокий приоритет","High priority")
+        case "history-achievable":return text("По истории выполнения","Based on history")
+        case "history-conservative":return text("Редко отмечалось выполненным","Rarely marked complete")
+        case "energy-fit":return text("Подходит по энергии","Fits energy")
+        case "partial":return text("Часть цели","Part of the goal")
+        case "rest":return text("Восстановление","Recovery")
+        default:return text("Подходит по времени","Fits available time")
+        }
+    }
+    private func calculate(){
+        do {draft=try state.buildProPlan(date:date,budget:budget,energy:energy<0 ? nil:energy,adaptive:adaptive);message=""}
+        catch {draft=nil;message=text("Заверши активное занятие или проверь свободное время.","Finish the active activity or check available time.")}
+    }
+    private func preference(_ goal:PersonalGoal)->ProGoalPreference {state.day.proGoalPreferences?.first {$0.id==goal.id} ?? .init(id:goal.id)}
+    private func priorityBinding(_ goal:PersonalGoal)->Binding<Int>{
+        Binding(get:{preference(goal).priority},set:{var p=preference(goal);p.priority=$0;state.updateProGoalPreference(p);calculate()})
+    }
+    private func deadlineBinding(_ goal:PersonalGoal)->Binding<Bool>{
+        Binding(get:{preference(goal).deadlineDay != nil},set:{value in var p=preference(goal);p.deadlineDay=value ? LocalDay.string(date):nil;state.updateProGoalPreference(p);calculate()})
+    }
+    private func deadlineDate(_ goal:PersonalGoal)->Binding<Date>{
+        Binding(get:{preference(goal).deadlineDay.flatMap{LocalDay.date($0)} ?? date},set:{var p=preference(goal);p.deadlineDay=LocalDay.string($0);state.updateProGoalPreference(p);calculate()})
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:15) {
+            Text(adaptive ? text("Перестроить день","Adapt your day"):text("Умный план","Smart day plan")).font(.system(size:26,weight:.semibold))
+            Text(adaptive ? text("Переносим только неотмеченные занятия и занятия без времени. Проверь новое время перед применением.", "Review new times for unmarked and unscheduled activities. Upcoming commitments stay in place.") : text("Учитываем цели и свободные окна. Занятия с указанным временем останутся на месте.", "Plan around your goals and free time. Scheduled activities stay in place.")).font(.callout).foregroundStyle(palette.secondary)
+            VStack(alignment:.leading,spacing:10) {
+                ProDateControl(state: state, palette: palette, title: text("День", "Day"), date: $date, earliest: Calendar.current.startOfDay(for: Date()))
+                ProNumberControl(palette: palette, title: text("Свободное время", "Time available"), value: $budget, limits: 5...1440, step: 5, unit: text("мин", "min"))
+                HStack(spacing: 8) {
+                    Text(text("Энергия (необязательно)", "Energy (optional)")).font(.system(size: 13, weight: .medium))
+                    Spacer(minLength: 4)
+                    Picker(text("Энергия (необязательно)","Energy (optional)"),selection:$energy){
+                        Text(text("Не учитывать","Do not use")).tag(-1)
+                        Text(text("Низкая","Low")).tag(0);Text(text("Средняя","Medium")).tag(1);Text(text("Высокая","High")).tag(2)
+                    }.pickerStyle(.menu).labelsHidden().frame(width: 134)
+                }.frame(minHeight: 34)
+                if !state.goals.isEmpty {
+                    DisclosureGroup(text("Приоритеты и сроки целей","Goal priorities and deadlines")) {
+                        ForEach(state.goals) {goal in
+                            VStack(alignment:.leading,spacing:7){
+                                Text(goal.title).font(.system(size:13,weight:.semibold))
+                                Picker(text("Приоритет","Priority"),selection:priorityBinding(goal)){
+                                    Text(text("Низкий","Low")).tag(1);Text(text("Обычный","Normal")).tag(2);Text(text("Высокий","High")).tag(3)
+                                }.pickerStyle(.segmented)
+                                Toggle(text("Срок","Deadline"),isOn:deadlineBinding(goal))
+                                if preference(goal).deadlineDay != nil {ProDateControl(state: state, palette: palette, title: text("Дата", "Date"), date: deadlineDate(goal))}
+                            }.padding(.vertical,5)
+                        }
+                    }
+                }
+                if draft == nil && !message.isEmpty {
+                    Button(text("Пересчитать","Recalculate"),action:calculate).buttonStyle(WorkspaceActionStyle(palette:palette))
+                }
+            }.padding(15).workspacePanel(palette,radius:14)
+            if !message.isEmpty {Text(message).font(.callout).foregroundStyle(palette.secondary)}
+            if let draft {
+                proposalSection(draft)
+            }
+        }
+        .onAppear {
+            date = max(state.plannerDate, Calendar.current.startOfDay(for: Date()))
+            calculate()
+        }
+        .onChange(of: date) { _, value in if draft?.date != value { calculate() } }
+        .onChange(of: energy) { _, _ in calculate() }
+        .onChange(of: budget) { _, _ in calculate() }
+    }
+
+    @ViewBuilder private func proposalSection(_ draft: ProWorkspacePlan) -> some View {
+        HStack(spacing:8) {
+            metric(text("Занятия","Activities"),draft.proposal.plannedMinutes)
+            metric(text("Отдых","Rest"),draft.proposal.restMinutes)
+            metric(text("Свободно","Unallocated"),draft.proposal.remainingFreeMinutes)
+        }
+        if draft.proposal.freeMinutes < draft.budget && draft.proposal.errors.isEmpty {
+            Text(text("С учётом расписания доступно ","Available around your schedule: ")+"\(draft.proposal.freeMinutes) "+text("мин из ","min of ")+"\(draft.budget) "+text("мин.","min."))
+                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+        }
+        if !draft.proposal.goalProgress.isEmpty{
+            ForEach(draft.proposal.goalProgress,id:\.goalID){g in
+                HStack(alignment:.top,spacing:8) {
+                    Text(state.goals.first{$0.id==g.goalID}?.title ?? g.goalID).lineLimit(1)
+                    Spacer(minLength:4)
+                    if g.targetTodayMinutes == 0 {
+                        VStack(alignment:.trailing,spacing:2) {
+                            Text(text("Цель выполнена","Target met"))
+                            if g.fixedMinutes+g.proposedMinutes > 0 {
+                                Text("\(g.fixedMinutes+g.proposedMinutes) "+text("мин ещё в плане","more min planned"))
+                            }
+                        }.foregroundStyle(palette.secondary)
+                    } else {
+                        Text("\(g.fixedMinutes+g.proposedMinutes) / \(g.targetTodayMinutes) "+text("мин","min")).foregroundStyle(palette.secondary)
+                    }
+                }.font(.caption)
+            }
+        }
+        ForEach(Array(draft.proposal.blocks.enumerated()),id:\.offset){_,block in
+            HStack(alignment:.top,spacing:10){
+                VStack(alignment:.leading,spacing:3){Text(time(block.startMinute)).font(.system(size:13,weight:.semibold));Text(time(block.endMinute)).font(.caption).foregroundStyle(palette.secondary)}
+                    .frame(width:44,alignment:.leading).monospacedDigit()
+                RoundedRectangle(cornerRadius:2).fill(palette.ink.opacity(block.kind=="break" ? 0.25:0.8)).frame(width:2)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(block.title ?? text("Перерыв","Break")).font(.system(size:14,weight:.semibold))
+                    if let id = block.candidateID, let prior = draft.sources[id]?.previousStart {
+                        Text(text("Перенос с ", "Moved from ") + time(prior) + " → " + time(block.startMinute))
+                            .font(.caption).monospacedDigit()
+                    }
+                    Text(block.reasons.map(reason).joined(separator:" · ")).font(.caption).foregroundStyle(palette.secondary)
+                }
+                Spacer();Text("\(block.minutes) "+text("мин","min")).font(.caption).foregroundStyle(palette.secondary)
+            }.padding(.vertical,6)
+        }
+        let deferred=draft.proposal.deferred.filter{$0.reason=="no-time"}
+        if !deferred.isEmpty {
+            VStack(alignment:.leading,spacing:10) {
+                Text(text("Не поместилось: ","Deferred: ")+"\(deferred.count)").font(.system(size:14,weight:.semibold))
+                ForEach(Array(deferred.prefix(3)),id:\.candidateID) { entry in
+                    deferredRow(entry,draft:draft)
+                }
+                if deferred.count>3 {
+                    DisclosureGroup(text("Ещё ","More: ")+"\(deferred.count-3)") {
+                        VStack(alignment:.leading,spacing:10) {
+                            ForEach(Array(deferred.dropFirst(3)),id:\.candidateID) { entry in
+                                deferredRow(entry,draft:draft)
+                            }
+                        }.padding(.top,8)
+                    }.font(.callout)
+                }
+            }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:12)
+        }
+        if draft.proposal.blocks.isEmpty {
+            Text(draft.proposal.freeMinutes == 0 ? text("Свободных окон больше нет. Выбери другой день или освободи время.","No free windows remain. Choose another day or free up time.") :
+                 adaptive ? text("Нет неотмеченных занятий или занятий без времени, которые поместятся в свободные окна.", "No unmarked or unscheduled activities fit the available time.") :
+                 deferred.isEmpty ? (draft.input.goals?.isEmpty != false ? text("Добавь цель или занятие без времени, чтобы составить план.","Add a goal or an unscheduled activity to make a plan.") : text("Все цели на день закрыты или уже запланированы. Можно добавить занятие вручную.","Today’s goal targets are met or already planned. You can add an activity manually.")) : text("Ни одно занятие не помещается в доступное время. Проверь длительность и свободные окна.","No activity fits the available time. Check durations and free windows."))
+                .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Button(text("Применить план","Apply plan")){
+            do{try state.applyProPlan(draft);self.draft=nil;message=text("План применён. Остальные занятия сохранены.","Plan applied. Other activities were kept.")}
+            catch{calculate();message=text("План изменился. Проверь новый вариант.","Schedule changed. Review the new proposal.")}
+        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+            .disabled(!state.hasPro||draft.budget != budget||draft.date != date||draft.energy != (energy<0 ? nil:energy)||draft.proposal.blocks.isEmpty || !draft.proposal.errors.isEmpty)
+    }
+    @ViewBuilder private func deferredRow(_ entry:ProPlanner.Deferred,draft:ProWorkspacePlan)->some View {
+        if let source=draft.sources[entry.candidateID] {
+            HStack(alignment:.top,spacing:10) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(state.title(source.item)).font(.callout).fixedSize(horizontal:false,vertical:true)
+                    Text(source.planID == nil ? text("Часть цели останется на потом","Goal time remains for later") :
+                        (source.previousStart == nil ? text("Останется без времени","Remains unscheduled") : text("Прежнее время сохранится","Keeps its original time")))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                Spacer(minLength:4)
+                Text("\(entry.remainingMinutes) "+text("мин","min")).font(.caption).foregroundStyle(palette.secondary)
+            }
+        }
+    }
+    private func metric(_ title:String,_ value:Int)->some View{
+        VStack(alignment:.leading,spacing:5){Text(title).font(.caption).foregroundStyle(palette.secondary);Text("\(value) "+text("мин","min")).font(.system(size:17,weight:.semibold))}
+            .frame(maxWidth:.infinity,alignment:.leading).padding(10).workspacePanel(palette,radius:12)
+    }
+}
+
+private struct ProAnalyticsPanel:View{
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    private var ru:Bool{state.language=="ru"}
+    private func text(_ r:String,_ e:String)->String{ru ? r:e}
+    private func localDate(_ day: String) -> String {
+        LocalDay.date(day)?.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)) ?? day
+    }
+    private func minutes(_ n: Double) -> String {
+        if n <= 0 { return text("0 мин", "0 min") }
+        if n * 60 < 1 { return text("< 1 с", "< 1 s") }
+        return state.actualActivityTime(n * 60)
+    }
+    var body:some View {
+        let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,tasks:state.tasks)
+        VStack(alignment:.leading,spacing:15){
+            Text(text("Недельный отчёт","Weekly report")).font(.system(size:26,weight:.semibold))
+            Text(localDate(report.startDay)+" – "+localDate(report.endDay)).font(.caption).foregroundStyle(palette.secondary)
+            if !report.hasData {
+                Text(text("Пока нет записей. Продолжай планировать и учитывать время.","No records yet. Keep planning and logging time.")).font(.callout).foregroundStyle(palette.secondary)
+            }else{
+                VStack(alignment:.leading,spacing:7){
+                    Text(text("Учтено времени","Time logged")).font(.caption).foregroundStyle(palette.secondary)
+                    Text(minutes(report.current.actualMinutes)).font(.system(size:34,weight:.semibold)).tracking(-1)
+                    Text(text("Запланировано · ","Planned · ")+minutes(report.current.plannedMinutes)).font(.callout).foregroundStyle(palette.secondary)
+                    if let delta=report.changePercent{Text(String(format:"%+.0f%%",delta)+" "+text("к предыдущей неделе","vs previous week")).font(.caption)}
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(18).workspacePanel(palette,radius:16)
+                let maxValue=max(1,report.days.map{max($0.actualMinutes,$0.plannedMinutes)}.max() ?? 1)
+                HStack(alignment:.bottom,spacing:12){
+                    ForEach(report.days){d in
+                        VStack(spacing:5){
+                            HStack(alignment:.bottom,spacing:4){
+                                RoundedRectangle(cornerRadius:4).fill(palette.ink.opacity(0.2)).frame(width:12,height:d.plannedMinutes > 0 ? max(2,100*CGFloat(d.plannedMinutes/maxValue)) : 0)
+                                RoundedRectangle(cornerRadius:4).fill(palette.ink).frame(width:12,height:d.actualMinutes > 0 ? max(2,100*CGFloat(d.actualMinutes/maxValue)) : 0)
+                            }.frame(height:102,alignment:.bottom)
+                            Text(String(d.day.suffix(2))).font(.caption2).foregroundStyle(palette.secondary)
+                        }.frame(maxWidth:.infinity).accessibilityLabel(d.day+" · "+minutes(d.actualMinutes))
+                    }
+                }
+                HStack{Text(text("○ План","○ Plan"));Text(text("● Факт","● Actual"));Spacer()}.font(.caption).foregroundStyle(palette.secondary)
+                HStack{
+                    metric(text("Выполнено","Completed"),"\(report.current.completedPlans) / \(report.current.totalPlans)")
+                    metric(text("Дней с записями","Active days"),String(report.current.activeDays))
+                    metric(text("Вне плана","Unplanned"),minutes(report.current.unplannedMinutes))
+                }
+                if !report.goals.isEmpty{
+                    Text(text("Движение к целям","Goal progress")).font(.headline)
+                    Text(text("Цели на 7 дней рассчитаны по текущим настройкам.", "Seven-day targets use your current goal settings."))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    ForEach(report.goals){g in
+                        VStack(alignment:.leading,spacing:6){
+                            HStack{Text(g.title).font(.callout);Spacer();Text(minutes(g.actualMinutes)+" / "+minutes(g.targetMinutes)).font(.caption).foregroundStyle(palette.secondary)}
+                            ProgressView(value:min(100,max(0,g.progressPercent)),total:100).tint(palette.accent)
+                        }
+                    }
+                }
+                if !report.productiveDays.isEmpty{
+                    Text(text("Больше всего учтённого времени","Most time logged")).font(.headline)
+                    ForEach(report.productiveDays){d in HStack{Text(localDate(d.day));Spacer();Text(minutes(d.actualMinutes))}.font(.callout)}
+                }
+                if !report.observations.isEmpty {
+                    Text(text("Что видно по неделе","What the week shows")).font(.headline)
+                    ForEach(report.observations){ observation in
+                        if let description=observationText(observation) {
+                            Label(description,systemImage:"circle.fill").font(.caption).foregroundStyle(palette.secondary)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }
+                    }
+                }
+                if report.includesPartialDay {Text(text("Сегодняшний день ещё не закончился.","Today is still in progress.")).font(.caption).foregroundStyle(palette.secondary)}
+                Text(text("Отчёт учитывает только реальные записи. Незарегистрированное время не считается бездействием.","The report uses actual records only. Unlogged time is not counted as inactivity.")).font(.caption).foregroundStyle(palette.secondary)
+            }
+        }
+    }
+    private func observationText(_ o:ProAnalyticsObservation)->String? {
+        switch o.code {
+        case "reviewSkipped":return text("Пропущено по отметке · ","Marked skipped · ")+String(o.count)
+        case "reviewPartial":return text("Выполнено частично · ","Partially completed · ")+String(o.count)
+        case "uncompletedPastPlans":return "\(o.count) "+text("занятий без отметки.","past activities without a review.")
+        case "completedWithoutTime":return "\(o.count) "+text("занятий выполнено без записи времени.","activities are complete without a time record.")
+        case "unplannedTime":return minutes(o.minutes)+" "+text("учтено вне плана.","logged outside the plan.")
+        case "overlapRemoved":return minutes(o.minutes)+" "+text("пересекающихся интервалов исключено из двойного учёта.","of overlapping intervals excluded from double counting.")
+        case "unplacedTime":return minutes(o.minutes)+" "+text("без точного интервала; возможное пересечение нельзя проверить.","without an exact interval; overlap cannot be verified.")
+        case "ambiguousGoalTime":return minutes(o.minutes)+" "+text("нельзя однозначно привязать к конкретной цели.","cannot be attributed to one goal.")
+        case "missingPlanReference":return "\(o.count) "+text("записей без доступной ссылки на план.","records have no available plan reference.")
+        default:return nil
+        }
+    }
+    private func metric(_ title:String,_ value:String)->some View{
+        VStack(alignment:.leading,spacing:5){Text(title).font(.caption).foregroundStyle(palette.secondary);Text(value).font(.system(size:15,weight:.semibold))}
+            .frame(maxWidth:.infinity,alignment:.leading).padding(10).workspacePanel(palette,radius:12)
+    }
+}
+
+private struct ProTemplatesPanel:View{
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    @ProViewState<String> private var name = ""
+    @ProViewState<Date> private var captureDate = Date()
+    @ProViewState<Date> private var start = Date()
+    @ProViewState<Int> private var weeks = 1
+    @ProViewState<ProTemplates.Template?> private var selected = nil
+    @ProViewState<ProTemplates.Preview?> private var preview = nil
+    @ProViewState<ProTemplates.Template?> private var deleting = nil
+    @ProViewState<String> private var message = ""
+    private var ru:Bool{state.language=="ru"}
+    private func text(_ r:String,_ e:String)->String{ru ? r:e}
+    private func calculate(){
+        guard let selected else {return}
+        do{preview=try ProTemplates.preview(state.proTemplateInput(selected,start:start,weeks:weeks));message=""}
+        catch{preview=nil;message=text("Выбери правильную дату и попробуй снова.","Choose a valid date and try again.")}
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:15){
+            Text(text("Шаблоны распорядка","Day templates")).font(.system(size:26,weight:.semibold))
+            Text(text("Сохрани расписание и повторяй его только после проверки. Выполненные занятия не копируются.","Save a routine and repeat it only after preview. Completed activities are not copied.")).font(.callout).foregroundStyle(palette.secondary)
+            VStack(alignment:.leading,spacing:9){
+                TextField(text("Название шаблона","Template name"),text:$name).textFieldStyle(.plain).font(.callout).padding(10).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
+                ProDateControl(state: state, palette: palette, title: text("Какой день сохранить", "Capture day"), date: $captureDate)
+                Button(text("Сохранить выбранный день","Save selected day")){
+                    do{try state.saveProTemplate(name:name,date:captureDate);name="";message=""}
+                    catch{message=text("Не удалось сохранить. Проверь название и незавершённые занятия.","Could not save. Check the name and incomplete activities.")}
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }.padding(14).workspacePanel(palette,radius:14)
+            ForEach(state.day.proTemplates ?? []){t in
+                HStack{
+                    Button{selected=t;start=max(state.plannerDate,Calendar.current.startOfDay(for:Date()));calculate()}label:{
+                        HStack{VStack(alignment:.leading,spacing:3){Text(t.name).font(.system(size:14,weight:.semibold));Text(text("Занятий: ", "Activities: ") + String(t.items.count)).font(.caption).foregroundStyle(palette.secondary)}
+                        Spacer();Image(systemName:"chevron.right")}.contentShape(Rectangle())
+                    }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                    Button{deleting=t}label:{Image(systemName:"trash").font(.caption).frame(width: 32, height: 32)}
+                        .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(text("Удалить шаблон","Delete template"))
+                }.padding(9).workspacePanel(palette,radius:12)
+            }
+            if let selected{
+                VStack(alignment:.leading,spacing:10){
+                    Text(selected.name).font(.headline)
+                    ProDateControl(state: state, palette: palette, title: text("Первая дата", "First date"), date: $start, earliest: Calendar.current.startOfDay(for: Date()))
+                    ProNumberControl(palette: palette, title: text("Недель повторения", "Weeks to repeat"), value: $weeks, limits: 1...12)
+                    if preview == nil { Button(text("Показать план","Preview plan"),action:calculate).buttonStyle(WorkspaceActionStyle(palette:palette)) }
+                    if let preview{
+                        Text(text("Будет добавлено: ","Will add: ")+"\(preview.additions.count) · "+text("Пропущено: ","Skipped: ")+"\(preview.skipped.count)").font(.caption).foregroundStyle(palette.secondary)
+                        ForEach(preview.additions){p in
+                            HStack{Text((LocalDay.date(p.day)?.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)) ?? p.day)+" · "+(p.startMinute.map{String(format:"%02d:%02d",$0/60,$0%60)} ?? text("без времени","unscheduled"))).font(.caption).foregroundStyle(palette.secondary);Spacer();Text(state.title(p.item)).font(.callout)}
+                        }
+                        if !preview.assignmentConflicts.isEmpty {Text(text("Существующие связи с целями не будут перезаписаны.","Existing goal links will not be overwritten.")).font(.caption)}
+                        Button(text("Добавить занятия","Add activities")){
+                            do{try state.applyProTemplate(preview,template:selected,start:start,weeks:weeks);self.selected=nil;self.preview=nil;message=text("Занятия добавлены.","Activities added.")}
+                            catch{calculate();message=text("Данные изменились. Проверь новый вариант.","Data changed. Review the new preview.")}
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(preview.additions.isEmpty)
+                    }
+                }.padding(14).workspacePanel(palette,radius:14)
+            }
+            if !message.isEmpty {Text(message).font(.callout).foregroundStyle(palette.secondary)}
+        }.onAppear{captureDate=state.plannerDate}
+        .onChange(of: start) { _, _ in calculate() }
+        .onChange(of: weeks) { _, _ in calculate() }
+        .confirmationDialog(text("Удалить шаблон?","Delete template?"),isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible,presenting:deleting){t in
+            Button(text("Удалить","Delete"),role:.destructive){state.removeProTemplate(t.id);if selected?.id==t.id{selected=nil;preview=nil};deleting=nil}
+            Button(text("Отмена","Cancel"),role:.cancel){}
+        }message:{_ in Text(text("Уже добавленные занятия останутся в плане.","Already added activities remain in the planner."))}
+    }
+}
+
+private struct CheckoutTestPanel: View {
+    @ObservedObject var account: AccountController
+    let project: SupabaseProject
+    let russian: Bool
+    let palette: FocusPalette
+    @ProViewState<UUID> private var order = UUID()
+    @ProViewState<String?> private var payment = nil
+    @ProViewState<Bool> private var busy = false
+    @ProViewState<String> private var message = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(russian ? "Тест ЮKassa · без списания и активации Pro" : "YooKassa test · no charge or Pro activation",
+                  systemImage: "testtube.2").font(.callout)
+            Button(payment == nil ? (russian ? "Тестовая оплата 199 ₽" : "Test payment · 199 ₽")
+                   : (russian ? "Проверить платёж" : "Check payment")) {
+                Task { await run() }
+            }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(busy)
+            if busy { ProgressView().controlSize(.small) }
+            if !message.isEmpty { Text(message).font(.callout).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    @MainActor private func run() async {
+        guard !busy, let session = account.session else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await ProTestCheckout.send(project: project, session: session, order: order, payment: payment)
+            guard account.session?.token == session.token, !account.offline else { return }
+            if result.status == "pending" {
+                if payment == nil {
+                    guard let url = result.url, NSWorkspace.shared.open(url) else { throw ProEntitlementFailure.invalid }
+                }
+                payment = result.payment
+                message = russian ? "Ожидаем подтверждения в ЮKassa." : "Awaiting confirmation in YooKassa."
+                return
+            }
+            switch result.status {
+            case "succeeded": message = russian ? "Тестовый платёж подтверждён." : "Test payment confirmed."
+            case "refunded": message = russian ? "Тестовый платёж возвращён." : "Test payment refunded."
+            default: message = russian ? "Тестовый платёж отменён." : "Test payment canceled."
+            }
+            order = UUID()
+            payment = nil
+        } catch {
+            message = russian ? "Не удалось проверить платёж. Повтори попытку." : "Could not verify payment. Try again."
+        }
+    }
+}
+
+/// A pure SwiftUI billing section, with a separate in-process preview fixture.
+/// The public native build does not reach the live endpoint until releaseEnabled.
+struct BillingDetailsView: View {
+    let snapshot: ProBillingSnapshot
+    let palette: FocusPalette
+    let russian: Bool
+    let locale: Locale
+    let busy: Bool
+    let onCheckout: (Bool) -> Void
+    let onCancel: () -> Void
+    let onRefresh: () -> Void
+    @ProViewState<Bool> private var accepted = false
+    @ProViewState<Bool> private var recurring = false
+    @ProViewState<Bool> private var confirmingCancel = false
+    private func tr(_ ru: String, _ en: String) -> String { russian ? ru : en }
+    private func formatted(_ date: Date?) -> String {
+        date?.formatted(.dateTime.day().month(.wide).year().locale(locale)) ?? tr("Не указана", "Unavailable")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 10) {
+                Image(systemName: "creditcard").font(.system(size: 17)).foregroundStyle(palette.secondary)
+                Text(tr("Управление подпиской", "Manage subscription")).font(.system(size: 17, weight: .semibold))
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                if snapshot.active { ProBadge(palette: palette) }
+            }
+            if snapshot.active {
+                detail(tr("Оплачено до", "Paid through"), formatted(snapshot.expiryDate))
+                Divider()
+                detail(tr("Автопродление", "Auto-renewal"), snapshot.autoRenew ? tr("Включено", "On") : tr("Отключено", "Off"))
+                if snapshot.autoRenew {
+                    detail(tr("Следующий платёж", "Next payment"), formatted(snapshot.renewalDate) + " · 249 ₽")
+                    Text(tr("Можно отключить в любой момент. Доступ сохранится до конца оплаченного периода.",
+                            "Cancel at any time. Access remains until the end of the paid period."))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    Button(tr("Отключить автопродление", "Turn off auto-renewal")) {
+                        confirmingCancel = true
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(busy)
+                    .confirmationDialog(tr("Отключить автопродление?", "Turn off auto-renewal?"),
+                                        isPresented: $confirmingCancel, titleVisibility: .visible) {
+                        Button(tr("Отключить", "Turn off"), role: .destructive, action: onCancel)
+                        Button(tr("Назад", "Back"), role: .cancel) {}
+                    } message: {
+                        Text(tr("Следующие списания будут отключены. Уже оплаченный период останется доступен.",
+                                "Future renewals will be stopped. Your paid period remains available."))
+                    }
+                } else {
+                    Text(tr("Продления не будет. Ты можешь оформить новую подписку после завершения этого периода.",
+                            "There will be no renewal. You can subscribe again after this period ends."))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            } else if snapshot.pending {
+                Text(tr("Ожидаем подтверждения платежа", "Waiting for payment confirmation")).font(.callout.weight(.medium))
+                Text(tr("Доступ изменится только после подтверждения ЮKassa.", "Access changes only after YooKassa confirms payment."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+                Button(tr("Проверить оплату", "Check payment"), action: onRefresh)
+                    .buttonStyle(WorkspaceActionStyle(palette: palette)).disabled(busy)
+            } else if snapshot.checkoutAvailable {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("249 ₽").font(.system(size: 25, weight: .semibold))
+                    Text(tr("/ месяц", "/ month")).font(.callout).foregroundStyle(palette.secondary)
+                }
+                Divider()
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tr("Автопродление каждый месяц", "Renew automatically every month"))
+                            .font(.callout.weight(.medium))
+                        Text(recurring ? tr("249 ₽ ежемесячно. Отмена в профиле.",
+                                             "249 ₽ monthly. Cancel in your profile.")
+                             : tr("Один месяц, без дополнительных списаний.",
+                                  "One month, without further charges."))
+                            .font(.caption).foregroundStyle(palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Toggle(tr("Автопродление", "Auto-renewal"), isOn: $recurring)
+                        .labelsHidden().toggleStyle(.switch).disabled(busy)
+                        .accessibilityLabel(tr("Автопродление", "Auto-renewal"))
+                }
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        termsToggle
+                        Spacer(minLength: 8)
+                        termsLink
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        termsToggle
+                        termsLink
+                    }
+                }
+                Button { onCheckout(recurring) } label: {
+                    Text(tr("Оформить Pro · 249 ₽", "Subscribe to Pro · 249 ₽"))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(busy || !accepted)
+            } else {
+                Text(tr("Оформление Pro пока недоступно.", "Pro purchases are not available yet."))
+                    .font(.callout).foregroundStyle(palette.secondary)
+            }
+        }.padding(16).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+            .workspacePanel(palette, radius: 14)
+    }
+    private var termsToggle: some View {
+        Toggle(isOn: $accepted) { Text(tr("Я принимаю условия подписки", "I accept the subscription terms")) }
+            .toggleStyle(.checkbox).disabled(busy)
+    }
+    private var termsLink: some View {
+        Link(tr("Тариф и условия", "Price and terms"), destination: URL(string: "https://mrdisa.github.io/Focuselle/subscription.html")!)
+            .font(.caption).foregroundStyle(palette.secondary)
+    }
+    private func detail(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).foregroundStyle(palette.secondary)
+            Spacer(minLength: 10)
+            Text(value).fontWeight(.medium).multilineTextAlignment(.trailing)
+        }.font(.callout)
+    }
+}
+
+private struct ProBillingPanel: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let project: SupabaseProject
+    let palette: FocusPalette
+    @ProViewState<ProBillingSnapshot?> private var snapshot = nil
+    @ProViewState<Bool> private var busy = false
+    @ProViewState<String> private var message = ""
+    var russian: Bool { state.language == "ru" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let snapshot {
+                BillingDetailsView(snapshot: snapshot, palette: palette, russian: russian, locale: state.locale, busy: busy,
+                    onCheckout: { consent in Task { await run(.checkout, consent: consent) } },
+                    onCancel: { Task { await run(.cancel) } },
+                    onRefresh: { Task { await run(.refresh) } })
+            } else if busy { ProgressView().controlSize(.small) }
+            if !message.isEmpty {
+                Text(message).font(.callout).foregroundStyle(palette.secondary)
+                if snapshot == nil && !busy {
+                    Button(russian ? "Проверить ещё раз" : "Check again") { Task { await run(.status) } }
+                        .buttonStyle(WorkspaceActionStyle(palette: palette))
+                }
+            }
+        }.task(id: account.session?.account.id) {
+            snapshot = nil
+            await run(.status)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { break }
+                if snapshot?.pending == true { await run(.refresh) }
+            }
+        }
+    }
+    @MainActor private func run(_ action: ProBillingClient.Action, consent: Bool = false) async {
+        guard !busy, let session = account.session, !session.isExpired, !account.offline else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let value = try await ProBillingClient.send(project: project, session: session, action: action, consent: consent)
+            guard !Task.isCancelled, account.session?.account.id == session.account.id, !account.offline else { return }
+            snapshot = value
+            message = ""
+            if action == .checkout, let url = value.checkoutURL {
+                if !NSWorkspace.shared.open(url) {
+                    message = russian ? "Не удалось открыть страницу оплаты." : "Could not open checkout."
+                }
+            }
+            if value.active { await state.refreshProEntitlement(force: true) }
+        } catch {
+            if account.session?.account.id != session.account.id { snapshot = nil; return }
+            message = russian ? "Не удалось проверить подписку. Повтори попытку позднее." : "Could not verify subscription. Try again later."
+            if action == .cancel { snapshot = nil } // Never represent unverified cancellation as successful.
+        }
+    }
+}

@@ -29,7 +29,7 @@ struct DayBookTests {
             local, first, first, second, flexible,
             ActivityPlan(item: custom, day: today, startMinute: 24),
             ActivityPlan(item: custom, day: today, startMinute: 590),
-            ActivityPlan(item: custom, day: today, startMinute: book.dayEndMinutes - 24),
+            ActivityPlan(item: custom, day: today, startMinute: 1440 - 24),
             ActivityPlan(item: custom, day: "2026-12-27"),
             ActivityPlan(item: custom, day: today, completedAt: .now)
         ])

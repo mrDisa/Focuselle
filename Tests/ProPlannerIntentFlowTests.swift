@@ -1,0 +1,85 @@
+import AppKit
+import SwiftUI
+
+@main @MainActor struct ProPlannerIntentFlowTests {
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let root=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        let output=root.appendingPathComponent(".build/planner-intent")
+        let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories:true)
+        let suite="focuselle.intent-fixture."+UUID().uuidString
+        let defaults=UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite);try? FileManager.default.removeItem(at:temp) }
+        let project=SupabaseAuthMock.project
+        let state=AppState(defaults:defaults,storageURL:temp.appendingPathComponent("guest.sqlite"),
+            resourceBundle:Bundle(url:root.appendingPathComponent(".build/Focuselle.app"))!,
+            accountConfiguration:nil,supabaseProject:project,
+            cloudClient:SupabaseAuthClient(project:project,protocolClasses:[SupabaseAuthMock.self]),
+            accountSessionStore:MemoryAccountSessionStore(),
+            accountSyncClient:AccountSyncClient(project:project,protocolClasses:[AccountSyncMock.self]),
+            proEntitlementClient:ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]))
+        state.closeOnboarding();state.language="ru";PlanMock.status = .active
+        await state.account.authenticate(username:SupabaseAuthMock.email,password:"tested-password",register:false)
+        try await PlanNavigationTests.wait { state.proVerified }
+        precondition(state.enableAccountSync(importExisting:false))
+        try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
+        let cal=Calendar.current
+        let today=cal.startOfDay(for:Date())
+        func date(_ h:Int,_ m:Int=0)->Date { cal.date(bySettingHour:h,minute:m,second:0,of:today)! }
+        let key=LocalDay.string(today)
+        let goal=PersonalGoal(title:"Монтаж",targetMinutes:60)
+        precondition(state.saveGoal(goal))
+        let edit=Pastime(id:"fixture-edit",category:"work",minutes:25,energy:1,resource:"screen",name:"Экспорт ролика")
+        let revise=Pastime(id:"fixture-revise",category:"work",minutes:20,energy:1,resource:"screen",name:"Правки от клиента")
+        let meeting=Pastime(id:"fixture-meeting",category:"work",minutes:40,energy:1,resource:"none",name:"Встреча")
+        state.day.own=[edit,revise,meeting]
+        state.day.goalAssignments=[edit.id:goal.id,revise.id:goal.id]
+        state.day.dayEndMinutes=18*60
+        let done=ActivityPlan(item:edit,day:key,startMinute:540,completedAt:date(10))
+        let missed=ActivityPlan(item:revise,day:key,startMinute:600)
+        let flex=ActivityPlan(item:edit,day:key)
+        let fixed=ActivityPlan(item:meeting,day:key,startMinute:740)
+        state.day.activityPlans=[done,missed,flex,fixed]
+        state.day.history=[DayEntry(item:edit,start:date(9),end:date(10),goalID:goal.id,planID:done.id)]
+        let now=date(12)
+        let initial=try state.buildProPlan(date:today,budget:70,energy:nil,adaptive:true,now:now)
+        precondition(initial.input.goals?.first?.completedMinutes == 60)
+        precondition(initial.proposal.goalProgress.first?.targetTodayMinutes == 0)
+        precondition(initial.proposal.blocks.contains{$0.candidateID=="0-plan-"+missed.id})
+        precondition(initial.proposal.blocks.contains{$0.candidateID=="0-plan-"+flex.id})
+        let limited=try state.buildProPlan(date:today,budget:20,energy:nil,adaptive:true,now:now)
+        precondition(limited.proposal.blocks.first?.candidateID=="0-plan-"+missed.id)
+        precondition(limited.proposal.deferred.contains{ $0.candidateID=="0-plan-"+flex.id && $0.reason=="no-time" })
+        try state.applyProPlan(limited,now:now)
+        precondition(state.day.plans(on:today).contains(fixed) && state.day.plans(on:today).contains(done))
+        precondition(state.day.plans(on:today).contains(flex))
+        precondition(state.day.plans(on:today).first{$0.id==missed.id}?.startMinute==720)
+        do {try state.applyProPlan(initial,now:now);preconditionFailure("Accepted stale proposal")}catch ProWorkspaceFailure.stale {}
+        // Future overloaded schedule: the UI should show exact deferred work.
+        let tomorrow=cal.date(byAdding:.day,value:1,to:today)!
+        let tom=LocalDay.string(tomorrow)
+        var big=edit;big.minutes=85;big.name="Подготовить чистовой монтаж"
+        var second=revise;second.minutes=65;second.name="Правки и экспорт"
+        state.day.activityPlans!.append(contentsOf:[ActivityPlan(item:big,day:tom),ActivityPlan(item:second,day:tom),ActivityPlan(item:meeting,day:tom,startMinute:540)])
+        let future=try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:false)
+        precondition(future.proposal.blocks.contains{$0.kind=="activity"} && future.proposal.deferred.contains{$0.reason=="no-time"})
+        state.plannerDate=tomorrow;state.openPro(.plan)
+        for dark in [false,true] {
+            let size=CGSize(width:740,height:900)
+            let palette=FocusPalette(phase:.focus,dark:dark)
+            let host=NSHostingView(rootView:ProHubView(state:state,palette:palette,entry:.plan)
+                .environment(\.colorScheme,dark ? .dark : .light).frame(width:size.width,height:size.height))
+            let window=NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+            window.contentView=host
+            window.setFrameOrigin(NSPoint(x:-10000,y:-10000));host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for:.milliseconds(350))
+            guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else {throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:image)
+            try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("overload-\(dark ? "dark":"light").png"))
+            window.orderOut(nil)
+        }
+        print("PASS native intent: goal already met, missed and flexible activities, overload, deferred work retained, fixed appointments preserved, stale plan rejected, SwiftUI rendered")
+    }
+}

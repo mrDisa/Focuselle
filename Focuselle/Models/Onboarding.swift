@@ -15,7 +15,7 @@ enum WelcomeStep: Int, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .interests: "sparkles"
+        case .interests: "square.grid.2x2"
         case .routine: "sun.max"
         case .goal: "target"
         case .habits: "repeat"

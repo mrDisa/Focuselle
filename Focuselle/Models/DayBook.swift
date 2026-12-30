@@ -40,6 +40,116 @@ struct ActivityPlan: Codable, Identifiable, Equatable {
     var day: String
     var startMinute: Int?
     var completedAt: Date? = nil
+    // Absent on older plans. A skipped/partial plan is closed, but never
+    // contributes a completed plan to statistics.
+    var review: PlanReview? = nil
+    var isOpen: Bool { completedAt == nil && review == nil }
+
+    func elapsed(at now: Date) -> Bool {
+        let today = LocalDay.string(now)
+        if day != today { return day < today }
+        guard let startMinute, (0..<1440).contains(startMinute), (1...1440).contains(item.minutes) else { return false }
+        let cal = Calendar.current
+        return startMinute + item.minutes <= cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+    }
+}
+
+struct PlanReview: Codable, Equatable {
+    enum Outcome: String, Codable { case done, partial, skipped }
+    let outcome: Outcome
+    let entryID: String?
+    let minutes: Int?
+    var valid: Bool {
+        if outcome == .skipped { return entryID == nil && minutes == nil }
+        return entryID?.isEmpty == false && (1...1440).contains(minutes ?? 0)
+    }
+}
+
+struct ReviewChange {
+    let plan: ActivityPlan
+    let outcome: PlanReview.Outcome?
+    let minutes: Int?
+}
+
+extension DayBook {
+    func pendingReview(on date: Date, now: Date) -> [ActivityPlan] {
+        let candidates = plans(on: date).filter { $0.isOpen && $0.elapsed(at: now) && $0.id != active?.planID }
+        guard !candidates.isEmpty else { return [] }
+        var recorded = Set(history.compactMap(\.planID))
+        for link in focusLinks?.values ?? [:].values {
+            if let id = link.planID { recorded.insert(id) }
+        }
+        return candidates.filter { !recorded.contains($0.id) }
+    }
+
+    /// Apply exactly the displayed snapshot. A concurrent edit rejects the
+    /// entire batch. Only a review's own manual row may be replaced or removed.
+    func reviewing(_ changes: [ReviewChange], now: Date) -> DayBook? {
+        guard let first = changes.first, var plans = activityPlans,
+              let date = LocalDay.date(first.plan.day), LocalDay.string(date) == first.plan.day else { return nil }
+        let ids = Set(changes.map { $0.plan.id })
+        guard ids.count == changes.count else { return nil }
+        var indices: [String: Int] = [:]
+        for (i, plan) in plans.enumerated() where ids.contains(plan.id) {
+            guard indices.updateValue(i, forKey: plan.id) == nil else { return nil }
+        }
+        let linked = Dictionary(grouping: history.filter { ids.contains($0.planID ?? "") }, by: \.planID)
+        let focus = Set(focusLinks?.values.compactMap(\.planID) ?? [])
+        var occupied = Set(history.map(\.id))
+        var removed = Set<String>(), additions = [DayEntry]()
+        for change in changes {
+            let plan = change.plan
+            guard let index = indices[plan.id], plans[index] == plan, plan.day == first.plan.day,
+                  plan.elapsed(at: now), active?.planID != plan.id, !focus.contains(plan.id),
+                  plan.isOpen || plan.review != nil else { return nil }
+            let rows = linked[plan.id] ?? []
+            let previous = rows.first
+            if let owner = plan.review?.entryID {
+                guard rows.count == 1, previous?.id == owner, previous?.loggedMinutes != nil,
+                      previous?.loggedMinutes == plan.review?.minutes else { return nil }
+            } else if !rows.isEmpty { return nil }
+            if change.outcome == nil || change.outcome == .skipped {
+                guard change.minutes == nil else { return nil }
+            } else if !(1...1440).contains(change.minutes ?? 0) { return nil }
+            if change.outcome == plan.review?.outcome && change.minutes == plan.review?.minutes { continue }
+            if let previous { removed.insert(previous.id) }
+            plans[index].completedAt = nil
+            plans[index].review = nil
+            guard let outcome = change.outcome else { continue }
+            var entryID: String?
+            if let minutes = change.minutes {
+                let id = previous?.id ?? (occupied.contains(plan.id) ? UUID().uuidString : plan.id)
+                occupied.insert(id)
+                let stamp = previous?.start ?? (Calendar.current.isDate(now, inSameDayAs: date) ? now : date)
+                let goal = previous == nil ? goalAssignments?[plan.item.id] : previous?.goalID
+                additions.append(DayEntry(id: id, item: plan.item, start: stamp, end: stamp,
+                                          goalID: goal, planID: plan.id, loggedMinutes: minutes))
+                entryID = id
+                if outcome == .done { plans[index].completedAt = stamp }
+            }
+            plans[index].review = PlanReview(outcome: outcome, entryID: entryID, minutes: change.minutes)
+        }
+        var copy = self
+        copy.activityPlans = plans
+        copy.history = history.filter { !removed.contains($0.id) } + additions
+        return copy
+    }
+}
+
+// Optional references from day books that associate a focus interval with a plan.
+struct DayFocusLink: Codable {
+    let id: String
+    let item: Pastime
+    let start: Date
+    let planID: String?
+    let groupID: String?
+    let finished: Bool
+}
+
+struct ProGoalPreference: Codable, Equatable, Identifiable {
+    var id: String
+    var priority: Int = 2
+    var deadlineDay: String?
 }
 
 struct DayBook: Codable {
@@ -80,6 +190,9 @@ struct DayBook: Codable {
     // Optional for day books saved before habits were introduced.
     var habitIDs: [String]?
     var habitChecks: [String: Set<String>]?
+    var focusLinks: [String: DayFocusLink]?
+    var proGoalPreferences: [ProGoalPreference]?
+    var proTemplates: [ProTemplates.Template]?
 
     mutating func setHabit(_ id: String, enabled: Bool) {
         var ids = habitIDs ?? []
@@ -107,6 +220,9 @@ struct DayBook: Codable {
         for entry in history where entry.start >= start && ids.contains(entry.item.id) {
             days[entry.item.id, default: []].insert(LocalDay.string(entry.start))
         }
+        for link in (focusLinks ?? [:]).values where link.finished && link.start >= start && ids.contains(link.item.id) {
+            days[link.item.id, default: []].insert(LocalDay.string(link.start))
+        }
         return days
     }
 
@@ -119,16 +235,33 @@ struct DayBook: Codable {
         }
     }
 
-    func canSchedule(_ plan: ActivityPlan) -> Bool {
+    func canSchedule(_ plan: ActivityPlan, dayLimit: Int? = nil) -> Bool {
         guard (1...1440).contains(plan.item.minutes) else { return false }
         guard let start = plan.startMinute else { return true }
         guard (0..<1440).contains(start) else { return false }
         let end = start + plan.item.minutes
-        guard end <= dayEndMinutes else { return false }
+        guard end <= min(1440, dayLimit ?? dayEndMinutes) else { return false }
         return !(activityPlans ?? []).contains {
-            guard $0.id != plan.id, $0.day == plan.day, $0.completedAt == nil, let other = $0.startMinute else { return false }
+            guard $0.id != plan.id, $0.day == plan.day, $0.isOpen, let other = $0.startMinute else { return false }
             return start < other + $0.item.minutes && other < end
         }
+    }
+
+    // Import follows the same occupied slots as a manual calendar edit.
+    fileprivate func overlapsRecordedSlot(_ plan: ActivityPlan) -> Bool {
+        guard let start = plan.startMinute else { return false }
+        let end = start + plan.item.minutes
+        if (activityPlans ?? []).contains(where: { other in
+            guard other.day == plan.day, !other.isOpen, let time = other.startMinute else { return false }
+            return start < time + other.item.minutes && time < end
+        }) { return true }
+        let cal = Calendar.current
+        guard let active, let date = LocalDay.date(plan.day), let day = cal.dateInterval(of: .day, for: date),
+              active.start < day.end, active.end > day.start else { return false }
+        func minute(_ t: Date) -> Int { cal.component(.hour, from: t) * 60 + cal.component(.minute, from: t) }
+        let first = active.start <= day.start ? 0 : minute(active.start)
+        let last = active.end >= day.end ? 1440 : minute(active.end) + (cal.dateInterval(of: .minute, for: active.end)?.start == active.end ? 0 : 1)
+        return first < last && first < end && start < last
     }
 
     func availableStart(on date: Date, minutes: Int, after earliest: Int) -> Int? {
@@ -136,7 +269,7 @@ struct DayBook: Codable {
         let stop = dayEndMinutes
         var cursor = max(0, earliest)
         guard cursor <= stop - minutes else { return nil }
-        for plan in plans(on: date) where plan.completedAt == nil {
+        for plan in plans(on: date) where plan.isOpen {
             guard let start = plan.startMinute else { continue }
             if cursor + minutes <= start { break }
             cursor = max(cursor, start + plan.item.minutes)
@@ -145,8 +278,9 @@ struct DayBook: Codable {
     }
 
     @discardableResult
-    mutating func savePlan(_ plan: ActivityPlan) -> Bool {
-        guard canSchedule(plan) else { return false }
+    mutating func savePlan(_ plan: ActivityPlan, dayLimit: Int? = nil) -> Bool {
+        guard activityPlans?.contains(where: { $0.id == plan.id && $0.review != nil }) != true,
+              canSchedule(plan, dayLimit: dayLimit) else { return false }
         var plans = activityPlans ?? []
         if let index = plans.firstIndex(where: { $0.id == plan.id }) { plans[index] = plan }
         else { plans.append(plan) }
@@ -227,7 +361,7 @@ struct DayBook: Codable {
         let available = max(0, Int(dayEnd(now).timeIntervalSince(now) / 60))
         let minutes = min(upTo ?? available, available)
         // Quick starts are unplanned. A pending activity must be launched with its plan ID.
-        let pending = Set(plans(on: now).filter { $0.completedAt == nil }.map { $0.item.id })
+        let pending = Set(plans(on: now).filter { $0.isOpen }.map { $0.item.id })
         return items.filter { $0.minutes <= minutes && !hidden.contains($0.id) && !pending.contains($0.id) }
     }
 
@@ -264,7 +398,24 @@ struct DayBook: Codable {
                                    alignToMinute: Bool = false) -> Bool {
         let start = alignToMinute ? Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now : now
         let finish = start.addingTimeInterval(Double(item.minutes * 60))
-        guard active == nil, finish > now, dayEnd(now) >= finish else { return false }
+        guard active == nil, finish > now else { return false }
+        if let planID {
+            guard let plan = plans(on: now).first(where: { $0.id == planID }),
+                  plan.isOpen, plan.item.id == item.id else { return false }
+            // Only a due fixed slot may run beyond the automatic cutoff.
+            // Keep the user's recommendation window and deadline untouched.
+            if let minute = plan.startMinute, alignToMinute, finish > dayEnd(now) {
+                let cal = Calendar.current
+                let current = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+                guard minute <= current, current + item.minutes <= min(1440, minute + plan.item.minutes),
+                      let day = cal.dateInterval(of: .day, for: now), finish <= day.end else { return false }
+                active = DayEntry(item: item, start: now, end: finish, goalID: goalID, planID: planID)
+                queue.removeAll { $0.id == item.id }
+                last = nil
+                return true
+            }
+        }
+        guard dayEnd(now) >= finish else { return false }
         if limit(now).timeIntervalSince(now) < Double(item.minutes * 60) {
             let previousWindow = window
             setWindow(max(window, item.minutes), now: now)
@@ -333,10 +484,14 @@ struct DayBook: Codable {
         guard (0...1440).contains(minutes), active?.planID != planID,
               var plans = activityPlans,
               let index = plans.firstIndex(where: { $0.id == planID }),
-              plans[index].completedAt == nil, plans[index].day <= LocalDay.string(now),
+              plans[index].isOpen, plans[index].day <= LocalDay.string(now),
               let date = LocalDay.date(plans[index].day) else { return false }
         let start = Calendar.current.isDate(date, inSameDayAs: now) ? now : date
-        history.append(DayEntry(item: plans[index].item, start: start, end: start,
+        // The sync key includes the record kind. Use one entry key per plan,
+        // even when two devices both backfill the same day at midnight.
+        // Never reuse an unrelated entry ID supplied by an imported file.
+        let entryID = history.contains { $0.id == planID } ? UUID().uuidString : planID
+        history.append(DayEntry(id: entryID, item: plans[index].item, start: start, end: start,
                                 goalID: goalID, planID: planID, loggedMinutes: minutes))
         plans[index].completedAt = start
         activityPlans = plans
@@ -386,11 +541,9 @@ struct DayAgenda {
         partialMinute = calendar.dateInterval(of: .minute, for: now)?.start != now
         today = same
         past = earlier
-        start = first
-        end = stop
         let all = book.plans(on: date)
         plans = all
-        let open = all.filter { $0.completedAt == nil && $0.id != book.active?.planID }
+        let open = all.filter { $0.isOpen && $0.id != book.active?.planID }
         pending = open
         let loose = open.filter { $0.startMinute == nil }
         flexible = loose
@@ -404,16 +557,20 @@ struct DayAgenda {
         for plan in open {
             guard let time = plan.startMinute else { continue }
             let finish = time + plan.item.minutes
-            if finish <= first || earlier || first == stop {
+            if earlier || (same && finish <= minute) {
                 late.append(plan)
                 continue
             }
-            if time <= first && same { running = plan }
+            if time <= minute && same { running = plan }
             else { future.append(plan) }
             if cursor < min(time, stop) { intervals.append(cursor..<min(time, stop)) }
             cursor = min(stop, max(cursor, finish))
         }
         if cursor < stop { intervals.append(cursor..<stop) }
+        // The current manual block follows the wall clock. Gaps and capacity
+        // above still stop at the recommendation cutoff.
+        start = running == nil ? first : minute
+        end = max(stop, running.map { min(1440, ($0.startMinute ?? 0) + $0.item.minutes) } ?? stop)
         missed = late
         current = running
         upcoming = future
@@ -440,7 +597,7 @@ struct SharedPlan: Codable {
     }
 
     static func export(from book: DayBook, today: String) throws -> Data {
-        let plans = (book.activityPlans ?? []).filter { $0.completedAt == nil && $0.day >= today }
+        let plans = (book.activityPlans ?? []).filter { $0.isOpen && $0.day >= today }
         guard plans.count <= maxPlans else { throw CocoaError(.fileReadTooLarge) }
         let data = try JSONEncoder().encode(Self(plans: plans))
         guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
@@ -486,11 +643,11 @@ struct SharedPlan: Codable {
                   categories.contains(item.category), resources.contains(item.resource),
                   item.name.map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? builtIns.contains(item.id)
             else { throw CocoaError(.fileReadCorruptFile) }
-            if plan.completedAt != nil || plan.day < today {
+            if !plan.isOpen || plan.day < today {
                 preview.inactive += 1
             } else if ids.contains(plan.id) {
                 preview.duplicates += 1
-            } else if !schedule.canSchedule(plan) {
+            } else if !schedule.canSchedule(plan, dayLimit: 1440) || book.overlapsRecordedSlot(plan) {
                 preview.conflicts += 1
             } else {
                 ids.insert(plan.id)

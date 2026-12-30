@@ -30,7 +30,7 @@ import SwiftUI
         memory.value = AccountSession(token: SupabaseAuthMock.accessToken, expiresAt: Date().addingTimeInterval(3600).timeIntervalSince1970,
             account: AccountIdentity(id: SupabaseAuthMock.id, username: "Алекс М.", provider: "custom:telegram", registeredAt: calendar.date(byAdding: .day, value: -84, to: .now)), refreshToken: nil)
         let state = AppState(defaults: defaults, storageURL: temp.appendingPathComponent("fixture.sqlite"), resourceBundle: Bundle(path: root.appendingPathComponent(".build/Focuselle.app").path)!, accountConfiguration: nil, supabaseProject: project, cloudClient: SupabaseAuthClient(project: project, protocolClasses: [SupabaseAuthMock.self]), accountSessionStore: memory)
-        state.closeOnboarding(); state.language = "ru"; state.theme = .dark; state.visualStyle = .focuselle
+        state.finishAccountAuth(initial:true); state.closeOnboarding(); state.language = "ru"; state.theme = .dark; state.visualStyle = .focuselle
         state.day.dayEndMinutes = 1440
         precondition(state.storageReady && state.tasks.isEmpty && state.goals.isEmpty)
         let now = Date(), cal = Calendar.current
@@ -58,10 +58,29 @@ import SwiftUI
         }
         let today = LocalDay.string(now), tomorrow = cal.date(byAdding: .day, value: 1, to: now)!, next = LocalDay.string(tomorrow)
         let plans = [ActivityPlan(item: design, day: today, startMinute: 600, completedAt: now), ActivityPlan(item: walk, day: today, startMinute: 780, completedAt: now), ActivityPlan(item: reading, day: today, startMinute: nil), ActivityPlan(item: rest, day: today, startMinute: nil), ActivityPlan(item: english, day: today, startMinute: nil), ActivityPlan(item: design, day: next, startMinute: 540), ActivityPlan(item: reading, day: next, startMinute: 660), ActivityPlan(item: walk, day: next, startMinute: 780), ActivityPlan(item: english, day: next, startMinute: 900), ActivityPlan(item: rest, day: next, startMinute: nil)]
-        state.day.activityPlans = plans
+        let minute=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
+        let upcoming=min(1410,((minute+44)/15)*15)
+        var demoPlans=plans
+        if upcoming>minute && !plans.contains(where:{$0.day==today && $0.startMinute.map{abs($0-upcoming)<45}==true}) {
+            demoPlans.append(ActivityPlan(item:english,day:today,startMinute:upcoming))
+        }
+        state.day.activityPlans = demoPlans
         state.screen = .home
         try await render(state, name: "today", size: CGSize(width: 1160, height: 840), output: output)
         try await render(state, name: "today-compact", size: CGSize(width: 440, height: 780), output: output)
+        // Fill the calendar with synthetic activities over a representative week.
+        if let week=cal.dateInterval(of:.weekOfYear,for:tomorrow) {
+            for offset in 0..<7 {
+                let date=cal.date(byAdding:.day,value:offset,to:week.start)!
+                let day=LocalDay.string(date)
+                if day==today || day==next {continue}
+                let earlier=date<cal.startOfDay(for:now)
+                demoPlans += [ActivityPlan(item:design,day:day,startMinute:555,completedAt:earlier ? date:nil),
+                              ActivityPlan(item:reading,day:day,startMinute:690,completedAt:earlier ? date:nil),
+                              ActivityPlan(item:walk,day:day,startMinute:810,completedAt:nil)]
+            }
+            state.day.activityPlans=demoPlans
+        }
         state.openPlanner(); state.plannerDate = tomorrow
         try await render(state, name: "plan", size: CGSize(width: 1160, height: 800), output: output)
         try await render(state, name: "plan-compact", size: CGSize(width: 440, height: 740), output: output)
@@ -80,7 +99,7 @@ import SwiftUI
         print("PASS: authentic latest SwiftUI screens rendered from private disposable fixtures")
     }
     @MainActor static func render(_ state: AppState, name: String, size: CGSize, output: URL) async throws {
-        let host = NSHostingView(rootView: WorkspaceView(state: state, showMini: {}).environment(\.colorScheme, .dark).environment(\.locale, state.locale).frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
+        let host = NSHostingView(rootView: WorkspaceView(state: state).environment(\.colorScheme, .dark).environment(\.locale, state.locale).frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host

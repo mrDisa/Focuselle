@@ -46,6 +46,16 @@ jobs:
           for file in index.html app.js style.css day.json manifest.webmanifest icon192.png icon.png sw.js; do
             install -m 0644 "$pwa_bundle/$file" "landing/dist/mobile/$file"
           done
+      - name: Test merchant page renderer
+        run: python3 Tests/MerchantPageTests.py
+      - name: Stage explicitly approved public merchant details
+        env:
+          FOCUSELLE_PUBLISH_MERCHANT: ${{ vars.FOCUSELLE_PUBLISH_MERCHANT }}
+          FOCUSELLE_SELLER_NAME: ${{ secrets.FOCUSELLE_SELLER_NAME }}
+          FOCUSELLE_SELLER_INN: ${{ secrets.FOCUSELLE_SELLER_INN }}
+          FOCUSELLE_SELLER_EMAIL: ${{ secrets.FOCUSELLE_SELLER_EMAIL }}
+          FOCUSELLE_SELLER_PHONE: ${{ secrets.FOCUSELLE_SELLER_PHONE }}
+        run: python3 scripts/render-merchant-page.py
       - name: Upload landing, verified installer and mobile PWA
         uses: actions/upload-pages-artifact@v3
         with:

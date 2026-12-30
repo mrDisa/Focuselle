@@ -4,7 +4,6 @@ private typealias WelcomeState<Value> = SwiftUI.State<Value>
 
 struct FocuselleRoot: View {
     @ObservedObject var state: AppState
-    let showMini: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -17,7 +16,7 @@ struct FocuselleRoot: View {
             OnboardingView(state: state)
                 .frame(minWidth: 340, minHeight: 400)
         } else {
-            WorkspaceView(state: state, showMini: showMini)
+            WorkspaceView(state: state)
         }
     }
 }
@@ -25,6 +24,7 @@ struct FocuselleRoot: View {
 struct OnboardingView: View {
     @ObservedObject var state: AppState
     @WelcomeState private var draft: WelcomeDraft
+    @WelcomeState private var endTimeText: String
     @WelcomeState private var query = ""
     @WelcomeState private var failed = false
     @Environment(\.colorScheme) private var scheme
@@ -32,7 +32,9 @@ struct OnboardingView: View {
 
     init(state: AppState, draft: WelcomeDraft? = nil) {
         self.state = state
-        _draft = WelcomeState(initialValue: draft ?? WelcomeDraft(day: state.day))
+        let initial = draft ?? WelcomeDraft(day: state.day)
+        _draft = WelcomeState(initialValue: initial)
+        _endTimeText = WelcomeState(initialValue: plannedTime(initial.endMinutes))
     }
 
     private var palette: FocusPalette {
@@ -100,7 +102,9 @@ struct OnboardingView: View {
                     Spacer(minLength: 0)
                     if step != .preview {
                         Button(state.text("skip")) {
+                            let previous = draft.step
                             draft.skip(day: state.day)
+                            if previous == .routine { endTimeText = plannedTime(draft.endMinutes) }
                             query = ""
                         }.buttonStyle(.plain).foregroundStyle(palette.secondary)
                     }
@@ -108,12 +112,16 @@ struct OnboardingView: View {
                         if step == .preview {
                             failed = !state.finishOnboarding(draft)
                         } else {
+                            if step == .routine, let value = planMinute(endTimeText) {
+                                draft.endMinutes = value == 0 ? 1440 : value
+                                endTimeText = plannedTime(value)
+                            }
                             query = ""
                             draft.advance()
                         }
                     }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, minimumHeight: 42, rounded: true))
                         .keyboardShortcut(.defaultAction)
-                        .disabled(step == .goal && draft.goalTitle.isEmpty)
+                        .disabled((step == .goal && draft.goalTitle.isEmpty) || (step == .routine && planMinute(endTimeText) == nil))
                 }
             }.padding(inset)
         }
@@ -153,25 +161,14 @@ struct OnboardingView: View {
         }
     }
 
-    private var dayEnd: Binding<Date> {
-        Binding(get: {
-            let calendar = Calendar(identifier: .gregorian)
-            let minutes = draft.endMinutes % 1440
-            return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0,
-                                 of: Date(timeIntervalSinceReferenceDate: 0)) ?? .now
-        }, set: {
-            draft.endMinutes = Calendar.current.component(.hour, from: $0) * 60 + Calendar.current.component(.minute, from: $0)
-            if draft.endMinutes == 0 { draft.endMinutes = 1440 }
-        })
-    }
-
     private var routine: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(state.text("desktopDayEnd"))
-                Spacer()
-                DatePicker(state.text("desktopDayEnd"), selection: dayEnd, displayedComponents: .hourAndMinute)
-                    .labelsHidden().datePickerStyle(.stepperField).environment(\.locale, Locale(identifier: "en_GB"))
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.text("desktopDayEnd")).font(.system(size: 14, weight: .medium))
+            PlanTimePicker(time: $endTimeText, palette: palette,
+                           hourLabel: state.text("hoursShort"), minuteLabel: state.text("minute"),
+                           inputLabel: state.text("desktopDayEnd"))
+            if planMinute(endTimeText) == nil {
+                Text(state.text("welcomeTimeFormat")).font(.caption).foregroundStyle(palette.error)
             }
             Divider()
             SettingsPicker(title: state.text("recommendationTime"), selection: $draft.window) {
@@ -236,6 +233,16 @@ struct OnboardingView: View {
         let items = draft.habits.compactMap { id in state.pastimes.first { $0.id == id } }
         let existing = Set(state.day.plans(on: .now).map { $0.item.id })
         return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "timer").font(.system(size: 19, weight: .medium)).foregroundStyle(palette.secondary)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(state.text("welcomeFirstStep")).font(.callout.weight(.semibold))
+                    Text(state.text("welcomeFirstStepHint")).font(.caption).foregroundStyle(palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
             Text(state.text("desktopDailyGoals")).font(.headline)
             if !draft.goalTitle.isEmpty {
                 Label(draft.goalTitle + " · " + state.minutes(draft.goal.targetMinutes), systemImage: "target")

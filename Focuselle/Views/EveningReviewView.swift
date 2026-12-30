@@ -1,0 +1,258 @@
+import SwiftUI
+
+private typealias ReviewState<T> = SwiftUI.State<T>
+
+extension PlanReview.Outcome {
+    var symbol: String {
+        switch self {
+        case .done: "checkmark.circle.fill"
+        case .partial: "circle.lefthalf.filled"
+        case .skipped: "minus.circle"
+        }
+    }
+    func label(_ ru: Bool) -> String {
+        switch self {
+        case .done: ru ? "Выполнено" : "Done"
+        case .partial: ru ? "Частично" : "Partial"
+        case .skipped: ru ? "Пропущено" : "Skipped"
+        }
+    }
+}
+
+struct EveningReviewRoute: Identifiable {
+    let id = UUID()
+    let date: Date
+    let workspace: UUID
+    let selected: String?
+    @MainActor init(_ state: AppState, date: Date, selected: String? = nil) {
+        self.date = date
+        self.workspace = state.proWorkspaceGeneration
+        self.selected = selected
+    }
+}
+
+struct ReviewEntryButton: View {
+    @ObservedObject var state: AppState
+    let date: Date
+    let palette: FocusPalette
+    let compact: Bool
+    @Binding var route: EveningReviewRoute?
+    var body: some View {
+        let title = state.language == "ru" ? "Подвести итоги" : "Review day"
+        Button { route = EveningReviewRoute(state, date: date) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "checklist")
+                if !compact { Text(title).fixedSize() }
+            }
+        }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 30))
+            .accessibilityLabel(title).help(title).disabled(state.dayError || !state.storageReady)
+    }
+}
+
+struct EveningReviewView: View {
+    @ObservedObject var state: AppState
+    let route: EveningReviewRoute
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @ReviewState private var date: Date
+    @ReviewState private var deferred = Set<String>()
+    @ReviewState private var editing: ActivityPlan?
+    @ReviewState private var minutes = ""
+    @ReviewState private var preview: [ActivityPlan]?
+    @ReviewState private var error = false
+    @ReviewState private var removal: ReviewChange?
+    private var ru: Bool { state.language == "ru" }
+    private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
+
+    init(state: AppState, route: EveningReviewRoute) {
+        self.state = state
+        self.route = route
+        _date = ReviewState(initialValue: route.date)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(ru ? "Подвести итоги" : "Review day").font(.title2.weight(.semibold))
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                    .buttonStyle(.plain).foregroundStyle(palette.secondary)
+                    .accessibilityLabel(ru ? "Закрыть" : "Close").keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(width:30,height:30) }
+                    .buttonStyle(WorkspaceRowStyle(palette:palette))
+                    .accessibilityLabel(ru ? "Предыдущий день" : "Previous day")
+                Spacer()
+                Text(date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.wide).year()))
+                    .font(.headline)
+                Spacer()
+                Button { shift(1) } label: { Image(systemName: "chevron.right").frame(width:30,height:30) }
+                    .buttonStyle(WorkspaceRowStyle(palette:palette))
+                    .accessibilityLabel(ru ? "Следующий день" : "Next day")
+                    .disabled(Calendar.current.isDateInToday(date))
+            }.disabled(preview != nil)
+            if error {
+                Text(ru ? "Не удалось сохранить. Проверьте изменения и синхронизацию." : "Could not save. Check for changes or sync conflicts.")
+                    .foregroundStyle(palette.ink).font(.callout)
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                content(now: Date())
+            }
+        }
+        .padding(20).frame(minWidth: 340, idealWidth: 570, maxWidth: 740, minHeight: 390, idealHeight: 550, maxHeight: 790)
+        .foregroundStyle(palette.ink).background(palette.background)
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
+        .alert(ru ? "Удалить введённое время?" : "Remove the logged time?",
+               isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+               presenting: removal) { value in
+            Button(ru ? "Удалить" : "Remove", role: .destructive) { save([value]) }
+            Button(ru ? "Отмена" : "Cancel", role: .cancel) {}
+        } message: { value in
+            Text(ru ? "Будет удалена только эта ручная запись за \(value.plan.review?.minutes ?? 0) мин."
+                    : "Only this manual entry of \(value.plan.review?.minutes ?? 0) min will be removed.")
+        }
+    }
+
+    @ViewBuilder private func content(now: Date) -> some View {
+        let pending = state.day.pendingReview(on: date, now: now)
+        let remaining = pending.filter { !deferred.contains($0.id) }
+        let later = pending.filter { deferred.contains($0.id) }
+        let marked = state.day.plans(on: date).filter { $0.review != nil }
+        VStack(alignment: .leading, spacing: 12) {
+            if let preview {
+                Text(ru ? "Проверьте время перед записью" : "Check the times before saving").font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(preview) { plan in heading(plan) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                let total = preview.reduce(0) { $0 + $1.item.minutes }
+                Text(ru ? "Будет записано вручную · \(total) мин" : "Will log manually · \(total) min")
+                    .font(.callout.weight(.medium))
+                HStack {
+                    Button(ru ? "Назад" : "Back") { self.preview = nil }
+                    Spacer()
+                    Button(ru ? "Подтвердить (\(preview.count))" : "Confirm (\(preview.count))") {
+                        save(preview.map { ReviewChange(plan: $0, outcome: .done, minutes: $0.item.minutes) })
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+                }
+            } else {
+                Text(ru ? "Не отмечено · \(pending.count)" : "Unmarked · \(pending.count)")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondary)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            if pending.isEmpty {
+                                Text(ru ? "Нет прошедших занятий без отметки." : "No past activities need review.")
+                                    .foregroundStyle(palette.secondary).padding(.vertical, 12)
+                            }
+                            ForEach(remaining) { plan in row(plan).id(plan.id) }
+                            if !later.isEmpty {
+                                section(ru ? "Отложены до следующего обзора" : "Deferred until the next review")
+                                ForEach(later) { plan in
+                                    Button { deferred.remove(plan.id) } label: {
+                                        HStack { heading(plan); Spacer(); Image(systemName: "arrow.uturn.backward") }
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                            if !marked.isEmpty {
+                                section(ru ? "Ваши отметки" : "Reviewed")
+                                ForEach(marked) { plan in row(plan).id(plan.id) }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.onAppear { if let id = route.selected { reader.scrollTo(id, anchor: .center) } }
+                }
+                if !remaining.isEmpty && editing == nil {
+                    Divider()
+                    Button { preview = remaining } label: {
+                        Text(ru ? "Выполнено по плану (\(remaining.count))…" : "Done as planned (\(remaining.count))…")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+                }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(.callout.weight(.medium)).foregroundStyle(palette.secondary).padding(.top, 6)
+    }
+    private func heading(_ plan: ActivityPlan) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(state.title(plan.item)).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            let stamp = plan.startMinute.map(plannedTime) ?? (ru ? "Без времени" : "Anytime")
+            Text(stamp + " · " + (ru ? "План \(plan.item.minutes) мин" : "Planned \(plan.item.minutes) min"))
+                .font(.caption).foregroundStyle(palette.secondary).monospacedDigit()
+        }
+    }
+    private func row(_ plan: ActivityPlan) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading(plan)
+            if editing?.id == plan.id {
+                HStack {
+                    Text(ru ? "Факт, мин" : "Actual min")
+                    TextField("1–1440", text: $minutes).frame(width: 65).monospacedDigit()
+                    Spacer()
+                    Button(ru ? "Отмена" : "Cancel") { editing = nil }
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                let amount = Int(minutes.trimmingCharacters(in: .whitespaces))
+                HStack {
+                    Button(ru ? "Выполнено" : "Done") { commit(plan, .done, amount) }
+                    Button(ru ? "Частично" : "Partial") { commit(plan, .partial, amount) }
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+                    .disabled(!(1...1440).contains(amount ?? 0) || editing != plan)
+                if plan.review != nil {
+                    HStack {
+                        if plan.review?.outcome != .skipped { Button(ru ? "Пропуск" : "Skip") { commit(plan, .skipped, nil) } }
+                        Button(ru ? "Снять отметку" : "Clear mark") { commit(plan, nil, nil) }
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true)).disabled(editing != plan)
+                }
+            } else if let result = plan.review {
+                HStack {
+                    Label(result.outcome.label(ru) + (result.minutes.map { " · \($0) " + (ru ? "мин" : "min") } ?? ""),
+                          systemImage: result.outcome.symbol).font(.callout)
+                    Spacer()
+                    Button(ru ? "Изменить" : "Edit") { edit(plan) }
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack { primary(plan); secondary(plan) }.fixedSize()
+                    VStack(alignment: .leading, spacing: 7) { HStack { primary(plan) }; HStack { secondary(plan) } }
+                }
+            }
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).workspacePanel(palette, radius: 14)
+    }
+    @ViewBuilder private func primary(_ plan: ActivityPlan) -> some View {
+        Button(ru ? "Готово · \(plan.item.minutes) мин" : "Done · \(plan.item.minutes) min") {
+            commit(plan, .done, plan.item.minutes)
+        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:30,compact:true))
+        Button(ru ? "Частично" : "Partial") { edit(plan) }
+            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+    }
+    @ViewBuilder private func secondary(_ plan: ActivityPlan) -> some View {
+        Button(ru ? "Пропустить" : "Skip") { commit(plan, .skipped, nil) }
+            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+        Button(ru ? "Позже" : "Later") { deferred.insert(plan.id) }
+            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+    }
+    private func shift(_ days: Int) {
+        if let next = Calendar.current.date(byAdding: .day, value: days, to: date) {
+            date = next; editing = nil; error = false
+        }
+    }
+    private func edit(_ plan: ActivityPlan) {
+        editing = plan
+        minutes = plan.review.map { String($0.minutes ?? plan.item.minutes) } ?? ""
+    }
+    private func commit(_ plan: ActivityPlan, _ outcome: PlanReview.Outcome?, _ amount: Int?) {
+        let change = ReviewChange(plan: plan, outcome: outcome, minutes: amount)
+        if plan.review?.entryID != nil && amount == nil { removal = change }
+        else { save([change]) }
+    }
+    private func save(_ changes: [ReviewChange]) {
+        error = !state.reviewActivities(changes, workspace: route.workspace)
+        preview = nil
+        editing = nil
+    }
+}

@@ -53,7 +53,7 @@ import SwiftUI
     }
 
     @MainActor static func render(_ state: AppState, name: String, size: CGSize, dark: Bool = false, output: URL) async throws {
-        let host = NSHostingView(rootView: WorkspaceView(state: state, showMini: {})
+        let host = NSHostingView(rootView: WorkspaceView(state: state)
             .environment(\.colorScheme, dark ? .dark : .light).frame(width: size.width, height: size.height)
             .background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)

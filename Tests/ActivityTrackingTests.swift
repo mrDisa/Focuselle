@@ -10,6 +10,14 @@ struct ActivityTrackingTests {
         func sample(_ time: Double, _ id: String? = "app.one", _ status: String = "active") -> ActivitySample {
             ActivitySample(date: midnight.addingTimeInterval(time), uptime: time + 100, status: status, bundleID: id)
         }
+        var gaps = ActivityLedger()
+        gaps.advance(sample(-20), calendar: calendar)
+        precondition(gaps.advance(sample(40), calendar: calendar).isEmpty)
+        precondition(gaps.days["2026-11-30"]?.unknown == 20 && gaps.days["2026-12-01"]?.unknown == 40)
+        let stalled = ActivitySample(date: sample(40).date, uptime: 141, status: "active", bundleID: "app.one")
+        precondition(gaps.advance(stalled, calendar: calendar).isEmpty)
+        precondition(gaps.days["2026-12-01"]?.unknown == 41 && gaps.days["2026-12-01"]?.applications.isEmpty == true)
+        print("PASS unobserved gaps split at midnight and a stalled clock cannot create app time")
         var ledger = ActivityLedger()
         ledger.advance(sample(-5), calendar: calendar)
         ledger.advance(sample(5, "app.two"), calendar: calendar)

@@ -1,0 +1,532 @@
+import Foundation
+
+// Deterministic, read-only analytics for persisted records. No estimated plan
+// minutes are added to fact, and neither an app visit nor a habit check is time.
+struct ProAnalyticsDay: Codable, Equatable, Identifiable {
+    let day: String
+    var id: String { day }
+    let plannedMinutes: Double
+    let actualMinutes: Double
+    let plannedActualMinutes: Double
+    let unplannedMinutes: Double
+    let focusMinutes: Double
+    let manualMinutes: Double
+    let unplacedMinutes: Double
+    let overlapMinutes: Double
+    let ambiguousGoalMinutes: Double
+    let ambiguousCalendarMinutes: Double
+    let fallbackGoalMinutes: Double
+    let completedPlans: Int
+    let totalPlans: Int
+    let hasRecords: Bool
+    let recordCount: Int
+}
+
+struct ProAnalyticsAggregate: Codable, Equatable {
+    let plannedMinutes: Double
+    let actualMinutes: Double
+    let plannedActualMinutes: Double
+    let unplannedMinutes: Double
+    let focusMinutes: Double
+    let manualMinutes: Double
+    let unplacedMinutes: Double
+    let overlapMinutes: Double
+    let ambiguousGoalMinutes: Double
+    let ambiguousCalendarMinutes: Double
+    let fallbackGoalMinutes: Double
+    let completedPlans: Int
+    let totalPlans: Int
+    let activeDays: Int
+    let recordCount: Int
+    /// Percentage, nil when no plans exist.
+    let completionRate: Double?
+}
+
+struct ProAnalyticsGoalDay: Codable, Equatable, Identifiable {
+    let day: String
+    let actualMinutes: Double
+    var id: String { day }
+}
+
+struct ProAnalyticsGoal: Codable, Equatable, Identifiable {
+    let id: String
+    let title: String
+    let period: String
+    /// The configured goal rate scaled to the report interval, not a retroactively
+    /// reconstructed historical target.
+    let targetMinutes: Double
+    let actualMinutes: Double
+    let automaticMinutes: Double
+    let previousActualMinutes: Double
+    let activeDays: Int
+    let days: [ProAnalyticsGoalDay]
+    let configuredTargetMinutes: Double
+    let targetBasis: String
+    let progressPercent: Double
+}
+
+struct ProAnalyticsObservation: Codable, Equatable, Identifiable {
+    let code: String
+    let count: Int
+    let minutes: Double
+    var id: String { code }
+}
+
+struct ProAnalyticsReport: Codable, Equatable {
+    let startDay: String
+    let endDay: String
+    let hasData: Bool
+    let includesPartialDay: Bool
+    let comparisonBasis: String
+    let days: [ProAnalyticsDay]
+    let current: ProAnalyticsAggregate
+    let previous: ProAnalyticsAggregate
+    let changePercent: Double?
+    /// Days with most logged time. This is not a claim about productivity.
+    let productiveDays: [ProAnalyticsDay]
+    let goals: [ProAnalyticsGoal]
+    let observations: [ProAnalyticsObservation]
+}
+
+enum ProAnalytics {
+    struct Plan {
+        let id: String
+        let day: String
+        let minutes: Double
+        let completed: Bool
+        var outcome: PlanReview.Outcome? = nil
+    }
+
+    struct Span {
+        /// Local calendar day as recorded at source.
+        let day: String
+        let start: Date
+        let end: Date
+    }
+
+    struct Entry {
+        let id: String
+        let day: String
+        var planID: String? = nil
+        var goalID: String? = nil
+        var goalSource: String? = nil // explicit | linked
+        var focus = false
+        var manual = false
+        var passive = false
+        var scalarMinutes: Double = 0
+        var spans: [Span] = []
+    }
+
+    struct Goal {
+        let id: String
+        let title: String
+        let targetMinutes: Double
+        let period: String
+    }
+
+    private final class Bucket {
+        let day: String
+        var plannedMinutes = 0.0
+        var actualMinutes = 0.0
+        var plannedActualMinutes = 0.0
+        var unplannedMinutes = 0.0
+        var focusMinutes = 0.0
+        var manualMinutes = 0.0
+        var unplacedMinutes = 0.0
+        var overlapMinutes = 0.0
+        var ambiguousGoalMinutes = 0.0
+        var ambiguousCalendarMinutes = 0.0
+        var fallbackGoalMinutes = 0.0
+        var completedPlans = 0
+        var totalPlans = 0
+        var records = Set<String>()
+        var unplanned = Set<String>()
+        var orphans = Set<String>()
+        var goalMinutes: [String: Double] = [:]
+        var automaticGoalMinutes: [String: Double] = [:]
+
+        init(day: String) { self.day = day }
+
+        var published: ProAnalyticsDay {
+            ProAnalyticsDay(day: day,
+                plannedMinutes: plannedMinutes, actualMinutes: actualMinutes,
+                plannedActualMinutes: plannedActualMinutes, unplannedMinutes: unplannedMinutes,
+                focusMinutes: focusMinutes, manualMinutes: manualMinutes,
+                unplacedMinutes: unplacedMinutes, overlapMinutes: overlapMinutes,
+                ambiguousGoalMinutes: ambiguousGoalMinutes,
+                ambiguousCalendarMinutes: ambiguousCalendarMinutes, fallbackGoalMinutes: fallbackGoalMinutes,
+                completedPlans: completedPlans, totalPlans: totalPlans,
+                hasRecords: !records.isEmpty, recordCount: records.count)
+        }
+    }
+
+    private struct Piece {
+        let entry: Entry
+        let day: String
+        let index: Int
+    }
+
+    private struct Event {
+        let date: Date
+        let piece: Piece
+        let starts: Bool
+    }
+
+    private struct Attribution {
+        var id: String? = nil
+        var ambiguous = false
+        var automatic = false
+        var fallback = false
+    }
+
+    private static func positive(_ n: Double) -> Double { n.isFinite && n > 0 ? n : 0 }
+
+    private static func value(_ id: String?) -> String? {
+        guard let id = id, !id.isEmpty else { return nil }
+        return id
+    }
+
+    private static func gregorian(_ timeZone: TimeZone) -> Calendar {
+        var result = Calendar(identifier: .gregorian)
+        result.timeZone = timeZone
+        return result
+    }
+
+    // Calendar components are much cheaper here than constructing a date
+    // formatter for every historical record and interval endpoint.
+    private static func dayKey(_ date: Date, zone: TimeZone) -> String {
+        let c = gregorian(zone).dateComponents([.year,.month,.day], from: date)
+        guard let year = c.year, let month = c.month, let day = c.day,
+              (1...9999).contains(year) else { return "" }
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    private static func utcDate(_ key: String) -> Date? {
+        guard key.count == 10 else { return nil }
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let year = Int(parts[0]), (1...9999).contains(year),
+              let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), (1...31).contains(day) else { return nil }
+        let utc = TimeZone(secondsFromGMT: 0)!
+        guard let date = gregorian(utc).date(from: DateComponents(year: year, month: month, day: day)),
+              dayKey(date, zone: utc) == key else { return nil }
+        return date
+    }
+
+    private static func validDay(_ day: String) -> Bool { utcDate(day) != nil }
+
+    private static func shiftDay(_ day: String, by delta: Int) -> String {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        guard let date = utcDate(day),
+              let next = gregorian(zone).date(byAdding: .day, value: delta, to: date) else { return day }
+        return dayKey(next, zone: zone)
+    }
+
+    /// Split actual spans across source-local midnights. Stored session localDay
+    /// remains an anchor, so changing a device's timezone does not move history.
+    private static func split(start: Date, end: Date, zone: TimeZone,
+                              anchorDay: String?, anchorTime: Date?) -> [Span] {
+        guard start.timeIntervalSince1970.isFinite, end.timeIntervalSince1970.isFinite,
+              end > start, end.timeIntervalSince(start) <= 366 * 86_400 else { return [] }
+        let calendar = gregorian(zone)
+        let ownDay = dayKey(anchorTime ?? start, zone: zone)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        var delta = 0
+        if let anchor = anchorDay, validDay(anchor),
+           let recorded = utcDate(anchor),
+           let observed = utcDate(ownDay) {
+            delta = gregorian(utc).dateComponents([.day], from: observed, to: recorded).day ?? 0
+        }
+        var result: [Span] = [], cursor = start
+        while cursor < end && result.count < 368 {
+            let day = dayKey(cursor, zone: zone)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: cursor)) else { break }
+            let stop = min(end, calendar.startOfDay(for: next))
+            guard stop > cursor else { break }
+            result.append(Span(day: shiftDay(day, by: delta), start: cursor, end: stop))
+            cursor = stop
+        }
+        return result
+    }
+
+    private static func aggregate(_ days: [Bucket]) -> ProAnalyticsAggregate {
+        func sum(_ keyPath: KeyPath<Bucket, Double>) -> Double { days.reduce(0) { $0 + $1[keyPath: keyPath] } }
+        var records = Set<String>()
+        for day in days { records.formUnion(day.records) }
+        let total = days.reduce(0) { $0 + $1.totalPlans }
+        let completed = days.reduce(0) { $0 + $1.completedPlans }
+        return ProAnalyticsAggregate(
+            plannedMinutes: sum(\.plannedMinutes), actualMinutes: sum(\.actualMinutes),
+            plannedActualMinutes: sum(\.plannedActualMinutes), unplannedMinutes: sum(\.unplannedMinutes),
+            focusMinutes: sum(\.focusMinutes), manualMinutes: sum(\.manualMinutes),
+            unplacedMinutes: sum(\.unplacedMinutes), overlapMinutes: sum(\.overlapMinutes),
+            ambiguousGoalMinutes: sum(\.ambiguousGoalMinutes), ambiguousCalendarMinutes: sum(\.ambiguousCalendarMinutes),
+            fallbackGoalMinutes: sum(\.fallbackGoalMinutes),
+            completedPlans: completed, totalPlans: total,
+            activeDays: days.filter { $0.actualMinutes > 0 }.count, recordCount: records.count,
+            completionRate: total > 0 ? Double(completed) * 100 / Double(total) : nil
+        )
+    }
+
+    private static func attribution(_ entries: [Entry]) -> Attribution {
+        let direct = entries.filter { !$0.passive }
+        // An explicit recorded choice wins over current-link inference and passive
+        // app tracking. If two explicit goals disagree, do not pick one arbitrarily.
+        let tiers = [
+            direct.filter { $0.goalSource == "explicit" }.compactMap(\.goalID),
+            direct.filter { $0.goalSource == "linked" }.compactMap(\.goalID),
+            entries.filter(\.passive).compactMap(\.goalID)
+        ]
+        for (index, values) in tiers.enumerated() {
+            let ids = Set(values.filter { !$0.isEmpty })
+            if !ids.isEmpty {
+                return Attribution(id: ids.count == 1 ? ids.first : nil,
+                                   ambiguous: ids.count > 1, automatic: index == 2, fallback: index == 1)
+            }
+        }
+        return Attribution()
+    }
+
+    private static func unique(_ entries: [Entry]) -> [Entry] {
+        var seen = Set<String>()
+        return entries.filter { seen.insert($0.id).inserted }
+    }
+
+    /// The lower-level normalized entry point is also used by the parity tests.
+    /// A contiguous trailing local-calendar date range and the preceding equally
+    /// sized range are compared, using only recorded time.
+    static func report(plans: [Plan], entries: [Entry], goals: [Goal],
+                       endingDay: String, dayCount: Int = 7, calendar: Calendar = .current,
+                       currentDate: Date = Date()) -> ProAnalyticsReport {
+        let zone = calendar.timeZone, count = min(366, max(1, dayCount))
+        let today = dayKey(currentDate, zone: zone)
+        let end = validDay(endingDay) ? endingDay : today
+        let start = shiftDay(end, by: 1 - count)
+        let earlier = shiftDay(start, by: -count)
+        let allDays = (0..<(2 * count)).map { Bucket(day: shiftDay(earlier, by: $0)) }
+        let byDay = Dictionary(uniqueKeysWithValues: allDays.map { ($0.day, $0) })
+        var planByID: [String: Plan] = [:]
+        for plan in plans where !plan.id.isEmpty && validDay(plan.day) && planByID[plan.id] == nil {
+            planByID[plan.id] = plan
+            if let bucket = byDay[plan.day] {
+                bucket.plannedMinutes += positive(plan.minutes)
+                bucket.totalPlans += 1
+                if plan.completed { bucket.completedPlans += 1 }
+            }
+        }
+
+        var seen = Set<String>(), planRecorded = Set<String>(), events: [Event] = []
+        let spanFirst = shiftDay(earlier, by: -2), spanLast = shiftDay(end, by: 2)
+        for source in entries where !source.id.isEmpty && validDay(source.day) && seen.insert(source.id).inserted {
+            var entry = source
+            entry.planID = value(entry.planID)
+            entry.goalID = value(entry.goalID)
+            let scalar = positive(entry.scalarMinutes)
+            if !entry.passive, let bucket = byDay[entry.day] {
+                bucket.records.insert(entry.id)
+                if let planID = entry.planID {
+                    if planByID[planID] == nil { bucket.orphans.insert(entry.id) }
+                } else if scalar > 0 { bucket.unplanned.insert(entry.id) }
+                if scalar > 0 {
+                    bucket.actualMinutes += scalar
+                    if entry.planID != nil { bucket.plannedActualMinutes += scalar }
+                    else { bucket.unplannedMinutes += scalar }
+                    if entry.focus { bucket.focusMinutes += scalar }
+                    if entry.manual { bucket.manualMinutes += scalar }
+                    bucket.unplacedMinutes += scalar
+                    if let goalID = entry.goalID {
+                        bucket.goalMinutes[goalID, default: 0] += scalar
+                        if entry.goalSource == "linked" { bucket.fallbackGoalMinutes += scalar }
+                    }
+                }
+            }
+            if !entry.passive, scalar > 0, let planID = entry.planID { planRecorded.insert(planID) }
+            for span in entry.spans where validDay(span.day) && span.start.timeIntervalSince1970.isFinite
+                && span.end.timeIntervalSince1970.isFinite && span.end > span.start {
+                if !entry.passive, let planID = entry.planID { planRecorded.insert(planID) }
+                guard span.day >= spanFirst, span.day <= spanLast else { continue }
+                let piece = Piece(entry: entry, day: span.day, index: events.count)
+                events.append(Event(date: span.start, piece: piece, starts: true))
+                events.append(Event(date: span.end, piece: piece, starts: false))
+            }
+        }
+
+        // Sweep all exact intervals together. Concurrent devices cannot double
+        // count wall-clock time, even when they use different local calendar keys.
+        events.sort {
+            if $0.date != $1.date { return $0.date < $1.date }
+            if $0.starts != $1.starts { return !$0.starts }
+            return $0.piece.index < $1.piece.index
+        }
+        var active: [Int: Piece] = [:], index = 0
+        var previousDate = events.first?.date ?? currentDate
+        while index < events.count {
+            let date = events[index].date
+            if date > previousDate && !active.isEmpty {
+                let members = Array(active.values), direct = members.filter { !$0.entry.passive }
+                let labels = Set((direct.isEmpty ? members : direct).map(\.day))
+                let label = labels.count == 1 ? labels.first! :
+                    dayKey(previousDate.addingTimeInterval(date.timeIntervalSince(previousDate) / 2), zone: zone)
+                if let bucket = byDay[label] {
+                    let minutes = date.timeIntervalSince(previousDate) / 60
+                    let directEntries = unique(direct.map(\.entry))
+                    if !directEntries.isEmpty {
+                        bucket.actualMinutes += minutes
+                        if directEntries.contains(where: { $0.planID != nil }) { bucket.plannedActualMinutes += minutes }
+                        else { bucket.unplannedMinutes += minutes }
+                        if directEntries.contains(where: { $0.focus }) { bucket.focusMinutes += minutes }
+                        bucket.overlapMinutes += minutes * Double(directEntries.count - 1)
+                        if labels.count > 1 { bucket.ambiguousCalendarMinutes += minutes }
+                        for entry in directEntries {
+                            bucket.records.insert(entry.id)
+                            if let planID = entry.planID {
+                                if planByID[planID] == nil { bucket.orphans.insert(entry.id) }
+                            } else { bucket.unplanned.insert(entry.id) }
+                        }
+                    }
+                    let choice = attribution(unique(members.map(\.entry)))
+                    if let id = choice.id {
+                        bucket.goalMinutes[id, default: 0] += minutes
+                        if choice.automatic { bucket.automaticGoalMinutes[id, default: 0] += minutes }
+                        if choice.fallback { bucket.fallbackGoalMinutes += minutes }
+                    } else if choice.ambiguous {
+                        bucket.ambiguousGoalMinutes += minutes
+                    }
+                }
+            }
+            while index < events.count && events[index].date == date {
+                let event = events[index]
+                if event.starts { active[event.piece.index] = event.piece }
+                else { active.removeValue(forKey: event.piece.index) }
+                index += 1
+            }
+            previousDate = date
+        }
+
+        let selected = Array(allDays.suffix(count)), prior = Array(allDays.prefix(count))
+        let current = aggregate(selected), previous = aggregate(prior)
+        var goalReports: [ProAnalyticsGoal] = [], goalIDs = Set<String>()
+        for goal in goals where !goal.id.isEmpty && goal.targetMinutes.isFinite && goal.targetMinutes > 0 && goalIDs.insert(goal.id).inserted {
+            let period = goal.period == "week" ? "week" : "day"
+            let target = goal.targetMinutes * Double(count) / (period == "week" ? 7 : 1)
+            let total = selected.reduce(0.0) { $0 + ($1.goalMinutes[goal.id] ?? 0) }
+            let automatic = selected.reduce(0.0) { $0 + ($1.automaticGoalMinutes[goal.id] ?? 0) }
+            let previousTotal = prior.reduce(0.0) { $0 + ($1.goalMinutes[goal.id] ?? 0) }
+            let goalDays = selected.map { ProAnalyticsGoalDay(day: $0.day, actualMinutes: $0.goalMinutes[goal.id] ?? 0) }
+            goalReports.append(ProAnalyticsGoal(id: goal.id, title: goal.title, period: period, targetMinutes: target,
+                actualMinutes: total, automaticMinutes: automatic, previousActualMinutes: previousTotal,
+                activeDays: goalDays.filter { $0.actualMinutes > 0 }.count, days: goalDays,
+                configuredTargetMinutes: goal.targetMinutes, targetBasis: "currentRate", progressPercent: 100 * total / target))
+        }
+
+        var observations: [ProAnalyticsObservation] = []
+        func observe(_ code: String, _ n: Int, _ minutes: Double) {
+            if n > 0 || minutes > 0 { observations.append(ProAnalyticsObservation(code: code, count: n, minutes: minutes)) }
+        }
+        let rangePlans = planByID.values.filter { $0.day >= start && $0.day <= end }
+        let unfinished = rangePlans.filter { $0.day < today && !$0.completed && $0.outcome == nil }
+        observe("reviewSkipped", rangePlans.filter { $0.outcome == .skipped }.count, 0)
+        observe("reviewPartial", rangePlans.filter { $0.outcome == .partial }.count, 0)
+        observe("uncompletedPastPlans", unfinished.count, unfinished.reduce(0.0) { $0 + positive($1.minutes) })
+        let unlogged = rangePlans.filter { $0.completed && !planRecorded.contains($0.id) }
+        observe("completedWithoutTime", unlogged.count, unlogged.reduce(0.0) { $0 + positive($1.minutes) })
+        observe("unplannedTime", Set(selected.flatMap { Array($0.unplanned) }).count, current.unplannedMinutes)
+        observe("missingPlanReference", Set(selected.flatMap { Array($0.orphans) }).count, 0)
+        observe("overlapRemoved", selected.filter { $0.overlapMinutes > 0 }.count, current.overlapMinutes)
+        observe("unplacedTime", selected.filter { $0.unplacedMinutes > 0 }.count, current.unplacedMinutes)
+        observe("ambiguousGoalTime", selected.filter { $0.ambiguousGoalMinutes > 0 }.count, current.ambiguousGoalMinutes)
+        observe("ambiguousCalendarTime", selected.filter { $0.ambiguousCalendarMinutes > 0 }.count, current.ambiguousCalendarMinutes)
+        observe("currentGoalLinks", selected.filter { $0.fallbackGoalMinutes > 0 }.count, current.fallbackGoalMinutes)
+        let top = selected.filter { $0.actualMinutes > 0 }.sorted {
+            $0.actualMinutes == $1.actualMinutes ? $0.day > $1.day : $0.actualMinutes > $1.actualMinutes
+        }.prefix(3).map(\.published)
+        return ProAnalyticsReport(startDay: start, endDay: end,
+            hasData: current.recordCount > 0 || current.totalPlans > 0 || goalReports.contains(where: { $0.actualMinutes > 0 }),
+            includesPartialDay: end == today, comparisonBasis: "recordedTime",
+            days: selected.map(\.published), current: current, previous: previous,
+            changePercent: previous.actualMinutes > 0 && current.recordCount > 0 ?
+                (current.actualMinutes - previous.actualMinutes) * 100 / previous.actualMinutes : nil,
+            productiveDays: top, goals: goalReports, observations: observations)
+    }
+
+    /// Current native workspace adapter. Pass persisted AppState.sessions rather
+    /// than the live timer projection. The tasks parameter is accepted for UI
+    /// convenience; legacy task attribution uses stable goal/task identifiers.
+    static func report(dayBook: DayBook, goals: [PersonalGoal], sessions: [FocusSession],
+                       goalActivity: [GoalActivitySegment] = [], tasks: [FocusTask] = [],
+                       endingAt: Date = Date(), dayCount: Int = 7, calendar: Calendar = .current,
+                       currentDate: Date = Date()) -> ProAnalyticsReport {
+        let zone = calendar.timeZone
+        let plans = (dayBook.activityPlans ?? []).map {
+            Plan(id: $0.id, day: $0.day, minutes: Double($0.item.minutes), completed: $0.completedAt != nil, outcome: $0.review?.outcome)
+        }
+        let knownPlans = Set(plans.map(\.id))
+        let activityIDs = Set(dayBook.history.map(\.id))
+        let currentGoals = Set(goals.map(\.id))
+
+        func goalFor(explicit: String?, itemID: String?, taskID: String?) -> (String?, String?) {
+            if let id = value(explicit) { return (id, "explicit") }
+            if let item = itemID, let id = dayBook.goalAssignments?[item], currentGoals.contains(id) { return (id, "linked") }
+            if let task = taskID {
+                let ids = Set(goals.filter { $0.taskIDs.contains(task) }.map(\.id))
+                if ids.count == 1 { return (ids.first, "linked") }
+            }
+            return (nil, nil)
+        }
+
+        var entries: [Entry] = dayBook.history.map { record in
+            let day = dayKey(record.start, zone: zone)
+            let goal = goalFor(explicit: record.goalID, itemID: record.item.id, taskID: nil)
+            let manual = record.loggedMinutes != nil
+            let spans = manual ? [] : split(start: record.start, end: record.end, zone: zone, anchorDay: day, anchorTime: record.start)
+            let scalar = manual || spans.isEmpty ? positive(record.duration) / 60 : 0
+            return Entry(id: "activity:" + record.id, day: day, planID: record.planID, goalID: goal.0,
+                goalSource: goal.1, manual: manual, scalarMinutes: scalar, spans: spans)
+        }
+
+        for record in sessions {
+            // AppState.goalProgressSessions may contain mirrors of DayEntry;
+            // never count both representations even if the caller passes them.
+            let prefix = record.id.hasPrefix("manual-activity-") ? "manual-activity-" :
+                record.id.hasPrefix("activity-") ? "activity-" : nil
+            if let prefix = prefix, activityIDs.contains(String(record.id.dropFirst(prefix.count))) { continue }
+            let sourceZone = TimeZone(identifier: record.timeZoneID) ?? zone
+            let day = validDay(record.localDay) ? record.localDay : dayKey(record.startedAt, zone: sourceZone)
+            let link = dayBook.focusLinks?[record.id]
+            let goal = goalFor(explicit: record.goalID, itemID: link?.item.id, taskID: record.taskID)
+            let legacyPlanID = record.taskID.flatMap { id in knownPlans.contains("legacy-task-" + id) ? "legacy-task-" + id : nil }
+            let manual = record.isManual
+            var spans: [Span] = [], scalar = 0.0
+            if manual {
+                scalar = positive(record.focusSeconds) / 60
+            } else if let exact = record.focusSpans, !exact.isEmpty {
+                spans = exact.flatMap { split(start: $0.start, end: $0.end, zone: sourceZone, anchorDay: day, anchorTime: record.startedAt) }
+                scalar = positive(record.legacyFocusSeconds ?? 0) / 60
+            } else {
+                // Deliberate manual/legacy records lack an exact active timeline.
+                // Their persisted scalar duration is kept and disclosed as such.
+                scalar = positive(record.focusSeconds) / 60
+            }
+            if spans.isEmpty && scalar == 0 { scalar = positive(record.focusSeconds) / 60 }
+            entries.append(Entry(id: "focus:" + record.id, day: day, planID: link?.planID ?? legacyPlanID,
+                goalID: goal.0, goalSource: goal.1, focus: true, manual: manual, scalarMinutes: scalar, spans: spans))
+        }
+
+        // Passive application tracking affects explicitly configured goal progress
+        // only. It is never added to general recorded time (or uploaded).
+        for (index, activity) in goalActivity.enumerated() {
+            let day = dayKey(activity.start, zone: zone)
+            let spans = split(start: activity.start, end: activity.end, zone: zone, anchorDay: day, anchorTime: activity.start)
+            entries.append(Entry(id: "automatic:" + String(index), day: day, goalID: activity.goalID,
+                goalSource: "explicit", passive: true, spans: spans))
+        }
+
+        let normalizedGoals = goals.map {
+            Goal(id: $0.id, title: $0.title, targetMinutes: Double($0.targetMinutes), period: $0.period.rawValue)
+        }
+        return report(plans: plans, entries: entries, goals: normalizedGoals,
+                      endingDay: dayKey(endingAt, zone: zone), dayCount: dayCount,
+                      calendar: calendar, currentDate: currentDate)
+    }
+}

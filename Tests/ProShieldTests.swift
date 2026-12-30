@@ -1,0 +1,284 @@
+import AppKit
+import SwiftUI
+
+@main @MainActor struct ProShieldTests {
+    static let dummy = "dev.focuselle.ShieldFixture"
+    static let browser = "com.google.Chrome"
+    static let account = SupabaseAuthMock.id
+
+    @MainActor final class Sample {
+        var date = Date()
+        var id = dummy
+        var host: BrowserDomainSnapshot?
+        var uptime = 200.0
+        func advance(_ seconds: Double) { date.addTimeInterval(seconds); uptime += seconds }
+    }
+
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--dummy" {
+            try await dummyWindow(URL(fileURLWithPath:CommandLine.arguments[2]), dark:CommandLine.arguments[3] == "dark")
+            return
+        }
+        let title = ActivityLimitShieldView.title
+        precondition(title(nil, dummy, nil, true) == "Приложение")
+        precondition(title(dummy, dummy, nil, false) == "Application")
+        precondition(title("Видео", dummy, nil, true) == "Видео")
+        precondition(title("Браузер", browser, "watch.video.invalid", true) == "watch.video.invalid")
+        let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let output = root.appendingPathComponent(".build/shield-previews")
+        for folder in [temp,output] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
+        let suite = "focuselle.shield." + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite); try? FileManager.default.removeItem(at:temp) }
+        defaults.set(false,forKey:"soundEnabled")
+        let sample = Sample()
+        let tracker = ActivityTracker(defaults:defaults, url:temp.appendingPathComponent("tracking.json"),
+            source:{ ActivitySample(date:sample.date, uptime:sample.uptime,status:"active",bundleID:sample.id) },
+            systemEvents:false, categoryType:{ _ in nil })
+        let project = SupabaseAuthMock.project
+        let state = AppState(defaults:defaults,storageURL:temp.appendingPathComponent("guest.sqlite"),
+            resourceBundle:Bundle(url:root.appendingPathComponent(".build/Shield.bundle"))!,
+            accountConfiguration:nil,supabaseProject:project,
+            cloudClient:SupabaseAuthClient(project:project,protocolClasses:[SupabaseAuthMock.self]),
+            accountSessionStore:MemoryAccountSessionStore(),
+            accountSyncClient:AccountSyncClient(project:project,protocolClasses:[AccountSyncMock.self]),
+            proEntitlementClient:ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]),
+            activityTracker:tracker)
+        state.closeOnboarding()
+        state.language = "ru"
+        tracker.browserSnapshot = { id, _ in id == browser ? sample.host : nil }
+        defer { tracker.shutdown() }
+        PlanMock.status = .active
+        await state.account.authenticate(username:SupabaseAuthMock.email,password:"tested-password",register:false)
+        try await PlanNavigationTests.wait { state.proVerified }
+        precondition(state.enableAccountSync(importExisting:false))
+        try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
+        state.openPro(.protect)
+        precondition(state.proSheet == .protect)
+        state.proSheet = nil
+        precondition(tracker.updateProProtection(accountID:account) {
+            $0.work.enabled = true
+            $0.work.applications = [dummy]
+            $0.work.websites = ["video.invalid","feed.invalid"]
+        })
+        precondition(!tracker.enabled && !tracker.consented)
+        state.toggleTimer()
+        precondition(tracker.blockedAppID == nil)
+        tracker.start()
+        precondition(tracker.proShieldActive && tracker.blockedAppID == dummy)
+        state.toggleTimer()
+        precondition(!tracker.proShieldActive && tracker.blockedAppID == nil)
+        for theme in ["light","dark"] {
+            try await overlay(state, temp, output, theme)
+        }
+        state.toggleTimer()
+        precondition(tracker.proShieldActive)
+        tracker.allowTemporarily(true,for:dummy,at:sample.date)
+        precondition(tracker.blockedAppID == nil && tracker.ledger.restrictionExceptions.isEmpty)
+        sample.advance(599)
+        tracker.refresh(reminders:false)
+        precondition(tracker.blockedAppID == nil)
+        sample.advance(1)
+        tracker.refresh(reminders:false)
+        precondition(tracker.proShieldActive)
+        tracker.allowTemporarily(true,for:dummy,at:sample.date)
+        state.toggleTimer()
+        state.toggleTimer()
+        precondition(tracker.proShieldActive)
+        tracker.suspend(.display)
+        tracker.suspend(.lock)
+        tracker.suspend(.session)
+        precondition(tracker.blockedAppID == nil)
+        sample.advance(90)
+        tracker.resume(.display)
+        tracker.resume(.session)
+        precondition(tracker.blockedAppID == nil)
+        tracker.resume(.lock)
+        precondition(tracker.proShieldActive)
+        tracker.suspend(.system)
+        state.pauseAndSave()
+        tracker.suspend(.lock)
+        sample.advance(3600)
+        tracker.resume(.system)
+        tracker.resume(.lock)
+        precondition(!state.timer.isRunning && tracker.blockedAppID == nil)
+        state.toggleTimer()
+        precondition(tracker.proShieldActive)
+        state.finishInterval()
+        precondition(tracker.blockedAppID == nil)
+        for phase in [FocusTimer.Phase.shortBreak,.longBreak] {
+            state.selectPhase(phase)
+            state.toggleTimer()
+            precondition(state.timer.phase == phase && state.timer.isRunning && tracker.blockedAppID == nil)
+            state.finishInterval()
+        }
+        state.selectPhase(.focus)
+        state.toggleTimer()
+        precondition(tracker.proShieldActive)
+        sample.id = browser
+        func tab(_ host: String?, _ ttl: Double = 8) {
+            sample.host = host.map { BrowserDomainSnapshot(domain:$0, expires:sample.date.addingTimeInterval(ttl)) }
+            tracker.refresh(reminders:false)
+        }
+        tab("watch.video.invalid")
+        precondition(tracker.proBlockedDomain == "watch.video.invalid")
+        tracker.setRestriction(minutes:30,window:nil,for:browser)
+        tracker.allowTemporarily(true,for:browser,at:sample.date)
+        precondition(tracker.ledger.restrictionExceptions[browser] == nil && tracker.blockedAppID == nil)
+        tab("feed.invalid")
+        precondition(tracker.proBlockedDomain == "feed.invalid")
+        tab("watch.video.invalid")
+        precondition(tracker.blockedAppID == nil)
+        tab("feed.invalid",0)
+        precondition(!tracker.proShieldActive && tracker.proBlockedDomain == nil)
+        tab("feed.invalid")
+        tab("safe.invalid")
+        precondition(tracker.blockedAppID == nil)
+        tab("feed.invalid")
+        tab(nil)
+        precondition(tracker.blockedAppID == nil)
+        sample.id = dummy
+        tracker.refresh(reminders:false)
+        precondition(tracker.proShieldActive)
+        let hour = Calendar.current.component(.hour,from:sample.date)
+        let minute = ((hour + 3) % 24) * 60
+        tracker.setRestriction(minutes:nil,window:AppAllowedWindow(startMinute:minute,endMinute:minute+30),for:dummy)
+        precondition(!tracker.proShieldActive && tracker.blockedAppID == dummy)
+        state.toggleTimer()
+        precondition(tracker.blockedAppID == dummy)
+        tracker.pauseRestrictions(true,at:sample.date)
+        precondition(tracker.blockedAppID == nil)
+        tracker.pauseRestrictions(false,at:sample.date)
+        precondition(tracker.blockedAppID == dummy)
+        tracker.setRestriction(minutes:nil,window:nil,for:dummy)
+        precondition(tracker.blockedAppID == nil)
+        state.toggleTimer()
+        precondition(tracker.proShieldActive)
+        PlanMock.status = .revoked
+        await state.refreshProEntitlement(force:true)
+        precondition(!state.hasPro && tracker.blockedAppID == nil && state.accountSyncEnabled)
+        PlanMock.status = .active
+        PlanMock.leaseSeconds = 2
+        await state.refreshProEntitlement(force:true)
+        precondition(tracker.proShieldActive)
+        try await PlanNavigationTests.wait { !state.hasPro && tracker.blockedAppID == nil }
+        PlanMock.leaseSeconds = 3600
+        await state.refreshProEntitlement(force:true)
+        precondition(tracker.proShieldActive)
+        tracker.pause()
+        precondition(tracker.blockedAppID == nil)
+        tracker.start()
+        precondition(tracker.proShieldActive)
+        await state.account.logout()
+        try await PlanNavigationTests.wait { tracker.blockedAppID == nil && tracker.proProtectionSettings == nil }
+        let otherID = UUID().uuidString.lowercased()
+        SupabaseAuthMock.handler = { request, _ in
+            var user = SupabaseAuthMock.user(provider:"email")
+            user["id"] = otherID
+            if request.url?.lastPathComponent == "user" { return (200,SupabaseAuthMock.json(user)) }
+            return (200,SupabaseAuthMock.json(["access_token":"other_access_token","refresh_token":"refresh_other_1",
+                "token_type":"bearer","expires_at":Date().timeIntervalSince1970 + 3600,"user":user]))
+        }
+        await state.account.authenticate(username:SupabaseAuthMock.email,password:"tested-password",register:false)
+        try await PlanNavigationTests.wait { tracker.proProtectionSettings?.accountID == otherID }
+        precondition(tracker.proProtectionSettings?.work.enabled == false && tracker.blockedAppID == nil)
+        precondition(!tracker.updateProProtection(accountID:account) { $0.work.enabled = true })
+        print("PASS Pro shield: consent, actual dummy panels, pause/resume, both breaks, end, sleep/lock, exceptions, tabs, Free, revoke/lease, logout/switch")
+    }
+
+    static func capture(_ view: NSView, _ url: URL) throws {
+        view.layoutSubtreeIfNeeded()
+        guard let image = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in:view.bounds,to:image)
+        try image.representation(using:.png,properties:[:])!.write(to:url)
+    }
+
+    struct Fixture: Codable { let id: UInt32; let frame: CGRect }
+    static func dummyWindow(_ folder: URL, dark: Bool) async throws {
+        let window = NSWindow(contentRect:NSRect(x:100,y:120,width:540,height:390),styleMask:[.titled],backing:.buffered,defer:false)
+        window.title = "Focuselle • Test"
+        window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+        let view = NSHostingView(rootView:VStack(spacing:16) {
+            Image(systemName:"macwindow").font(.largeTitle)
+            Text("Тестовое окно").font(.title2)
+            Text("Focuselle · Проверка профиля защиты").foregroundStyle(.secondary)
+        }.frame(width:540,height:390).background(Color(nsColor:.windowBackgroundColor)))
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for:.milliseconds(220))
+        // Headless AppKit has no WindowServer IDs. Never use a zero relative
+        // window number in a real desktop session.
+        precondition(window.windowNumber > 0 || (window.windowNumber == 0 && NSScreen.screens.isEmpty && CGSessionCopyCurrentDictionary() == nil))
+        let value = Fixture(id:UInt32(window.windowNumber),frame:window.frame)
+        try JSONEncoder().encode(value).write(to:folder.appendingPathComponent("window.json"),options:.atomic)
+        for _ in 0..<160 {
+            if FileManager.default.fileExists(atPath:folder.appendingPathComponent("released").path) {
+                try capture(view,folder.appendingPathComponent("after.png"))
+                return
+            }
+            try await Task.sleep(for:.milliseconds(50))
+        }
+    }
+
+    static func overlay(_ state: AppState, _ temp: URL, _ output: URL, _ theme: String) async throws {
+        let folder = temp.appendingPathComponent(theme)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let child = Process()
+        child.executableURL = Bundle.main.executableURL!
+        child.arguments = ["--dummy",folder.path,theme]
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
+        let file = folder.appendingPathComponent("window.json")
+        try await PlanNavigationTests.wait { FileManager.default.fileExists(atPath:file.path) || !child.isRunning }
+        let fixture = try JSONDecoder().decode(Fixture.self,from:Data(contentsOf:file))
+        if fixture.id == 0 {
+            precondition(NSScreen.screens.isEmpty && CGSessionCopyCurrentDictionary() == nil)
+            print("HEADLESS: AppKit only, external window ordering not verified")
+        }
+        var inFront = true
+        let shield = ActivityLimitShield(windowFrames: { id in
+            guard id == dummy, child.isRunning else { return [:] }
+            return [fixture.id:fixture.frame]
+        }, frontmostID:{ inFront && child.isRunning ? dummy : nil }, runningName: { _ in "Видеоплеер" }, takesKeyboardFocus:false)
+        state.activity.showLimitShield = { [weak state] id in
+            guard let state, let id else { shield.dismiss(); return }
+            precondition(id == dummy)
+            shield.present(id:id,state:state,openFocuselle:{})
+        }
+        defer { state.activity.showLimitShield = nil; shield.dismiss() }
+        func panel() -> NSWindow? {
+            NSApp.windows.first { $0.identifier?.rawValue == "activity-limit-shield" && $0.isVisible }
+        }
+        state.toggleTimer()
+        guard let window = panel(), let view = window.contentView else { preconditionFailure("Missing panel") }
+        window.appearance = NSAppearance(named:theme == "dark" ? .darkAqua : .aqua)
+        try await Task.sleep(for:.milliseconds(300))
+        precondition(window.isVisible && window.frame == ActivityLimitShield.contentFrame(fixture.frame))
+        // Simulate transient frontmost loss without a second activation event.
+        for _ in 0..<2 {
+            inFront = false
+            try await PlanNavigationTests.wait { panel() == nil }
+            inFront = true
+            try await PlanNavigationTests.wait { panel() === window }
+        }
+        try capture(view,output.appendingPathComponent("shield-"+theme+".png"))
+        let long = "Видеоплеер для просмотра учебных записей и презентаций"
+        let narrow = NSHostingView(rootView: ActivityLimitShieldView(state:state,tracker:state.activity,
+            appName:long,bundleID:dummy,openFocuselle:{}).frame(width:300,height:440))
+        narrow.appearance = window.appearance
+        narrow.frame = NSRect(x:0,y:0,width:300,height:440)
+        try capture(narrow,output.appendingPathComponent("narrow-"+theme+".png"))
+        state.toggleTimer()
+        precondition(panel() == nil && state.activity.blockedAppID == nil)
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(panel() == nil)
+        print("PASS repeated Pro re-entry and pause without reappearance: " + theme)
+        try Data().write(to:folder.appendingPathComponent("released"))
+        try await PlanNavigationTests.wait { !child.isRunning }
+        precondition(child.terminationStatus == 0)
+        try Data(contentsOf:folder.appendingPathComponent("after.png")).write(to:output.appendingPathComponent("released-"+theme+".png"))
+    }
+}

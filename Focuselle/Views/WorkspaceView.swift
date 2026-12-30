@@ -8,7 +8,6 @@ struct WorkspaceView: View {
     @ViewState<Bool> private var showSessionSetup = false
     @ViewState<Bool> private var profileMenuOpen = false
     @FocusState private var profileTriggerFocused: Bool
-    var showMini: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<Bool> private var showCustom = false
@@ -18,10 +17,9 @@ struct WorkspaceView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     private var locked: Bool { state.timer.isRunning || state.hasProgress || !state.storageReady }
 
-    init(state: AppState, showMini: @escaping () -> Void, profileMenuInitiallyOpen: Bool = false) {
+    init(state: AppState, profileMenuInitiallyOpen: Bool = false, updatesOverride: UpdateController? = nil) {
         self.state = state
-        self.updates = state.updates
-        self.showMini = showMini
+        self.updates = updatesOverride ?? state.updates
         _profileMenuOpen = ViewState(initialValue: profileMenuInitiallyOpen)
     }
 
@@ -38,8 +36,11 @@ struct WorkspaceView: View {
                     HStack(spacing: 0) {
                         navigation.zIndex(1)
                         VStack(spacing: 0) {
-                            if state.showsAccountProfile {
-                                AccountProfilePage(state: state, account: state.account, palette: palette)
+                            if state.showsPlanComparison {
+                                PlanComparisonPage(state: state, account: state.account, palette: palette).focusellePanelEntrance()
+                                if state.hasOpenInterval { timerDock }
+                            } else if state.showsAccountProfile {
+                                AccountProfilePage(state: state, account: state.account, palette: palette).focusellePanelEntrance()
                                 if state.hasOpenInterval { timerDock }
                             } else if minimal {
                                 minimalFocus(size: CGSize(width: contentWidth, height: geometry.size.height))
@@ -47,17 +48,19 @@ struct WorkspaceView: View {
                                 ActivityPlannerView(state: state, contentHeight: geometry.size.height, wide: contentWidth >= 724,
                                                     catalogWidth: contentWidth * 0.39)
                                     .padding(.horizontal, contentWidth < 440 ? 16 : 24)
-                                    .padding(.vertical, geometry.size.height < 500 ? 12 : 24)
+                                    .padding(.top, geometry.size.height < 500 ? 8 : 16)
+                                    .padding(.bottom, geometry.size.height < 500 ? 12 : 24)
                                     .frame(width: min(1120, contentWidth)).frame(maxWidth: .infinity)
+                                    .transition(.identity)
                                 if state.hasOpenInterval { timerDock }
                             } else if state.screen == .settings {
                                 header.frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, contentWidth < 480 ? 16 : 24)
                                     .frame(width: min(920, contentWidth))
-                                    .padding(.top, geometry.size.height < 500 ? 12 : 24)
+                                    .padding(.top, geometry.size.height < 500 ? 8 : 16)
                                 SettingsView(state: state, compact: contentWidth < 480, initialArea: state.settingsArea)
                                     .id(state.settingsRequest)
-                                    .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity)
+                                    .frame(width: min(920, contentWidth)).frame(maxWidth: .infinity).focusellePanelEntrance()
                                 if state.timer.isRunning || state.hasProgress { timerDock }
                             } else {
                                 ScrollView {
@@ -67,20 +70,37 @@ struct WorkspaceView: View {
                                         StorageStatusView(state: state)
                                         content(contentWidth: contentWidth, contentHeight: geometry.size.height)
                                     }
-                                    .padding(.horizontal, contentWidth < 440 ? 16 : 32).padding(.vertical, 24)
+                                    .padding(.horizontal, contentWidth < 440 ? 16 : 32)
+                                    .padding(.top, 14).padding(.bottom, 24)
                                     .frame(width: min(1120, contentWidth), alignment: .leading)
                                     .frame(maxWidth: .infinity)
                                     .background(QuietScrollStyle())
-                                }.id(state.screen)
+                                }.id(state.screen).transition(.opacity)
                                 if state.screen != .focus && state.hasOpenInterval &&
                                     (state.screen != .home || state.day.active != nil) { timerDock }
+                            }
+                        }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                        .background(palette.background,in:workspacePaneShape)
+                        .clipShape(workspacePaneShape)
+                        .overlay {
+                            if palette.dark {
+                                GeometryReader { geo in
+                                    let r:CGFloat=12
+                                    Path { path in
+                                        path.move(to:CGPoint(x:0,y:geo.size.height))
+                                        path.addLine(to:CGPoint(x:0,y:r))
+                                        path.addQuadCurve(to:CGPoint(x:r,y:0),control:CGPoint(x:0,y:0))
+                                        path.addLine(to:CGPoint(x:geo.size.width,y:0))
+                                    }.stroke(palette.border.opacity(0.65),lineWidth:0.6)
+                                }.allowsHitTesting(false)
                             }
                         }
                     }
                 }
             }
             .accessibilityHidden(profileMenuOpen && !state.showsAccountAuth)
-            .background(palette.background.ignoresSafeArea())
+            .background((state.showsAccountAuth ? palette.background:palette.navigationBackground).ignoresSafeArea())
             .overlay(alignment: .bottomLeading) {
                 if profileMenuOpen && !state.showsAccountAuth {
                     ProfileMenuOverlay(state: state, account: state.account, palette: palette,
@@ -94,18 +114,14 @@ struct WorkspaceView: View {
                     .zIndex(2)
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: showMini) { Image(systemName: "pip").frame(width: 26, height: 24) }
-                        .help(state.text("miniTimer")).accessibilityLabel(state.text("miniTimer"))
-                }
-            }
         }
         .controlSize(.regular).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
+        .sheet(item:$state.proSheet) { page in ProHubView(state:state,palette:palette,entry:page) }
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountProfile)
+        .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsPlanComparison)
         .animation(reduceMotion ? nil : .focuselle(0.18), value: profileMenuOpen)
         .onChange(of: state.screen) { _, _ in profileMenuOpen = false }
         .onChange(of: state.settingsRequest) { _, _ in profileMenuOpen = false }
@@ -114,26 +130,39 @@ struct WorkspaceView: View {
         }
         .onChange(of: state.showsAccountAuth) { _, _ in profileMenuOpen = false }
         .onChange(of: state.showsAccountProfile) { _, _ in profileMenuOpen = false }
-        .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
+        // The entire native traffic-light strip is one colour. The
+        // rounded content surface begins below it rather than running a
+        // rail-colour stripe through the green window button.
+        .toolbarBackground(state.showsAccountAuth ? palette.background:palette.navigationBackground, for:.windowToolbar)
+        .toolbarBackground(.visible,for:.windowToolbar)
     }
 
+    private var workspacePaneShape:UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius:12,bottomLeadingRadius:0,bottomTrailingRadius:0,topTrailingRadius:0,style:.continuous)
+    }
     private var navigation: some View {
         VStack(spacing: 8) {
             ForEach(Screen.navigation) { navigationButton($0) }
             Spacer(minLength: 12)
-            if updates.availableVersion != nil {
-                Button { updates.checkForUpdates() } label: {
-                    Image(systemName: "arrow.down.circle").font(.system(size: 18))
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
-                }.buttonStyle(WorkspaceRowStyle(palette: palette))
-                    .delayedIconLabel(state.text("updateAvailable"), palette: palette)
+            if let version=updates.availableVersion {
+                Button {updates.checkForUpdates()} label:{
+                    Image(systemName:"arrow.down.circle.fill").font(.system(size:19,weight:.medium))
+                        .foregroundStyle(palette.accent)
+                        .frame(width:40,height:40)
+                        .background(palette.selected,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                        .contentShape(Rectangle())
+                }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                    .accessibilityIdentifier("focuselle-update-badge")
+                    .accessibilityLabel(state.text("updateAvailable")+" · "+version)
+                    .delayedIconLabel(state.text("updateAvailable")+" · "+version,palette:palette)
             }
             ProfileMenuButton(state: state, account: state.account, palette: palette, menuOpen: $profileMenuOpen)
                 .focused($profileTriggerFocused)
-        }.padding(.vertical, 16)
+        }.padding(.top, 8).padding(.bottom, 16)
             .frame(width: sidebarWidth).frame(maxHeight: .infinity)
-            .background(palette.navigationBackground)
-            .overlay(alignment: .trailing) { Rectangle().fill(palette.border).frame(width: 1) }
+            .background {
+                Rectangle().fill(palette.navigationBackground)
+            }
     }
 
     private func dismissProfileMenu() {
@@ -224,7 +253,11 @@ struct WorkspaceView: View {
         switch state.screen {
         case .home: TodayView(state: state, wide: contentWidth >= 860, contentHeight: contentHeight)
         case .focus: modernFocus(contentWidth: contentWidth, contentHeight: contentHeight)
-        case .activity: ReviewView(state: state, contentWidth: min(1120, contentWidth))
+        case .activity:
+            VStack(alignment:.leading,spacing:18){
+                ProShortcut(state:state,page:.report,palette:palette)
+                ReviewView(state: state, contentWidth: min(1120, contentWidth))
+            }
         case .settings, .planner: EmptyView()
         }
     }
@@ -536,7 +569,7 @@ struct QuietScrollStyle: NSViewRepresentable {
     }
 }
 
-private final class QuietScroller: NSScroller {
+final class QuietScroller: NSScroller {
     override class var isCompatibleWithOverlayScrollers: Bool { true }
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) { }
     override func drawKnob() {

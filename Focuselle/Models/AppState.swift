@@ -2,11 +2,15 @@ import AppKit
 import SwiftUI
 import Combine
 
+enum PlanStatus: Equatable {
+    case guest, checking, unavailable, pending, free, pro(Date)
+}
+
 enum Screen: String, CaseIterable, Identifiable {
     case home, planner, focus, activity, settings
     var id: String { rawValue }
     var titleKey: String {
-        switch self { case .home: "todayTitle"; case .planner: "desktopPlanner"; case .activity: "progressTitle"; default: rawValue }
+        switch self { case .home: "todayTitle"; case .planner: "calendar"; case .activity: "progressTitle"; default: rawValue }
     }
     static let navigation = allCases.filter { $0 != .settings }
     var shortcutKey: Character {
@@ -126,13 +130,17 @@ final class AppState: ObservableObject {
     @Published var day: DayBook {
         didSet {
             guard !dayError else { return }
-            do { defaults.set(try JSONEncoder().encode(day), forKey: syncDayKey) }
-            catch { dayError = true }
+            do {
+                try saveDayWorkspace()
+                if activeSyncScope != nil { queueAccountSync() }
+            } catch { dayError = true }
+            activity.refreshProProtection()
         }
     }
 
     @Published var screen: Screen = .home {
         didSet {
+            showsPlanComparison = false
             showsAccountAuth = false
             showsAccountProfile = false
             if screen != .planner { plannerCatalogOpen = false }
@@ -165,6 +173,7 @@ final class AppState: ObservableObject {
     }
 
     func openAccountProfile() {
+        showsPlanComparison = false
         recordProfileVisit()
         guard !showsAccountProfile || showsAccountAuth else { return }
         showsAccountAuth = false
@@ -172,6 +181,7 @@ final class AppState: ObservableObject {
     }
 
     func openAccountAuth() {
+        showsPlanComparison = false
         showsAccountProfile = true
         showsAccountAuth = true
     }
@@ -211,6 +221,7 @@ final class AppState: ObservableObject {
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
     @Published var language: String { didSet { defaults.set(language, forKey: "language") } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: "soundEnabled") } }
+    @Published var systemTransitionSounds: Bool { didSet { defaults.set(systemTransitionSounds,forKey:"systemTransitionSounds") } }
     @Published var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
     @Published var workMinutes = 25
     @Published var restMinutes = 5
@@ -247,30 +258,254 @@ final class AppState: ObservableObject {
     private var transitionSound: NSSound?
     private var automaticGoalSelection = true
 
+    @Published private(set) var proEntitlement: ProEntitlement?
+    @Published private(set) var proLoading = false
+    @Published private(set) var proVerificationFailed = false
+    @Published var proSheet: ProPage?
+    private var proClient: ProEntitlementClient?
+    private var proRefreshGeneration = 0
+    private var proRequestedToken: String?
+    private var proLastChecked = Date.distantPast
+
+    var proVerified: Bool {
+        guard account.isCloud, !account.offline, let session=account.session, !session.isExpired else { return false }
+        return proEntitlement?.isActive(for:session.account.id) == true
+    }
+    var hasPro: Bool {
+        guard proVerified, accountSyncEnabled, let session=account.session else { return false }
+        return activeSyncScope?.accountID == session.account.id.lowercased()
+    }
+    @Published private(set) var showsPlanComparison = false
+    var planStatus: PlanStatus {
+        guard let session = account.session else { return .guest }
+        guard account.isCloud, !account.offline, !session.isExpired else { return .unavailable }
+        if proLoading { return .checking }
+        guard !proVerificationFailed else { return .unavailable }
+        guard let value = proEntitlement, value.accountID == session.account.id.lowercased() else { return .checking }
+        switch value.status {
+        case .free, .expired, .revoked: return .free
+        case .pending: return .pending
+        case .active:
+            guard proVerified, let expiry = value.expiresAt else { return .unavailable }
+            return .pro(expiry)
+        }
+    }
+
+    func openPlanComparison() { showsPlanComparison = true }
+    func closePlanComparison() { showsPlanComparison = false }
+
+    func openPro(_ page: ProPage = .overview) {
+        guard hasPro else { openPlanComparison(); return }
+        proSheet = page
+    }
+    private func invalidateProVerification() {
+        proRefreshGeneration += 1
+        proRequestedToken = nil
+        proEntitlement = nil
+        proLoading = false
+        proVerificationFailed = account.session != nil
+        proSheet = nil
+        activity.refreshProProtection()
+    }
+
+    func refreshProEntitlement(force: Bool = false) async {
+        guard account.isCloud, !account.offline, let session=account.session, !session.isExpired, let proClient else {
+            invalidateProVerification()
+            return
+        }
+        let id=session.account.id.lowercased()
+        if proEntitlement?.accountID != id { proEntitlement=nil; proLastChecked = .distantPast }
+        if proLoading && proRequestedToken==session.token {return}
+        if !force && proRequestedToken==session.token && Date().timeIntervalSince(proLastChecked)<60 {return}
+        proRefreshGeneration += 1
+        let generation=proRefreshGeneration
+        proRequestedToken=session.token; proLoading=true;proVerificationFailed=false
+        defer {
+            if proRefreshGeneration == generation {
+                proLoading = false
+                if !hasPro { proSheet = nil }
+                activity.refreshProProtection()
+            }
+        }
+        do {
+            let result=try await proClient.fetch(session:session)
+            guard proRefreshGeneration == generation,account.session?.token==session.token,account.session?.account.id.lowercased()==id else {return}
+            proEntitlement=result;proVerificationFailed=false;proLastChecked = .now
+        } catch {
+            guard proRefreshGeneration == generation,account.session?.token==session.token else {return}
+            proEntitlement=nil;proVerificationFailed=true;proLastChecked = .now
+        }
+    }
+
     @Published private(set) var accountSyncEnabled = false
     @Published private(set) var accountSyncStatus: AccountSyncStatus = .disabled
     @Published private(set) var accountSyncLastSync: Date?
     @Published private(set) var accountSyncConflictCount = 0
-    private var activeSyncScope: SyncScope?
+    // A reopened workspace must never accept drafts from its previous lifetime.
+    private(set) var proWorkspaceGeneration = UUID()
+    private var activeSyncScope: SyncScope? {
+        didSet {
+            guard oldValue != activeSyncScope else { return }
+            cancelProfileSync()
+            proWorkspaceGeneration = UUID()
+            proSheet = nil
+        }
+    }
+    struct ProfileSnapshot: Equatable {
+        let scope: SyncScope
+        let cache: ProfileCache
+    }
+    @Published private var loadedProfile: ProfileSnapshot?
+    private var profileTask: Task<Void,Never>?
+    private var profileGeneration = UUID()
+    private var profileScope: SyncScope? {
+        guard let session = account.session, let project = account.project else { return nil }
+        return SyncScope(project:project,session:session)
+    }
+    var profileSnapshot: ProfileSnapshot? {
+        guard let loadedProfile, loadedProfile.scope == profileScope else { return nil }
+        return loadedProfile
+    }
+    private(set) var profilePhoto: CGImage?
+    var displayedPhoto: CGImage? { (profileSnapshot == nil ? nil : profilePhoto) ?? account.avatar }
+    var displayedName: String? {
+        guard let identity = account.session?.account else { return nil }
+        return (profileSnapshot?.cache.local.value ?? ProfileCustomization()).displayed(using:identity).name
+    }
+    var displayedNickname: String? {
+        guard let identity=account.session?.account else{return nil}
+        let nick=(profileSnapshot?.cache.local.value ?? ProfileCustomization()).displayed(using:identity).nickname
+        return nick.isEmpty ? nil:"@"+nick
+    }
+    private func cancelProfileSync() {
+        profileGeneration = UUID()
+        profileTask?.cancel()
+        profileTask = nil
+    }
+    private func loadProfile() {
+        cancelProfileSync()
+        guard let scope = profileScope, let cache = ProfileCache.load(defaults,scope:scope) else {
+            profilePhoto = nil
+            loadedProfile = nil
+            return
+        }
+        profilePhoto = cache.local.value.image
+        loadedProfile = ProfileSnapshot(scope:scope,cache:cache)
+    }
+    private func persistProfile(_ cache: ProfileCache, scope: SyncScope) -> Bool {
+        guard scope == profileScope, (try? cache.save(defaults,scope:scope)) != nil else { return false }
+        profilePhoto = cache.local.value.image
+        loadedProfile = ProfileSnapshot(scope:scope,cache:cache)
+        return true
+    }
+    func saveProfile(_ value: ProfileCustomization, from original: ProfileSnapshot) -> Bool {
+        guard value.valid, profileSnapshot == original, original.cache.conflict == nil else { return false }
+        if value == original.cache.local.value { return true }
+        var cache = original.cache
+        cache.local.value = value
+        cache.dirty = true
+        guard persistProfile(cache,scope:original.scope) else { return false }
+        syncProfile()
+        return true
+    }
+    func resolveProfile(_ original: ProfileSnapshot, keepingLocal: Bool) -> Bool {
+        guard original == profileSnapshot, let remote = original.cache.conflict else { return false }
+        var cache = ProfileCache(local:remote)
+        if keepingLocal {
+            cache.local.value = original.cache.local.value
+            cache.dirty = true
+        }
+        guard persistProfile(cache,scope:original.scope) else { return false }
+        syncProfile()
+        return true
+    }
+    private func syncProfile() {
+        guard profileTask == nil, let sent = profileSnapshot, sent.cache.conflict == nil,
+              accountSyncEnabled, activeSyncScope == sent.scope, let client = syncClient,
+              let session = account.session, !account.offline, !session.isExpired else { return }
+        let generation = profileGeneration
+        profileTask = Task { [weak self] in
+            let response = try? await client.exchangeProfile(sent.cache,session:session)
+            guard let self, self.profileGeneration == generation else { return }
+            self.profileTask = nil
+            guard self.account.session?.token == session.token, self.activeSyncScope == sent.scope,
+                  self.accountSyncEnabled, let response, let current = self.profileSnapshot,
+                  current.scope == sent.scope else { return }
+            if current != sent && !sent.cache.dirty && response == sent.cache.local { self.syncProfile(); return }
+            var cache = current.cache
+            if current != sent && sent.cache.dirty && response.value == sent.cache.local.value {
+                // A second local edit arrived while the server acknowledged the first.
+                cache.local.revision = response.revision
+            } else {
+                do { try cache.receive(response) } catch { return }
+            }
+            if cache != current.cache { _ = self.persistProfile(cache,scope:sent.scope) }
+            if current != sent && cache.dirty && cache.conflict == nil { self.syncProfile() }
+        }
+    }
+
     private var syncClient: AccountSyncClient?
     private var syncTask: Task<Void, Never>?
     private var syncGeneration = 0
     private var syncDirty = false
     private var syncObservers = Set<AnyCancellable>()
-    private var pendingSyncConflict: (remote: [SyncKey: SyncRecord], keys: Set<SyncKey>)?
+    private var pendingSyncConflict: (remote: [SyncKey: SyncRecord], keys: Set<SyncKey>, dayRemote: [SyncKey: SyncRecord], dayKeys: Set<SyncKey>)?
+    private var syncDayBase: [SyncKey:SyncRecord] = [:]
+    private func dayEnvelopeKey(_ scope: SyncScope) -> String { "dayBook.workspace.v2." + scope.identifier }
+    // A value of the wrong type is damaged storage, not a missing workspace.
+    private func workspaceData(forKey key: String) throws -> Data? {
+        guard let value = defaults.object(forKey: key) else { return nil }
+        guard let bytes = value as? Data else { throw SyncFailure.invalid }
+        return bytes
+    }
+
+    private func readDayWorkspace(_ scope: SyncScope?) throws -> (DayBook,[SyncKey:SyncRecord]) {
+        let key = scope.map { "dayBook.v1.sync." + $0.identifier } ?? "dayBook.v1"
+        // Validate the original key too; do not silently discard a damaged
+        // local database on migration or switching identities.
+        let legacy = try workspaceData(forKey: key).map { try JSONDecoder().decode(DayBook.self,from:$0) }
+        if let scope, let bytes = try workspaceData(forKey: dayEnvelopeKey(scope)) {
+            guard bytes.count <= 16_000_000 else { throw SyncFailure.invalid }
+            let value=try JSONDecoder().decode(DayCloudEnvelope.self,from:bytes)
+            guard value.scope==scope.identifier, value.base.allSatisfy({ $0.kind.isDay }) else { throw SyncFailure.invalid }
+            return (value.day,try SyncCodec.map(value.base,remote:true))
+        }
+        return (legacy ?? DayBook(),[:])
+    }
+    private func persistDayWorkspace(_ book: DayBook, base: [SyncKey:SyncRecord], scope: SyncScope?) throws {
+        let legacy=try JSONEncoder().encode(book)
+        if let scope {
+            let value=DayCloudEnvelope(scope:scope.identifier,day:book,base:Array(base.values))
+            let bytes=try JSONEncoder().encode(value)
+            guard bytes.count <= 16_000_000 else { throw SyncFailure.invalid }
+            defaults.set(bytes,forKey:dayEnvelopeKey(scope))
+            defaults.set(legacy,forKey:"dayBook.v1.sync."+scope.identifier)
+        } else { defaults.set(legacy,forKey:"dayBook.v1") }
+    }
+    private func saveDayWorkspace() throws { try persistDayWorkspace(day,base:syncDayBase,scope:activeSyncScope) }
+    private func applyDayWorkspace(_ desired: [SyncKey:SyncRecord], remote: [SyncKey:SyncRecord], scope: SyncScope) throws {
+        let book=try DayCloudCodec.apply(desired,to:day)
+        // Encode/checkpoint first; a failed write must not replace in-memory
+        // state. Envelope contains both local records and server revisions.
+        try persistDayWorkspace(book,base:remote,scope:scope)
+        syncDayBase=remote
+        day=book
+    }
     private var syncTimer: Timer?
-    private var syncDayKey: String { activeSyncScope.map { "dayBook.v1.sync." + $0.identifier } ?? "dayBook.v1" }
     private var guestStorageURL: URL? { databaseURL ?? (try? FocusStore.defaultURL()) }
 
     init(defaults: UserDefaults = .standard, storageURL: URL? = nil, resourceBundle: Bundle = .main,
          accountConfiguration: AccountConfiguration? = .development(ProcessInfo.processInfo.environment),
          supabaseProject: SupabaseProject? = .configured(ProcessInfo.processInfo.environment),
          cloudClient: SupabaseAuthClient? = nil, accountSessionStore: AccountSessionStore? = nil,
-         accountAvatarClient: TelegramAvatarClient? = nil, accountSyncClient: AccountSyncClient? = nil) {
+         accountAvatarClient: TelegramAvatarClient? = nil, accountSyncClient: AccountSyncClient? = nil,
+         proEntitlementClient: ProEntitlementClient? = nil, activityTracker: ActivityTracker? = nil) {
         account = AccountController(configuration: accountConfiguration, project: supabaseProject,
                                     cloudClient: cloudClient, sessionStore: accountSessionStore, avatarClient: accountAvatarClient)
         self.resourceBundle = resourceBundle
         self.syncClient = supabaseProject.map { accountSyncClient ?? AccountSyncClient(project: $0) }
+        // Test/preview authentication transport must never hit a real project.
+        self.proClient = proEntitlementClient ?? (cloudClient == nil ? supabaseProject.map { ProEntitlementClient(project:$0) } : nil)
         accountBrandImage = resourceBundle.url(forResource: "AppIconLight", withExtension: "png")
             .flatMap { NSImage(contentsOf: $0) }
         self.databaseURL = storageURL
@@ -279,15 +514,16 @@ final class AppState: ObservableObject {
         let data = resourceBundle.url(forResource: "day", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
         let catalog = data.flatMap { try? decoder.decode(DayCatalog.self, from: $0) }
         self.catalog = catalog ?? DayCatalog(labels: [:], items: [])
-        let saved = defaults.data(forKey: "dayBook.v1")
-        let book = saved.flatMap { try? decoder.decode(DayBook.self, from: $0) }
+        let saved = defaults.object(forKey: "dayBook.v1")
+        let book = (saved as? Data).flatMap { try? decoder.decode(DayBook.self, from: $0) }
         self.day = book ?? DayBook()
         self.dayError = catalog == nil || (saved != nil && book == nil)
         let activityURL = (storageURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Focuselle/focuselle.sqlite"))
             .deletingLastPathComponent().appendingPathComponent("activity-summary.json")
         browser = BrowserActivity(defaults: defaults, root: activityURL.deletingLastPathComponent())
-        activity = ActivityTracker(defaults: defaults, url: activityURL)
+        activity = activityTracker ?? ActivityTracker(defaults: defaults, url: activityURL)
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
+        systemTransitionSounds = defaults.object(forKey:"systemTransitionSounds") as? Bool ?? true
         autoAdvance = defaults.object(forKey: "autoAdvance") as? Bool ?? true
         let savedStyle = defaults.string(forKey: "visualStyle") ?? "focuselle"
         visualStyle = VisualStyle(rawValue: savedStyle == "olive" ? "classic" : savedStyle) ?? .focuselle
@@ -321,6 +557,14 @@ final class AppState: ObservableObject {
         }
         browser.setActivityEnabled(activity.enabled)
         activity.browserSnapshot = { [weak self] id, date in self?.browser.snapshot(for: id, at: date) }
+        activity.proProtectionContext = { [weak self] in
+            guard let self, let session=self.account.session else { return nil }
+            let now = Date()
+            let activityFocused = self.day.active.map { $0.start <= now && now < $0.end } ?? false
+            return ProProtectionContext(accountID:session.account.id,entitled:self.hasPro,
+                 focused:(self.timer.isRunning && self.timer.phase == .focus) || activityFocused,
+                 activityCategory:activityFocused ? self.day.active?.item.category : nil)
+        }
         activity.trackingChanged = { [weak self] value in self?.browser.setActivityEnabled(value) }
         activity.goalAccrual = { [weak self] intervals in self?.recordGoalActivity(intervals) }
         activity.goalDataRemoval = { [weak self] id in
@@ -350,10 +594,32 @@ final class AppState: ObservableObject {
         activity.notificationTestText = { [weak self] in
             ("Focuselle", self?.text("activityNotificationTestBody") ?? "Focuselle")
         }
-        account.$session.sink { [weak self] _ in Task { @MainActor in self?.reconcileAccountSync() } }.store(in: &syncObservers)
+        // Invalidate synchronously so reconnecting with the same token cannot
+        // revive a pre-disconnect grant or accept a late response.
+        account.$offline.removeDuplicates().dropFirst().sink { [weak self] offline in
+            if offline {
+                self?.invalidateProVerification()
+            } else {
+                Task { @MainActor in
+                    guard let self, self.account.session != nil else { return }
+                    await self.refreshProEntitlement(force: true)
+                }
+            }
+        }.store(in: &syncObservers)
+        loadProfile()
+        account.$session.sink { [weak self] _ in Task { @MainActor in
+            guard let self else { return }
+            self.loadProfile()
+            self.reconcileAccountSync()
+            await self.refreshProEntitlement(force:true)
+        } }.store(in: &syncObservers)
         account.$busy.sink { [weak self] _ in Task { @MainActor in self?.reconcileAccountSync() } }.store(in: &syncObservers)
         let syncPoll = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.syncAccountNow() }
+            Task { @MainActor in
+                guard let self else {return}
+                self.syncAccountNow()
+                await self.refreshProEntitlement()
+            }
         }
         syncTimer = syncPoll
         RunLoop.main.add(syncPoll, forMode: .common)
@@ -377,6 +643,8 @@ final class AppState: ObservableObject {
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
+        if key == "reviewed" { return language == "ru" ? "Отмечено" : "Reviewed" }
+        if key == "dayMissed" { return language == "ru" ? "Не отмечено" : "Unmarked" }
         if catalog.labels[key] != nil { return catalog.text(key, language) }
         guard let path = resourceBundle.path(forResource: language, ofType: "lproj"),
               let bundle = Bundle(path: path) else {
@@ -465,6 +733,13 @@ final class AppState: ObservableObject {
     }
 
     private func tick() {
+        // Expiration must also update idle windows between network polls.
+        if proEntitlement?.status == .active && !proVerified {
+            proEntitlement = nil
+            proVerificationFailed = true
+            proSheet = nil
+            activity.refreshProProtection()
+        }
         guard timer.isRunning, storageReady else { return }
         perform {
             if try controller?.refresh(now: ProcessInfo.processInfo.systemUptime, date: Date(), autoAdvance: autoAdvance) == true {
@@ -477,8 +752,11 @@ final class AppState: ObservableObject {
 
     func previewTransitionSound(for phase: FocusTimer.Phase) {
         transitionSound?.stop()
-        transitionSound = NSSound(named: NSSound.Name(phase == .focus ? "Glass" : "Ping"))
-        if let transitionSound { transitionSound.play() } else { NSSound.beep() }
+        let url=resourceBundle.url(forResource:phase.transitionCueName,withExtension:"wav",subdirectory:"Sounds")
+        let custom=url.flatMap { NSSound(contentsOf:$0,byReference:false) }
+        let nativeURL=URL(fileURLWithPath:"/System/Library/Sounds").appendingPathComponent(phase.systemTransitionCueName+".aiff")
+        transitionSound=systemTransitionSounds ? (NSSound(contentsOf:nativeURL,byReference:true) ?? custom):custom
+        transitionSound?.play()
     }
 
     private func playTransitionSound() {
@@ -539,6 +817,23 @@ final class AppState: ObservableObject {
         guard !dayError else { return false }
         lastActivityResult = entry
         if goalID != nil { refreshGoalPlanAfterActivity(on: now) }
+        return true
+    }
+
+    @discardableResult
+    func reviewActivities(_ changes: [ReviewChange], workspace: UUID, now: Date = .now) -> Bool {
+        guard workspace == proWorkspaceGeneration, storageReady, !dayError, pendingSyncConflict == nil,
+              let next = day.reviewing(changes, now: now),
+              let first = changes.first, let date = LocalDay.date(first.plan.day) else { return false }
+        do {
+            if activeSyncScope != nil { _ = try DayCloudCodec.snapshot(next) }
+            try persistDayWorkspace(next, base: syncDayBase, scope: activeSyncScope)
+        } catch { return false }
+        day = next
+        if let planID = lastActivityResult?.planID, changes.contains(where: { $0.plan.id == planID }) {
+            lastActivityResult = nil
+        }
+        refreshGoalPlanAfterActivity(on: date)
         return true
     }
 
@@ -780,7 +1075,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func pauseAndSave() {
+    func pauseAndSave() {
         guard controller != nil else { return }
         perform { try controller?.pause(now: ProcessInfo.processInfo.systemUptime, date: Date()); try refreshDailyGoalPlans() }
     }
@@ -793,10 +1088,10 @@ final class AppState: ObservableObject {
             try opened.pruneGoalActivity(now: Date())
             let restored = try SessionController(store: opened)
             if controller == nil && storageError != nil {
-                let raw = defaults.data(forKey: syncDayKey)
-                let decoded = raw.flatMap { try? JSONDecoder().decode(DayBook.self, from: $0) }
-                dayError = catalog.items.isEmpty || (raw != nil && decoded == nil)
-                day = decoded ?? DayBook()
+                let recovered = try? readDayWorkspace(activeSyncScope)
+                dayError = catalog.items.isEmpty || recovered == nil
+                syncDayBase = recovered?.1 ?? [:]
+                day = recovered?.0 ?? DayBook()
                 profileVisitDays = try activeSyncScope.map { try opened.syncVisits($0) } ?? Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
             }
             store = opened
@@ -859,9 +1154,8 @@ final class AppState: ObservableObject {
         do {
             // Reject a corrupted account-local DayBook before even copying
             // guest records into its cache (which remains untouched).
-            if let bytes = defaults.data(forKey: "dayBook.v1.sync." + scope.identifier) {
-                _ = try JSONDecoder().decode(DayBook.self, from: bytes)
-            }
+            let (accountDay, dayBase) = try readDayWorkspace(scope)
+            let importedDay = importExisting ? try DayCloudCodec.union(day, accountDay) : accountDay
             let target = try FocusStore(url: scope.databaseURL(near: guestURL))
             try target.prepareAccountSync(scope)
             if importExisting {
@@ -875,6 +1169,7 @@ final class AppState: ObservableObject {
                 }
                 try target.applyAccountSync(targetRecords, remote: target.syncBase(scope), scope: scope)
             }
+            if importExisting { try persistDayWorkspace(importedDay,base:dayBase,scope:scope) }
             try switchAccountStorage(scope: scope, opened: target)
             defaults.set(true, forKey: syncEnabledKey(scope))
             accountSyncEnabled = true; accountSyncStatus = .idle
@@ -931,10 +1226,7 @@ final class AppState: ObservableObject {
         // Prepare the next scope before touching the current one. Pause and save
         // the previous timer so logout never moves it across identities.
         let nextController = try SessionController(store: opened)
-        let key = scope.map { "dayBook.v1.sync." + $0.identifier } ?? "dayBook.v1"
-        let bytes = defaults.data(forKey: key)
-        let nextDay: DayBook
-        if let bytes { nextDay = try JSONDecoder().decode(DayBook.self, from: bytes) } else { nextDay = DayBook() }
+        let (nextDay, nextDayBase) = try readDayWorkspace(scope)
         let nextVisits = try scope.map { try opened.syncVisits($0) } ?? Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
         let nextTasks = try opened.tasks(), nextGoals = try opened.goals(), nextSessions = try opened.sessions()
         let nextPresets = try opened.presets(), nextActivity = try opened.goalActivity(), nextPlans = try opened.dailyGoalPlans()
@@ -942,6 +1234,7 @@ final class AppState: ObservableObject {
         if let controller { try controller.pause(now: ProcessInfo.processInfo.systemUptime, date: Date()) }
         cancelAccountExchange()
         activeSyncScope = scope
+        syncDayBase = nextDayBase
         accountSyncEnabled = scope != nil; accountSyncLastSync = nil; accountSyncConflictCount = 0
         store = opened; controller = nextController
         // day.didSet writes to the new scoped key only.
@@ -966,7 +1259,7 @@ final class AppState: ObservableObject {
         } catch {
             // Fail closed after sign-out instead of leaving private account data
             // visible. The account cache and guest file remain untouched on disk.
-            activeSyncScope = nil; accountSyncEnabled = false; accountSyncStatus = .localFailure
+            activeSyncScope = nil; syncDayBase = [:]; accountSyncEnabled = false; accountSyncStatus = .localFailure
             store = nil; controller = nil; dayError = true; day = DayBook()
             goals = []; tasks = []; sessions = []; presets = []; goalActivity = []; dailyGoalPlans = []; profileVisitDays = []
             currentTaskID = nil; currentTaskTitle = nil; currentGoalID = nil; currentGoalTitle = nil
@@ -983,6 +1276,8 @@ final class AppState: ObservableObject {
               !account.busy, !dayError, !hasOpenInterval, day.active == nil, pendingSyncConflict == nil, syncClient != nil else { return }
         syncDirty = true
         guard syncTask == nil else { return }
+        // Debounced edits are pending, not already synchronized.
+        accountSyncStatus = .syncing
         let generation = syncGeneration
         syncTask = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
@@ -991,46 +1286,82 @@ final class AppState: ObservableObject {
             await self.exchangeAccountRecords(scope: scope, generation: generation)
             guard self.syncGeneration == generation else { return }
             self.syncTask = nil
-            if self.syncDirty && self.accountSyncStatus == .synced { self.queueAccountSync() }
+            if self.syncDirty && self.accountSyncStatus == .syncing { self.queueAccountSync() }
         }
     }
     private func exchangeAccountRecords(scope: SyncScope, generation: Int) async {
         guard activeSyncScope == scope, let store, let client = syncClient, let session = account.session,
-              scope.accountID == session.account.id.lowercased(), !account.offline, !hasOpenInterval, day.active == nil else { return }
+              scope.accountID == session.account.id.lowercased(), !account.offline, !hasOpenInterval, day.active == nil else {
+            if activeSyncScope == scope && syncGeneration == generation { accountSyncStatus = account.offline ? .offline : .idle }
+            return
+        }
         accountSyncStatus = .syncing
         let sent: [SyncKey: SyncRecord]
         let base: [SyncKey: SyncRecord]
-        do { sent = try store.syncSnapshot(visits: store.syncVisits(scope)); base = try store.syncBase(scope) }
+        let daySent: [SyncKey:SyncRecord], dayBase: [SyncKey:SyncRecord]
+        do {
+            sent = try store.syncSnapshot(visits: store.syncVisits(scope)); base = try store.syncBase(scope)
+            daySent = try DayCloudCodec.snapshot(day); dayBase = syncDayBase
+        }
         catch { accountSyncStatus = .localFailure; return }
         do {
-            let response = try await client.exchange(SyncMerge.changes(local: sent, base: base), session: session)
+            let (response, version) = try await client.exchangeWorkspace(focus:SyncMerge.changes(local:sent,base:base),day:SyncMerge.changes(local:daySent,base:dayBase),session:session)
             guard !Task.isCancelled, syncGeneration == generation, activeSyncScope == scope,
                   account.session?.account.id.lowercased() == scope.accountID else { return }
             // The server may have committed; if a timer/activity started while
             // awaiting it, leave the base/local rows intact. A later idempotent
             // retry sees the same payload and safely advances the checkpoint.
             guard !hasOpenInterval, day.active == nil else { accountSyncStatus = .idle; return }
-            let remote = try SyncCodec.map(response.records, remote: true)
+            let remote = try SyncCodec.map(response.focus.records, remote: true)
+            var dayRemote = try SyncCodec.map(response.day.records, remote:true)
+            guard dayRemote.keys.allSatisfy(version.supports) else { throw SyncFailure.invalid }
+            // Older RPCs cannot acknowledge newer kinds. Preserve both the last
+            // revision and edits made offline until a capable server responds.
+            for (key, row) in dayBase where !version.supports(key) { dayRemote[key] = row }
             // Refuse a truncated/rolled-back snapshot; every previously observed
             // tombstone is durable and revisions must never move backward.
             for (key, previous) in base {
                 guard let next = remote[key], next.revision >= previous.revision,
-                      next.revision != previous.revision || next.payload == previous.payload else { throw SyncFailure.invalid }
+                      next.revision != previous.revision || SyncCodec.same(next.payload, previous.payload) else { throw SyncFailure.invalid }
+            }
+            for (key, previous) in dayBase {
+                guard let next=dayRemote[key], next.revision>=previous.revision,
+                      next.revision != previous.revision || SyncCodec.same(next.payload,previous.payload) else { throw SyncFailure.invalid }
             }
             let current = try store.syncSnapshot(visits: store.syncVisits(scope))
+            let dayCurrent=try DayCloudCodec.snapshot(day)
+            var dayDesired=SyncMerge.merge(sent:daySent,current:dayCurrent,latest:dayRemote)
+            for key in Set(dayRemote.keys).union(dayCurrent.keys) where !version.supports(key) {
+                dayDesired[key] = dayCurrent[key]
+            }
             let desired = SyncMerge.merge(sent: sent, current: current, latest: remote)
             let dependency = try SyncMerge.dependencyConflicts(base: base, current: current, desired: desired)
-            let conflicts = Set(response.conflicts).union(SyncMerge.concurrentConflicts(sent: sent, current: current, latest: remote)).union(dependency)
-            if !conflicts.isEmpty {
-                pendingSyncConflict = (remote, conflicts); accountSyncConflictCount = conflicts.count
+            let conflicts = Set(response.focus.conflicts).union(SyncMerge.concurrentConflicts(sent: sent, current: current, latest: remote)).union(dependency)
+            let dayConflicts = Set(response.day.conflicts).union(SyncMerge.concurrentConflicts(sent:daySent,current:dayCurrent,latest:dayRemote).filter(version.supports))
+            if !conflicts.isEmpty || !dayConflicts.isEmpty {
+                pendingSyncConflict = (remote, conflicts,dayRemote,dayConflicts); accountSyncConflictCount = conflicts.count+dayConflicts.count
                 accountSyncStatus = .conflict; return
             }
             try store.applyAccountSync(desired, remote: remote, scope: scope)
+            try applyDayWorkspace(dayDesired,remote:dayRemote,scope:scope)
             profileVisitDays = try store.syncVisits(scope)
-            try reload(); sync(); accountSyncLastSync = .now; accountSyncStatus = .synced
+            try reload(); sync()
             // Only another exchange when edits were made while we awaited the
             // server or FK normalization produced new local edits.
-            syncDirty = !SyncMerge.changes(local: try store.syncSnapshot(visits: profileVisitDays), base: remote).isEmpty
+            let pendingDay = try SyncMerge.changes(local: DayCloudCodec.snapshot(day), base: dayRemote)
+            syncDirty = try (!SyncMerge.changes(local: store.syncSnapshot(visits: profileVisitDays), base: remote).isEmpty ||
+                pendingDay.contains { version.supports($0.key) })
+            if syncDirty {
+                accountSyncStatus = .syncing
+            } else if !pendingDay.isEmpty {
+                // Older servers cannot acknowledge these changes. Retry on
+                // the next scheduled exchange, without a tight retry loop.
+                accountSyncStatus = .idle
+            } else {
+                accountSyncLastSync = .now
+                accountSyncStatus = .synced
+                syncProfile()
+            }
         } catch is CancellationError { return }
         catch {
             guard syncGeneration == generation, activeSyncScope == scope else { return }
@@ -1048,12 +1379,21 @@ final class AppState: ObservableObject {
             let local = try store.syncSnapshot(visits: store.syncVisits(scope)), base = try store.syncBase(scope)
             var desired = local
             for key in Set(local.keys).union(base.keys).union(conflict.remote.keys) {
-                let edited = local[key]?.payload != base[key]?.payload
+                let edited = !SyncCodec.same(local[key]?.payload, base[key]?.payload)
                 if conflict.keys.contains(key) ? keepingLocal : edited { continue }
                 if let row = conflict.remote[key], row.payload != nil { desired[key] = row }
                 else { desired.removeValue(forKey: key) }
             }
+            let dayLocal=try DayCloudCodec.snapshot(day)
+            let related = try DayCloudCodec.completionKeys(for: conflict.dayKeys, local: dayLocal, remote: conflict.dayRemote)
+            var dayDesired=dayLocal
+            for key in Set(dayLocal.keys).union(syncDayBase.keys).union(conflict.dayRemote.keys) {
+                let edited = !SyncCodec.same(dayLocal[key]?.payload,syncDayBase[key]?.payload)
+                if related.contains(key) ? keepingLocal : edited { continue }
+                if let row=conflict.dayRemote[key], row.payload != nil { dayDesired[key]=row } else { dayDesired.removeValue(forKey:key) }
+            }
             try store.applyAccountSync(desired, remote: conflict.remote, scope: scope)
+            try applyDayWorkspace(dayDesired,remote:conflict.dayRemote,scope:scope)
             pendingSyncConflict = nil; accountSyncConflictCount = 0; accountSyncStatus = .idle
             profileVisitDays = try store.syncVisits(scope); try reload(); sync(); queueAccountSync(delay: .zero)
             return true
@@ -1063,6 +1403,9 @@ final class AppState: ObservableObject {
     private func sync() {
         guard let controller else { return }
         timer = controller.timer
+        // Refresh on pause/resume and phase changes, including expiration
+        // between polls. Unchanged contexts do not sample the foreground app.
+        activity.refreshProProtection()
         workMinutes = controller.active.workMinutes
         restMinutes = controller.active.restMinutes
         restoredSession = controller.wasRestored

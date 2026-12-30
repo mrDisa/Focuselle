@@ -5,6 +5,14 @@
     <link>https://mrdisa.github.io/Focuselle/</link>
     <description>Focuselle updates</description>
     <item>
+      <title>Focuselle 1.1.4</title>
+      <pubDate>Wed, 30 Dec 2026 21:50:06 GMT</pubDate>
+      <sparkle:version>13</sparkle:version>
+      <sparkle:shortVersionString>1.1.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/mrDisa/Focuselle/releases/download/v1.1.4/Focuselle-1.1.4-arm64.zip" length="10130167" type="application/octet-stream" sparkle:edSignature="/wvPCzscE5N8su5BCfG7LAAdO5mjTXrx98LO+ipYYgZfkg5n0NljpTfIbN4LJQS9uvLLwTVVu/k3wtvy6i95DA==" />
+    </item>
+    <item>
       <title>Focuselle 1.1.3</title>
       <pubDate>Mon, 28 Dec 2026 20:28:20 GMT</pubDate>
       <sparkle:version>12</sparkle:version>

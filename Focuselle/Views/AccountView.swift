@@ -1,5 +1,6 @@
 import SwiftUI
 import AuthenticationServices
+import UniformTypeIdentifiers
 
 private typealias AccountViewState<Value> = SwiftUI.State<Value>
 
@@ -47,7 +48,7 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if !(authPage && (showEmail || account.confirmationEmail != nil) && account.session == nil) {
                     HStack(alignment: .top, spacing: 12) {
-                    ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 38)
+                    ProfileAvatar(identity: account.session?.account, image: state.displayedPhoto, palette: palette, size: 38, displayName: state.displayedName)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(state.text(titleKey)).font(.system(size: 16, weight: .semibold))
                         Text(state.text(detailKey)).font(.callout).foregroundStyle(palette.secondary)
@@ -396,6 +397,8 @@ struct AccountProfilePage: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
     let palette: FocusPalette
+    @AccountViewState private var editing: AppState.ProfileSnapshot?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccountViewState<Bool> private var showSyncSetup = false
     @AccountViewState<Bool> private var showSyncDisable = false
     @AccountViewState<Bool> private var showSyncConflict = false
@@ -414,6 +417,31 @@ struct AccountProfilePage: View {
     }
 
     var body: some View {
+        ZStack {
+            if let editing, editing.scope == state.profileSnapshot?.scope {
+                ProfileEditor(state:state,palette:palette,original:editing) { setEditing(nil) }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+                    .background(palette.background)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with:.offset(x:16)))
+                    .zIndex(1)
+            } else {
+                overview
+                    .transition(reduceMotion ? .identity : .opacity.combined(with:.offset(x:-8)))
+                    .zIndex(0)
+            }
+        }
+        .clipped()
+        .onChange(of:state.profileSnapshot?.scope) { _,_ in
+            // Never animate a previous account's profile over the next account.
+            editing = nil
+        }
+    }
+
+    private func setEditing(_ value:AppState.ProfileSnapshot?) {
+        withAnimation(reduceMotion ? nil : .focuselle(0.26)) { editing=value }
+    }
+
+    private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Text(state.text("accountMenuProfile"))
@@ -421,6 +449,8 @@ struct AccountProfilePage: View {
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 0) {
                     identity
+                    Divider().padding(.vertical, 12)
+                    ProfilePlanRow(state: state, palette: palette)
                     if account.isCloud && account.session != nil {
                         Divider().padding(.vertical, 12)
                         syncPanel
@@ -474,18 +504,35 @@ struct AccountProfilePage: View {
 
     private var identity: some View {
         HStack(spacing: 14) {
-            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 50)
+            ProfileAvatar(identity: account.session?.account, image: state.displayedPhoto, palette: palette, size: 50, displayName: state.displayedName)
             VStack(alignment: .leading, spacing: 4) {
-                Text(account.session?.account.username ?? state.text("accountMenuGuest"))
-                    .font(.system(size: 19, weight: .semibold))
+                HStack(spacing:8) {
+                    Text(state.displayedName ?? state.text("accountMenuGuest"))
+                        .font(.system(size:19,weight:.semibold))
+                }
                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                if let nick = state.displayedNickname { Text(nick).foregroundStyle(palette.secondary).lineLimit(1) }
                 Text(providerLabel)
                     .font(.system(size: 12)).foregroundStyle(palette.secondary)
                 if account.offline {
                     Text(state.text("accountOffline")).font(.caption).foregroundStyle(palette.secondary)
                 }
+                if let profile=state.profileSnapshot,profile.cache.dirty && profile.cache.conflict == nil {
+                    Text(state.language == "ru" ? "На этом Mac":"On this Mac").font(.caption).foregroundStyle(palette.secondary)
+                }
             }
             Spacer(minLength: 0)
+            if let profile=state.profileSnapshot {
+                let title=profile.cache.conflict == nil
+                    ? (state.language == "ru" ? "Изменить профиль":"Edit profile")
+                    : (state.language == "ru" ? "Сравнить версии":"Compare versions")
+                Button {setEditing(profile)} label:{
+                    Image(systemName:profile.cache.conflict == nil ? "square.and.pencil":"arrow.triangle.branch")
+                        .font(.system(size:16,weight:.medium))
+                        .frame(width:36,height:36)
+                }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                  .accessibilityLabel(title).help(title)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -495,7 +542,7 @@ struct AccountProfilePage: View {
         case .disabled: "profileSyncOff"
         case .idle: "profileSyncPending"
         case .syncing: "profileSyncBusy"
-        case .synced: state.tasks.isEmpty && state.goals.isEmpty && state.sessions.isEmpty ? "profileSyncEmpty" : "profileSyncReady"
+        case .synced: state.tasks.isEmpty && state.goals.isEmpty && state.sessions.isEmpty && (state.day.activityPlans ?? []).isEmpty && state.day.history.isEmpty && (state.day.habitIDs ?? []).isEmpty ? "profileSyncEmpty" : "profileSyncReady"
         case .offline: "profileSyncOffline"
         case .conflict: "profileSyncConflictTitle"
         case .unavailable: "profileSyncUnavailable"
@@ -884,13 +931,142 @@ enum ProfileMenuEntry: CaseIterable {
     }
 }
 
-/// The avatar deliberately uses only the authenticated username already available
-/// from the account service. It never consults macOS contacts or profile photos.
+struct ProfileEditor: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var account: AccountController
+    let palette: FocusPalette
+    let original: AppState.ProfileSnapshot
+    let dismiss: () -> Void
+    @AccountViewState private var draft: ProfileCustomization
+    @AccountViewState private var issue = false
+    @AccountViewState private var picker = false
+    private var ru: Bool { state.language == "ru" }
+    private var telegram: Bool { TelegramLoginProvider.matches(account.session?.account.provider) }
+    private let defaults:ProfileCustomization
+    private let initialDraft:ProfileCustomization
+    @AccountViewState private var resetRequested=false
+    private var storedDraft:ProfileCustomization {draft.stored(against:defaults)}
+
+    init(state: AppState, palette: FocusPalette, original: AppState.ProfileSnapshot, dismiss: @escaping () -> Void) {
+        self.dismiss = dismiss
+        self.state = state
+        self.account = state.account
+        self.palette = palette
+        self.original = original
+        let identity=state.account.session?.account
+        defaults=ProfileCustomization().displayed(using:identity)
+        initialDraft=original.cache.local.value.displayed(using:identity)
+        _draft=AccountViewState(initialValue:initialDraft)
+    }
+
+    private func field(_ title: String, _ value: Binding<String>, nick: Bool = false) -> some View {
+        VStack(alignment:.leading,spacing:7) {
+            Text(title).font(.system(size:13,weight:.medium))
+            HStack(spacing:4) {
+                if nick { Text("@").foregroundStyle(palette.secondary) }
+                TextField("",text:value).textFieldStyle(.plain).accessibilityLabel(title)
+                    .onChange(of:value.wrappedValue) { _,input in
+                        if nick && input.hasPrefix("@") { value.wrappedValue = String(input.dropFirst()) }
+                    }
+            }.padding(.horizontal,12).frame(height:38)
+                .background(palette.panel,in:RoundedRectangle(cornerRadius:11))
+                .overlay(RoundedRectangle(cornerRadius:11).stroke(palette.border))
+        }
+    }
+
+    private func version(_ value: ProfileCustomization, local: Bool) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(local ? (ru ? "На этом Mac" : "On this Mac") : (ru ? "В облаке" : "In the cloud")).font(.headline)
+            HStack {
+                ProfileAvatar(identity: account.session?.account, image:value.image ?? account.avatar,
+                              palette:palette,size:42,displayName:value.name)
+                VStack(alignment:.leading) {
+                    let shown=value.displayed(using:account.session?.account)
+                    Text(shown.name)
+                    if !shown.nickname.isEmpty { Text("@"+shown.nickname).foregroundStyle(palette.secondary) }
+                }
+            }
+            Button(local ? (ru ? "Оставить мою версию" : "Keep my version") : (ru ? "Взять из облака" : "Use cloud version")) {
+                if state.resolveProfile(original,keepingLocal:local) { dismiss() }
+            }.buttonStyle(WorkspaceActionStyle(palette:palette))
+        }.padding(14).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:14)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:22) {
+                HStack {
+                    Text(ru ? "Изменить профиль" : "Edit profile")
+                        .font(.system(size:28,weight:.medium)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button {dismiss()} label:{ Image(systemName:"xmark").font(.system(size:13,weight:.semibold)).frame(width:32,height:32) }
+                        .buttonStyle(WorkspaceRowStyle(palette:palette)).foregroundStyle(palette.secondary)
+                        .keyboardShortcut(.cancelAction).accessibilityLabel(ru ? "Закрыть" : "Close")
+                }
+                VStack(alignment:.leading,spacing:18) {
+                    if state.profileSnapshot != original {
+                        Text(ru ? "Профиль изменился. Откройте редактор заново." : "Profile changed. Reopen the editor.")
+                    } else if let other = original.cache.conflict {
+                        Text(ru ? "Профиль изменён на двух устройствах. Выберите версию." : "Changes on two devices. Choose a version.")
+                        version(original.cache.local.value,local:true)
+                        version(other.value,local:false)
+                    } else {
+                        HStack(spacing:16) {
+                            ProfileAvatar(identity:account.session?.account,image:draft.image ?? account.avatar,
+                                          palette:palette,size:72,displayName:draft.name)
+                            VStack(alignment:.leading,spacing:7) {
+                                Button(ru ? "Выбрать фото" : "Choose photo") {picker=true}
+                                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
+                                if draft.photo != nil {
+                                    Button(telegram ? (ru ? "Вернуть фото Telegram" : "Restore Telegram photo")
+                                           : (ru ? "Убрать фото" : "Remove photo")) {draft.photo=nil;issue=false}
+                                        .buttonStyle(.plain).font(.callout)
+                                } else {
+                                    Text(ru ? "PNG или JPEG до 5 МБ" : "PNG or JPEG up to 5 MB").font(.caption).foregroundStyle(palette.secondary)
+                                }
+                            }
+                        }
+                        if issue {Text(ru ? "Не удалось открыть фото. Выберите PNG или JPEG до 5 МБ." : "Choose a valid PNG or JPEG up to 5 MB.").font(.caption)}
+                        Divider()
+                        field(ru ? "Отображаемое имя" : "Display name",$draft.name)
+                        field(ru ? "Никнейм" : "Nickname",$draft.nickname,nick:true)
+                        Text(ru ? "Имя до 60 символов. В нике до 32 латинских букв, цифр или знаков подчёркивания. Логин останется прежним."
+                                : "Name up to 60 characters. Nickname up to 32 letters (A–Z), digits or _. Sign-in stays the same.")
+                            .font(.caption).foregroundStyle(storedDraft.validText ? palette.secondary : palette.ink)
+                            .fixedSize(horizontal:false,vertical:true)
+                        Button(ru ? "Вернуть значения по умолчанию" : "Restore defaults") {draft=defaults;resetRequested=true;issue=false}
+                            .buttonStyle(.plain).font(.callout).foregroundStyle(palette.secondary)
+                        Divider()
+                        Button {
+                            if state.saveProfile(storedDraft,from:original) {dismiss()}
+                        } label:{
+                            Text(ru ? "Сохранить" : "Save").frame(minWidth:100)
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:38))
+                          .disabled(!storedDraft.validText || storedDraft==original.cache.local.value || (draft==initialDraft && !resetRequested))
+                          .frame(maxWidth:.infinity,alignment:.trailing)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+            .padding(.horizontal,28).padding(.vertical,24)
+            .frame(maxWidth:836,alignment:.leading).frame(maxWidth:.infinity)
+            .background(QuietScrollStyle())
+        }.foregroundStyle(palette.ink).background(palette.background)
+            .fileImporter(isPresented:$picker,allowedContentTypes:[.jpeg,.png]) { result in
+                guard case .success(let url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do { draft.photo = try ProfileCustomization.photo(from:url); issue = false }
+                catch { issue = true }
+            }
+    }
+}
+
 struct ProfileAvatar: View {
     let identity: AccountIdentity?
     var image: CGImage? = nil
     let palette: FocusPalette
     let size: CGFloat
+    var displayName: String? = nil
 
     static func initials(for username: String) -> String {
         let localPart = username.split(separator: "@", maxSplits: 1).first.map(String.init) ?? username
@@ -905,13 +1081,14 @@ struct ProfileAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(identity == nil ? palette.selected : palette.accent)
-            if TelegramLoginProvider.matches(identity?.provider), let image {
+            if identity != nil, let image {
                 Image(decorative: image, scale: 1)
                     .resizable().scaledToFill()
                     .frame(width: size, height: size)
                     .clipShape(Circle())
             } else if let identity {
-                Text(Self.initials(for: identity.username))
+                let name = displayName ?? ""
+                Text(Self.initials(for: name.isEmpty ? identity.username : name))
                     .font(.system(size: size * 0.39, weight: .semibold))
                     .foregroundStyle(palette.buttonInk)
                     .lineLimit(1)
@@ -936,16 +1113,22 @@ struct ProfileMenuButton: View {
         Button {
             menuOpen.toggle()
         } label: {
-            ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 31)
+            ProfileAvatar(identity: account.session?.account, image: state.displayedPhoto, palette: palette, size: 31, displayName: state.displayedName)
                 .frame(width: 40, height: 40)
                 .background(state.showsAccountProfile || state.screen == .settings || menuOpen ? palette.selected : .clear,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(alignment:.bottomTrailing) {
+                    if state.proVerified {
+                        Text("PRO").font(.system(size:7,weight:.bold)).padding(.horizontal,4).padding(.vertical,2)
+                            .background(palette.accent,in:Capsule()).foregroundStyle(palette.buttonInk)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceRowStyle(palette: palette))
         .help(state.text("accountMenuTitle"))
         .accessibilityLabel(state.text("accountMenuTitle"))
-        .accessibilityValue(account.session?.account.username ?? state.text("accountLocal"))
+        .accessibilityValue(state.displayedName ?? state.text("accountLocal"))
         .accessibilityAddTraits(state.showsAccountProfile || state.screen == .settings ? .isSelected : [])
     }
 }
@@ -990,13 +1173,14 @@ struct ProfileMenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
-                ProfileAvatar(identity: account.session?.account, image: account.avatar, palette: palette, size: 35)
+                ProfileAvatar(identity: account.session?.account, image: state.displayedPhoto, palette: palette, size: 35, displayName: state.displayedName)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(account.session?.account.username ?? state.text("accountMenuGuest"))
+                    Text(state.displayedName ?? state.text("accountMenuGuest"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    if let nick = state.displayedNickname { Text(nick).font(.caption).foregroundStyle(palette.secondary).lineLimit(1) }
                     Text(account.session.map { session in
                         account.offline ? state.text("accountOffline") :
                         TelegramLoginProvider.matches(session.account.provider) ? "Telegram" :

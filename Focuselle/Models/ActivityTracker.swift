@@ -62,6 +62,26 @@ struct SystemActivityNotificationClient: ActivityNotificationClient {
 @MainActor
 final class ActivityTracker: ObservableObject {
     var browserSnapshot: ((String, Date) -> BrowserDomainSnapshot?)?
+    /// Supplied by AppState. Never starts tracking; checked again on every enforcement decision.
+    var proProtectionContext: (() -> ProProtectionContext?)? { didSet { refreshProProtection() } }
+    @Published private(set) var proProtectionSettings: ProProtectionSettings?
+    @Published private(set) var proShieldActive = false
+    @Published private(set) var proBlockedDomain: String?
+    private var lastProProtectionContext: ProProtectionContext?
+    private struct ProExceptionKey: Hashable {
+        let bundleID: String
+        let host: String?
+
+        init(_ bundleID: String, _ match: ProProtectionMatch) {
+            self.bundleID = bundleID
+            switch match.rule {
+            case .application: host = nil
+            case .website(let domain): host = domain
+            }
+        }
+    }
+    private var proExceptions: [ProExceptionKey: Date] = [:]
+    private var lastProSample: ActivitySample?
     var trackingChanged: ((Bool) -> Void)?
     private var browserObserver: NSObjectProtocol?
     var goalAccrual: (([ActivityAccrual]) -> Void)?
@@ -223,6 +243,7 @@ final class ActivityTracker: ObservableObject {
         trackingChanged?(false)
         removeSources()
         ledger.stop()
+        lastProSample = nil; proExceptions.removeAll()
         releaseShield()
         clearReminder()
         save(wait: true)
@@ -237,6 +258,7 @@ final class ActivityTracker: ObservableObject {
         defaults.set(false, forKey: "activityEnabled")
         removeSources()
         ledger.stop()
+        lastProSample = nil; proExceptions.removeAll()
         releaseShield()
         clearReminder()
         status = "disabled"
@@ -251,6 +273,7 @@ final class ActivityTracker: ObservableObject {
         let sample = ActivitySample(date: value.date, uptime: value.uptime,
                                     status: value.bundleID.map { ledger.excluded.contains($0) } == true ? "excluded" : value.status,
                                     bundleID: value.bundleID.flatMap { ledger.excluded.contains($0) ? nil : $0 }, domain: domain?.domain, domainExpires: domain?.expires)
+        lastProSample = sample
         if let id = sample.bundleID { suggestCategory(for: id) }
         let intervals = ledger.advance(sample)
         if !intervals.isEmpty { goalAccrual?(intervals) }
@@ -260,6 +283,7 @@ final class ActivityTracker: ObservableObject {
     }
 
     func refresh(reminders: Bool = true) {
+        reconcileProProtectionContext()
         guard let sample = collectSample() else { return }
         let previousBlock = blockedAppID
         enforceLimit(sample)
@@ -284,10 +308,77 @@ final class ActivityTracker: ObservableObject {
         }
     }
 
+    /// Account changes and focus transitions cancel ephemeral exceptions immediately. No
+    /// settings from a previous account are carried forward; invalid data loads as disabled.
+    @discardableResult
+    private func reconcileProProtectionContext() -> Bool {
+        let context = proProtectionContext?()
+        let previous = lastProProtectionContext
+        guard previous != context else { return false }
+        let accountID = context?.canonicalID
+        let previousMode = previous.flatMap { proProtectionSettings?.activeMode(for: $0) }
+        lastProProtectionContext = context
+        if accountID != proProtectionSettings?.accountID {
+            proProtectionSettings = accountID.flatMap {
+                ProProtectionSettings.load(accountID: $0, defaults: defaults, protected: Self.protectedAppIDs)
+            }
+        }
+        let mode = context.flatMap { proProtectionSettings?.activeMode(for: $0) }
+        if previous?.canonicalID != accountID || previousMode != mode || context?.entitled != true || context?.focused != true {
+            proExceptions.removeAll()
+        }
+        return true
+    }
+
+    /// AppState may call this from timer ticks; unchanged context does not acquire another sample.
+    func refreshProProtection() {
+        guard reconcileProProtectionContext() else { return }
+        if enabled && !suspended && !error { refresh(reminders: false) }
+        else if proShieldActive { releaseShield() }
+    }
+
+    var proProtectionEntitled: Bool {
+        guard let context = proProtectionContext?(), let id = context.canonicalID else { return false }
+        return context.entitled && id == proProtectionSettings?.accountID
+    }
+
+    var proProtectionActiveMode: ProProtectionMode? {
+        guard enabled, !suspended, !error, let context = proProtectionContext?(), let settings = proProtectionSettings,
+              let mode = settings.activeMode(for: context), settings[mode].enabled else { return nil }
+        return mode
+    }
+
+    @discardableResult
+    func updateProProtection(accountID: String, _ change: (inout ProProtectionSettings) -> Void) -> Bool {
+        reconcileProProtectionContext()
+        guard proProtectionEntitled, let canonical = ProProtectionContext.canonical(accountID),
+              var settings = proProtectionSettings, settings.accountID == canonical,
+              let key = ProProtectionSettings.defaultsKey(forAccount: canonical) else { return false }
+        change(&settings)
+        settings = settings.sanitized(protected: Self.protectedAppIDs)
+        guard let data = try? JSONEncoder().encode(settings), data.count <= 96_000 else { return false }
+        defaults.set(data, forKey: key)
+        proProtectionSettings = settings
+        proExceptions.removeAll()
+        refresh(reminders: false)
+        return true
+    }
+
+    private func profileMatch(for id: String, at date: Date) -> ProProtectionMatch? {
+        ProProtectionPolicy.match(context: proProtectionContext?(), settings: proProtectionSettings,
+                                   tracked: enabled && !suspended && !error, bundleID: id,
+                                   sample: lastProSample, now: date, protected: Self.protectedAppIDs,
+                                   excluded: ledger.excluded)
+    }
+
     func restrictionState(for id: String, at date: Date) -> AppRestrictionState {
         guard enabled, !suspended, !error else { return .init(reason: .inactive) }
         guard !Self.protectedAppIDs.contains(id) else { return .init(reason: .available) }
-        return ledger.restrictionState(for: id, at: date)
+        let base = ledger.restrictionState(for: id, at: date)
+        let match = profileMatch(for: id, at: date)
+        return ProProtectionPolicy.decision(base: base, match: match, now: date,
+                                            pausedUntil: ledger.restrictionsPausedUntil,
+                                            proExceptionUntil: match.flatMap { proExceptions[ProExceptionKey(id, $0)] })
     }
 
     func isLimited(_ id: String, at date: Date) -> Bool { restrictionState(for: id, at: date).isBlocked }
@@ -304,12 +395,25 @@ final class ActivityTracker: ObservableObject {
     }
 
     func allowTemporarily(_ allow: Bool, for id: String, at date: Date = Date()) {
-        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id),
-              ledger.dailyLimits[id] != nil || ledger.allowedWindows[id] != nil else { return }
-        ledger.restrictionExceptions[id] = allow ? date.addingTimeInterval(600) : nil
+        guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
+        reconcileProProtectionContext()
+        let base = ledger.restrictionState(for: id, at: date)
+        // A configured but unused Free limit must not turn a Pro-only
+        // exception into a persisted app-wide permission.
+        if base.reason == .available, let match = profileMatch(for: id, at: date) {
+            let key = ProExceptionKey(id, match)
+            proExceptions = proExceptions.filter { $0.value > date }
+            proExceptions[key] = allow ? date.addingTimeInterval(600) : nil
+        } else if ledger.dailyLimits[id] != nil || ledger.allowedWindows[id] != nil {
+            ledger.restrictionExceptions[id] = allow ? date.addingTimeInterval(600) : nil
+            if !allow { proExceptions = proExceptions.filter { $0.key.bundleID != id } }
+            clearReminder()
+            refresh()
+            save(wait: true)
+            return
+        } else { return }
         clearReminder()
         refresh()
-        save(wait: true)
     }
 
     func pauseRestrictions(_ pause: Bool, at date: Date = Date()) {
@@ -329,15 +433,28 @@ final class ActivityTracker: ObservableObject {
         if decision.isBlocked {
             // advance() settled the preceding interval. Never start another behind the shield.
             ledger.stop()
+            let pro = decision.reason == .proProfile
+            if proShieldActive != pro { proShieldActive = pro }
+            let domain: String?
+            if pro, case let .website(host)? = profileMatch(for: id, at: sample.date)?.rule { domain = host }
+            else { domain = nil }
+            if proBlockedDomain != domain { proBlockedDomain = domain }
             blockedAppID = id
             showLimitShield?(id)
         } else {
             releaseShield()
         }
-        scheduleRefresh(by: ledger.nextRestrictionCheck(for: sample, decision: decision))
+        var boundary = ledger.nextRestrictionCheck(for: sample, decision: decision)
+        // A stale browser snapshot must release its Pro-only shield on expiry.
+        if proShieldActive, proBlockedDomain != nil, let expires = sample.domainExpires {
+            boundary = min(boundary ?? expires, expires)
+        }
+        scheduleRefresh(by: boundary)
     }
 
     private func releaseShield() {
+        if proShieldActive { proShieldActive = false }
+        if proBlockedDomain != nil { proBlockedDomain = nil }
         guard blockedAppID != nil else { return }
         blockedAppID = nil
         showLimitShield?(nil)
@@ -536,6 +653,7 @@ final class ActivityTracker: ObservableObject {
         defaults.set(false, forKey: "activityEnabled")
         removeSources()
         ledger.stop()
+        lastProSample = nil; proExceptions.removeAll()
         releaseShield()
         clearReminder()
         status = "unavailable"
@@ -551,6 +669,7 @@ final class ActivityTracker: ObservableObject {
         removeSources()
         idleCache = nil
         ledger.stop()
+        lastProSample = nil; proExceptions.removeAll()
         releaseShield()
         clearReminder()
         if enabled { status = "sleep"; save(wait: true) }
@@ -582,7 +701,10 @@ final class ActivityTracker: ObservableObject {
     private func scheduleRefresh(by boundary: Date?) {
         guard systemEvents, enabled, !suspended else { return }
         let now = Date()
-        let deadline = boundary ?? .distantFuture
+        // A missed activation must not leave a protected app uncovered for
+        // the normal ten-second sampling interval. Never extend a Free deadline.
+        let retry = proProtectionActiveMode == nil ? Date.distantFuture : now.addingTimeInterval(1)
+        let deadline = min(boundary ?? .distantFuture, retry)
         // An activation or browser update must not postpone an existing poll.
         if let timer, timer.fireDate.addingTimeInterval(timer.tolerance) <= deadline { return }
         timer?.invalidate()

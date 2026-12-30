@@ -3,7 +3,17 @@ import Foundation
 /// Synced working records only. No passive browser/app history, app/site rules,
 /// credentials, or live timer state ever enter this protocol.
 struct SyncKey: Hashable, Codable {
-    enum Kind: String, Codable, CaseIterable { case task, subtask, goal, session, visit, goalDay }
+    enum Kind: String, Codable, CaseIterable {
+        case task, subtask, goal, session, visit, goalDay
+        case activity, plan, entry, habit, habitCheck, assignment, favorite, hidden, focusLink, proGoalPreference, proTemplate
+        var isPro: Bool { self == .proTemplate || self == .proGoalPreference }
+        var isDay: Bool {
+            switch self {
+            case .activity, .plan, .entry, .habit, .habitCheck, .assignment, .favorite, .hidden, .focusLink, .proTemplate, .proGoalPreference: return true
+            default: return false
+            }
+        }
+    }
     let kind: Kind
     let id: String
 }
@@ -17,6 +27,10 @@ struct SyncRecord: Codable, Equatable {
 struct SyncExchange: Codable {
     let records: [SyncRecord]
     let conflicts: [SyncKey]
+}
+struct WorkspaceExchange: Codable {
+    let focus: SyncExchange
+    let day: SyncExchange
 }
 enum AccountSyncStatus: Equatable {
     case disabled, idle, syncing, synced, offline, conflict, unavailable, localFailure
@@ -66,6 +80,14 @@ struct SyncCodec {
         }
         return result
     }
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        if a == b { return true }
+        guard let a, let b,
+              let leftObject = try? JSONSerialization.jsonObject(with: Data(a.utf8), options: .fragmentsAllowed),
+              let rightObject = try? JSONSerialization.jsonObject(with: Data(b.utf8), options: .fragmentsAllowed),
+              let left = leftObject as? NSObject else { return false }
+        return left.isEqual(rightObject)
+    }
     static func validate(_ key: SyncKey, _ raw: String) throws {
         func validID(_ value: String) -> Bool { UUID(uuidString: value) != nil }
         func day(_ value: String) -> Bool {
@@ -106,6 +128,8 @@ struct SyncCodec {
             let item = try decode(DailyGoalPlan.self, raw)
             guard key.id == item.day + "." + item.goalID, day(item.day), validID(item.goalID), title(item.title),
                   item.targetSeconds.isFinite, (0.000001...604800).contains(item.targetSeconds), item.seconds.isFinite, (0...60_000_000).contains(item.seconds) else { throw SyncFailure.invalid }
+        case .activity, .plan, .entry, .habit, .habitCheck, .assignment, .favorite, .hidden, .focusLink, .proTemplate, .proGoalPreference:
+            try DayCloudCodec.validate(key, raw)
         }
     }
 }
@@ -128,7 +152,7 @@ enum SyncMerge {
         Set(local.keys).union(base.keys).compactMap { key in
             if key.kind == .goalDay && String(key.id.prefix(10)) >= LocalDay.string(Date()) { return nil }
             let payload = local[key]?.payload
-            guard payload != base[key]?.payload else { return nil }
+            guard !SyncCodec.same(payload, base[key]?.payload) else { return nil }
             return SyncRecord(kind: key.kind, id: key.id, payload: payload, revision: base[key]?.revision ?? 0)
         }.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }
     }
@@ -136,7 +160,7 @@ enum SyncMerge {
         Set(Set(sent.keys).union(current.keys).union(latest.keys).filter { key in
             if key.kind == .goalDay && String(key.id.prefix(10)) >= LocalDay.string(Date()) { return false }
             let old = sent[key]?.payload, local = current[key]?.payload, remote = latest[key]?.payload
-            return local != old && remote != old && local != remote
+            return !SyncCodec.same(local, old) && !SyncCodec.same(remote, old) && !SyncCodec.same(local, remote)
         })
     }
     /// A remote task deletion also affects its subtasks and recorded references.
@@ -145,7 +169,7 @@ enum SyncMerge {
     /// must be part of the explicit conflict decision.
     static func dependencyConflicts(base: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord], desired: [SyncKey: SyncRecord]) throws -> Set<SyncKey> {
         var conflicts = Set<SyncKey>()
-        for (key, value) in current where value.payload != base[key]?.payload {
+        for (key, value) in current where !SyncCodec.same(value.payload, base[key]?.payload) {
             guard let raw = value.payload else { continue }
             let parents: [SyncKey]
             switch key.kind {
@@ -168,7 +192,7 @@ enum SyncMerge {
     static func merge(sent: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord],
                       latest: [SyncKey: SyncRecord]) -> [SyncKey: SyncRecord] {
         var result = current
-        for key in Set(sent.keys).union(current.keys).union(latest.keys) where sent[key]?.payload == current[key]?.payload {
+        for key in Set(sent.keys).union(current.keys).union(latest.keys) where SyncCodec.same(sent[key]?.payload, current[key]?.payload) {
             if let value = latest[key], value.payload != nil { result[key] = value }
             else { result.removeValue(forKey: key) }
         }
@@ -189,6 +213,91 @@ final class AccountSyncClient {
         network = URLSession(configuration: config, delegate: AccountRedirectGuard(), delegateQueue: nil)
     }
     deinit { network.invalidateAndCancel() }
+    func exchangeProfile(_ cache: ProfileCache, session: AccountSession) async throws -> ProfileVersion {
+        struct Input: Encodable { let expected: Int; let proposed: ProfileCustomization? }
+        let url = project.origin.appendingPathComponent("rest/v1/rpc/focuselle_profile_v1")
+        var request = URLRequest(url:url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer "+session.token,forHTTPHeaderField:"Authorization")
+        request.setValue(project.publicKey,forHTTPHeaderField:"apikey")
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.httpBody = try JSONEncoder().encode(Input(expected:cache.local.revision,proposed:cache.dirty ? cache.local.value : nil))
+        let (bytes,response) = try await network.bytes(for:request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url else { throw SyncFailure.invalid }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 150_000 else { throw SyncFailure.invalid }
+            data.append(byte)
+        }
+        let remote = try JSONDecoder().decode(ProfileVersion.self,from:data)
+        guard remote.revision >= cache.local.revision, remote.value.valid else { throw SyncFailure.invalid }
+        return remote
+    }
+    enum ProtocolVersion {
+        case focusOnly, workspace, proWorkspace
+        func supports(_ key: SyncKey) -> Bool {
+            switch self {
+            case .focusOnly: return !key.kind.isDay
+            case .workspace: return !key.kind.isPro
+            case .proWorkspace: return true
+            }
+        }
+    }
+    private struct MissingRPC: Error {}
+    func exchangeWorkspace(focus: [SyncRecord], day: [SyncRecord], session: AccountSession) async throws -> (WorkspaceExchange, ProtocolVersion) {
+        do {
+            return (try await workspaceRPC("focuselle_workspace_exchange_v3", focus, day, session), .proWorkspace)
+        } catch is MissingRPC {
+            try Task.checkCancellation()
+            do {
+                return (try await workspaceRPC("focuselle_workspace_exchange", focus, day.filter { !$0.kind.isPro }, session), .workspace)
+            } catch is MissingRPC {
+                try Task.checkCancellation()
+                let result = try await exchange(focus, session: session)
+                return (WorkspaceExchange(focus: result, day: SyncExchange(records: [], conflicts: [])), .focusOnly)
+            }
+        }
+    }
+    private func workspaceRPC(_ name: String, _ focus: [SyncRecord], _ day: [SyncRecord], _ session: AccountSession) async throws -> WorkspaceExchange {
+        guard focus.allSatisfy({ !$0.kind.isDay }), day.allSatisfy({ $0.kind.isDay }),
+              !session.isExpired, session.token.utf8.count <= 32_768, !session.token.isEmpty,
+              session.token.utf8.allSatisfy({ (33...126).contains($0) }) else { throw SyncFailure.unavailable }
+        _ = try SyncCodec.map(focus, remote: false); _ = try SyncCodec.map(day, remote: false)
+        let data = try JSONEncoder().encode(["focus_changes": focus, "day_changes": day])
+        guard data.count <= SyncCodec.maxExchangeBytes else { throw SyncFailure.invalid }
+        let url = project.origin.appendingPathComponent("rest/v1/rpc/" + name)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"; request.httpBody = data
+        request.setValue("Bearer " + session.token, forHTTPHeaderField: "Authorization")
+        request.setValue(project.publicKey, forHTTPHeaderField: "apikey")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let maxSize = 15_000_000
+        let (bytes, response) = try await network.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == url, [200,404].contains(http.statusCode),
+              http.mimeType == "application/json", response.expectedContentLength < 0 || response.expectedContentLength <= maxSize else {
+            bytes.task.cancel(); throw SyncFailure.unavailable
+        }
+        var body = Data()
+        for try await byte in bytes {
+            guard !Task.isCancelled, body.count < maxSize else { bytes.task.cancel(); throw SyncFailure.unavailable }
+            body.append(byte)
+        }
+        // Retry only when PostgREST explicitly reports a missing function.
+        if http.statusCode == 404 {
+            struct PostgRESTError: Decodable { let code: String }
+            guard (try? JSONDecoder().decode(PostgRESTError.self, from: body))?.code == "PGRST202" else { throw SyncFailure.unavailable }
+            throw MissingRPC()
+        }
+        let value = try JSONDecoder().decode(WorkspaceExchange.self, from: body)
+        for (exchange, changes, isDay) in [(value.focus,focus,false),(value.day,day,true)] {
+            _ = try SyncCodec.map(exchange.records, remote: true)
+            guard exchange.records.allSatisfy({ $0.kind.isDay == isDay }),
+                  Set(exchange.conflicts).isSubset(of: Set(changes.map(\.key))) else { throw SyncFailure.invalid }
+        }
+        return value
+    }
     func exchange(_ changes: [SyncRecord], session: AccountSession) async throws -> SyncExchange {
         guard !session.isExpired, session.token.utf8.count <= 32_768, !session.token.isEmpty,
               session.token.utf8.allSatisfy({ (33...126).contains($0) }), changes.count <= SyncCodec.maxRows else { throw SyncFailure.unavailable }
@@ -271,6 +380,7 @@ extension FocusStore {
     /// tracking preferences and history do not enter the payload. Apply all rows
     /// and the server revision checkpoint in the same SQLite transaction.
     func applyAccountSync(_ desired: [SyncKey: SyncRecord], remote: [SyncKey: SyncRecord], scope: SyncScope) throws {
+        guard desired.keys.allSatisfy({ !$0.kind.isDay }), remote.keys.allSatisfy({ !$0.kind.isDay }) else { throw SyncFailure.invalid }
         _ = try SyncCodec.map(Array(desired.values), remote: false)
         _ = try SyncCodec.map(Array(remote.values), remote: true)
         let baseData = try JSONEncoder().encode(remote.values.filter {
@@ -286,7 +396,9 @@ extension FocusStore {
                 let table: String = switch kind {
                 case .subtask: "subtasks"; case .session: "sessions"; case .task: "tasks"
                 case .goal: "goals"; case .visit: "account_sync_visits"; case .goalDay: "goal_day_plans"
+                default: ""
                 }
+                guard !table.isEmpty else { throw SyncFailure.invalid }
                 for key in old.keys where key.kind == kind && desired[key]?.payload == nil {
                     if kind == .goalDay {
                         guard let raw = old[key]?.payload else { throw SyncFailure.invalid }
@@ -340,5 +452,183 @@ extension FocusStore {
             }
             try database.execute("UPDATE account_sync_meta SET base=? WHERE singleton=1", [.text(String(decoding: baseData, as: UTF8.self))])
         }
+    }
+}
+
+// DayBook is its own versioned collection. The legacy v1 RPC never sees these
+// kinds. A durable account cache stores its records and checkpoint together.
+struct DayCloudEnvelope: Codable {
+    let scope: String
+    let day: DayBook
+    let base: [SyncRecord]
+}
+enum DayCloudCodec {
+    struct ID: Codable { let id: String }
+    struct Check: Codable { let id: String; let itemID: String; let day: String }
+    struct Assignment: Codable { let id: String; let goalID: String }
+    static func validID(_ id: String) -> Bool {
+        guard !id.isEmpty, id.utf8.count <= 128 else { return false }
+        return id.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }
+    }
+    static func validDay(_ value: String) -> Bool {
+        guard value.utf8.count == 10, let zone = TimeZone(secondsFromGMT: 0),
+              let date = LocalDay.date(value, timeZone: zone) else { return false }
+        return LocalDay.string(date, timeZone: zone) == value
+    }
+    static func validDate(_ date: Date) -> Bool {
+        (-2_208_988_800...7_258_118_400).contains(date.timeIntervalSince1970)
+    }
+    static func valid(_ item: Pastime) -> Bool {
+        validID(item.id) && (1...1440).contains(item.minutes) && (0...2).contains(item.energy) &&
+        (1...50).contains(item.category.count) && (1...50).contains(item.resource.count) &&
+        (item.name?.utf8.count ?? 0) <= 10000 && (item.detail?.utf8.count ?? 0) <= 80000
+    }
+    static func validate(_ key: SyncKey, _ raw: String) throws {
+        guard key.kind.isDay else { throw SyncFailure.invalid }
+        switch key.kind {
+        case .proGoalPreference:
+            let value = try SyncCodec.decode(ProGoalPreference.self, raw)
+            guard value.id == key.id, UUID(uuidString: value.id) != nil, (1...3).contains(value.priority),
+                  value.deadlineDay.map(validDay) ?? true else { throw SyncFailure.invalid }
+        case .proTemplate:
+            let value = try SyncCodec.decode(ProTemplates.Template.self, raw)
+            guard value.id == key.id, try ProTemplates.normalizeTemplate(value) == value else { throw SyncFailure.invalid }
+        case .activity:
+            let value = try SyncCodec.decode(Pastime.self, raw)
+            guard value.id == key.id, valid(value) else { throw SyncFailure.invalid }
+        case .plan:
+            let value = try SyncCodec.decode(ActivityPlan.self, raw)
+            if let review = value.review {
+                guard review.valid, review.entryID.map(validID) ?? true,
+                      (review.outcome == .done) == (value.completedAt != nil) else { throw SyncFailure.invalid }
+            }
+            guard value.id == key.id, validID(value.id), valid(value.item), validDay(value.day),
+                  value.startMinute.map({ (0...1439).contains($0) && value.item.minutes <= 1440 - $0 }) ?? true,
+                  value.completedAt.map(validDate) ?? true else { throw SyncFailure.invalid }
+        case .entry:
+            let value = try SyncCodec.decode(DayEntry.self, raw)
+            guard value.id == key.id, validID(value.id), valid(value.item), validDate(value.start), validDate(value.end),
+                  value.end >= value.start, value.end.timeIntervalSince(value.start) <= 604800,
+                  value.goalID.map({ UUID(uuidString: $0) != nil }) ?? true,
+                  value.planID.map(validID) ?? true,
+                  value.loggedMinutes.map({ (0...10080).contains($0) }) ?? true else { throw SyncFailure.invalid }
+        case .focusLink:
+            let value=try SyncCodec.decode(DayFocusLink.self,raw)
+            guard key.id==value.id,validID(value.id),valid(value.item),validDate(value.start),
+                  value.planID.map(validID) ?? true,value.groupID.map(validID) ?? true else { throw SyncFailure.invalid }
+        case .habitCheck:
+            let value = try SyncCodec.decode(Check.self, raw)
+            guard value.id == key.id, value.id == value.itemID + "|" + value.day,
+                  validID(value.itemID), validDay(value.day) else { throw SyncFailure.invalid }
+        case .assignment:
+            let value = try SyncCodec.decode(Assignment.self, raw)
+            guard value.id == key.id, validID(value.id), UUID(uuidString: value.goalID) != nil else { throw SyncFailure.invalid }
+        case .habit, .favorite, .hidden:
+            let value = try SyncCodec.decode(ID.self, raw)
+            guard value.id == key.id, validID(value.id) else { throw SyncFailure.invalid }
+        default: throw SyncFailure.invalid
+        }
+    }
+    // A plan and the history rows created by completing it are one decision.
+    // Two clients can have different entry UUIDs for that same completion.
+    static func completionKeys(for conflicts: Set<SyncKey>, local: [SyncKey: SyncRecord],
+                               remote: [SyncKey: SyncRecord]) throws -> Set<SyncKey> {
+        let plans = Set(conflicts.filter { $0.kind == .plan }.map(\.id))
+        guard !plans.isEmpty else { return conflicts }
+        var keys = conflicts
+        for rows in [local, remote] {
+            for (key, record) in rows where key.kind == .entry {
+                guard let payload = record.payload,
+                      let id = try SyncCodec.decode(DayEntry.self, payload).planID, plans.contains(id) else { continue }
+                keys.insert(key)
+            }
+        }
+        return keys
+    }
+
+    private static func validateReviews(_ day: DayBook) throws {
+        let reviewed = (day.activityPlans ?? []).filter { $0.review != nil }
+        guard !reviewed.isEmpty else { return }
+        let entries = Dictionary(grouping: day.history, by: \.planID)
+        let focus = Set(day.focusLinks?.values.compactMap(\.planID) ?? [])
+        for plan in reviewed {
+            guard let review = plan.review, !focus.contains(plan.id) else { throw SyncFailure.invalid }
+            let rows = entries[plan.id] ?? []
+            if review.outcome == .skipped {
+                guard rows.isEmpty else { throw SyncFailure.invalid }
+            } else {
+                guard rows.count == 1, let row = rows.first, row.id == review.entryID,
+                      row.loggedMinutes == review.minutes, row.start == row.end else { throw SyncFailure.invalid }
+            }
+        }
+    }
+
+    static func snapshot(_ day: DayBook) throws -> [SyncKey: SyncRecord] {
+        try validateReviews(day)
+        var items = [SyncRecord]()
+        func add<T: Encodable>(_ kind: SyncKey.Kind, _ id: String, _ value: T) throws {
+            items.append(SyncRecord(kind: kind, id: id, payload: try SyncCodec.encode(value), revision: 0))
+        }
+        for preference in day.proGoalPreferences ?? [] { try add(.proGoalPreference, preference.id, preference) }
+        for template in day.proTemplates ?? [] { try add(.proTemplate, template.id, template) }
+        for item in day.own { try add(.activity, item.id, item) }
+        for plan in day.activityPlans ?? [] { try add(.plan, plan.id, plan) }
+        for entry in day.history { try add(.entry, entry.id, entry) }
+        for link in (day.focusLinks ?? [:]).values { try add(.focusLink,link.id,link) }
+        for id in Set(day.habitIDs ?? []) { try add(.habit,id,ID(id:id)) }
+        for (itemID, days) in day.habitChecks ?? [:] {
+            for day in days {
+                let id = itemID + "|" + day
+                try add(.habitCheck,id,Check(id:id,itemID:itemID,day:day))
+            }
+        }
+        for (id, goalID) in day.goalAssignments ?? [:] { try add(.assignment,id,Assignment(id:id,goalID:goalID)) }
+        for id in day.favorites { try add(.favorite,id,ID(id:id)) }
+        for id in day.hidden { try add(.hidden,id,ID(id:id)) }
+        return try SyncCodec.map(items, remote:false)
+    }
+    static func apply(_ rows: [SyncKey:SyncRecord], to old: DayBook) throws -> DayBook {
+        guard rows.keys.allSatisfy({ $0.kind.isDay }), old.active == nil else { throw SyncFailure.invalid }
+        _ = try SyncCodec.map(Array(rows.values), remote:false)
+        var result=old
+        result.proTemplates=[]; result.proGoalPreferences=[]
+        result.own=[]; result.activityPlans=[]; result.history=[]
+        result.habitIDs=[]; result.habitChecks=[:]; result.goalAssignments=[:]; result.focusLinks=[:]
+        result.favorites=[]; result.hidden=[]
+        for row in rows.values.sorted(by: { ($0.kind.rawValue,$0.id) < ($1.kind.rawValue,$1.id) }) {
+            guard let raw=row.payload else { continue }
+            switch row.kind {
+            case .proTemplate: result.proTemplates?.append(try SyncCodec.decode(ProTemplates.Template.self, raw))
+            case .proGoalPreference: result.proGoalPreferences?.append(try SyncCodec.decode(ProGoalPreference.self, raw))
+            case .activity: result.own.append(try SyncCodec.decode(Pastime.self,raw))
+            case .plan: result.activityPlans?.append(try SyncCodec.decode(ActivityPlan.self,raw))
+            case .entry: result.history.append(try SyncCodec.decode(DayEntry.self,raw))
+            case .focusLink: result.focusLinks?[row.id]=try SyncCodec.decode(DayFocusLink.self,raw)
+            case .habit: result.habitIDs?.append(row.id)
+            case .habitCheck:
+                let check=try SyncCodec.decode(Check.self,raw)
+                result.habitChecks?[check.itemID,default:[]].insert(check.day)
+            case .assignment:
+                let value=try SyncCodec.decode(Assignment.self,raw)
+                result.goalAssignments?[value.id]=value.goalID
+            case .favorite: result.favorites.insert(row.id)
+            case .hidden: result.hidden.insert(row.id)
+            default: throw SyncFailure.invalid
+            }
+        }
+        result.history.sort { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+        // A legacy planner migration is local maintenance, not a fresh copy
+        // of the account's already-synced plans.
+        try validateReviews(result)
+        result.migratedActivityPlanner=true
+        return result
+    }
+    static func union(_ guest: DayBook, _ account: DayBook) throws -> DayBook {
+        var rows=try snapshot(account)
+        for (key,value) in try snapshot(guest) where !key.kind.isPro {
+            if let old=rows[key], !SyncCodec.same(old.payload,value.payload) { throw SyncFailure.invalid }
+            rows[key]=value
+        }
+        return try apply(rows,to:account)
     }
 }

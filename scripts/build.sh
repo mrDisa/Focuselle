@@ -8,6 +8,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swiftc -module-cache-path "$PWD/.build/module-cache" BrowserIntegration/BridgeState.swift BrowserIntegration/Host.swift -o "$app/Contents/MacOS/FocuselleBrowserHost"
 cp pwa/day.json "$app/Contents/Resources/day.json"
 ditto Focuselle/Resources/BrowserExtension "$app/Contents/Resources/BrowserExtension"
+ditto Focuselle/Resources/Sounds "$app/Contents/Resources/Sounds"
 sources=()
 while IFS= read -r file; do sources+=("$file"); done < <(find Focuselle -name '*.swift' -print | sort)
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \

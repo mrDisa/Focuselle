@@ -20,7 +20,7 @@ struct GoalPreview {
         defer { emptyDefaults.removePersistentDomain(forName: emptySuite) }
         let empty = AppState(defaults: emptyDefaults, storageURL: temporary.appendingPathComponent("empty.sqlite"), resourceBundle: bundle)
         empty.language = "ru"; empty.screen = .home
-        try render(WorkspaceView(state: empty, showMini: {}), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("empty.png"))
+        try render(WorkspaceView(state: empty), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("empty.png"))
         empty.openTodayPlan()
         precondition(empty.plannerCatalogOpen && Calendar.current.isDateInToday(empty.plannerDate))
         empty.screen = .home
@@ -64,7 +64,7 @@ struct GoalPreview {
         state.screen = .home
         state.chooseTask(first, forFocus: true)
         precondition(state.screen == .home && state.currentTaskID == second.id && state.timer.isRunning)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 900, height: 660),
+        try render(WorkspaceView(state: state), size: CGSize(width: 900, height: 660),
                    to: output.appendingPathComponent("focus-flow-today.png"), dark: true)
         state.chooseTask(second, forFocus: true)
         precondition(state.screen == .focus && state.timer.isRunning)
@@ -72,20 +72,20 @@ struct GoalPreview {
         precondition(!state.timer.isRunning && state.hasProgress)
         precondition(state.goalSessions.count == 2 && state.goalSessions.last!.focusSeconds > 0)
         let paused = state.goalSessions.last!.focusSeconds
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 400),
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 400),
                    to: output.appendingPathComponent("focus-flow-paused-compact.png"), dark: true)
         state.finishInterval()
         precondition(!state.hasOpenInterval && state.goalSessions.count == 2)
         precondition(abs((state.lastFinishedFocus?.focusSeconds ?? 0) - paused) < 0.1)
         precondition(state.lastFinishedFocus?.taskID == second.id)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1200, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 1200, height: 760),
                    to: output.appendingPathComponent("focus-flow-saved.png"))
         state.screen = .home
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("goals-ru.png"))
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 720), to: output.appendingPathComponent("compact.png"))
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("minimum.png"))
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("dark.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("today.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("goals-ru.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 720), to: output.appendingPathComponent("compact.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("minimum.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("dark.png"), dark: true)
+        try render(WorkspaceView(state: state), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("today.png"))
         let activity = state.pastimes.first { $0.id == "rest3" }!
         let current = Date()
         state.day.endHour = 24
@@ -95,14 +95,14 @@ struct GoalPreview {
             return ActivityPlan(item: item, day: LocalDay.string(now), startMinute: index < 3 ? (9 + index) * 60 : nil,
                                 completedAt: index == 0 ? now : nil)
         }
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 760),
                    to: output.appendingPathComponent("visual-today.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 760),
                    to: output.appendingPathComponent("visual-today-light.png"))
         state.openPlanner()
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1000, height: 800),
+        try render(WorkspaceView(state: state), size: CGSize(width: 1000, height: 800),
                    to: output.appendingPathComponent("visual-planner.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1000, height: 800),
+        try render(WorkspaceView(state: state), size: CGSize(width: 1000, height: 800),
                    to: output.appendingPathComponent("visual-planner-light.png"))
         let normalPlan = state.day
         let nowMinute = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
@@ -113,10 +113,10 @@ struct GoalPreview {
                 ActivityPlan(item: state.catalog.items.first { $0.id == "learn1" }!, day: LocalDay.string(now), startMinute: nil)
             ]
             state.screen = .home
-            try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 710),
+            try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 710),
                        to: output.appendingPathComponent("day-window.png"), dark: true)
             state.openPlanner()
-            try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 710),
+            try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 710),
                        to: output.appendingPathComponent("schedule-window.png"), dark: true)
             try render(GapPicker(state: state, day: LocalDay.string(now), range: (nowMinute + 1)..<(nowMinute + 20),
                                  listHeight: 300, onSave: { _ in }), size: CGSize(width: 420, height: 440),
@@ -175,19 +175,19 @@ struct GoalPreview {
             DayEntry(item: $0, start: now.addingTimeInterval(-87000), end: now.addingTimeInterval(-86400))
         }
         state.highlightedPlanID = state.day.activityPlans?.last?.id
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 760),
                    to: output.appendingPathComponent("dense-planner.png"), dark: true)
         state.highlightedPlanID = nil
         state.language = "en"
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 780, height: 640),
+        try render(WorkspaceView(state: state), size: CGSize(width: 780, height: 640),
                    to: output.appendingPathComponent("dense-planner-en.png"))
         state.language = "ru"
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 540),
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 540),
                    to: output.appendingPathComponent("dense-planner-narrow.png"))
         state.screen = .home
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 760),
                    to: output.appendingPathComponent("dense-today.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 780),
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 780),
                    to: output.appendingPathComponent("dense-today-narrow.png"))
         state.day = smallPlan
         state.screen = .focus
@@ -196,11 +196,11 @@ struct GoalPreview {
         state.timer = FocusTimer(phase: .focus, duration: 1500, remaining: 982)
         for face in TimerFace.allCases {
             state.timerFace = face
-            try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 680),
+            try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 680),
                        to: output.appendingPathComponent("visual-\(face).png"), dark: true)
         }
         state.timerFace = .scale
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 680),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 680),
                    to: output.appendingPathComponent("visual-scale-light.png"))
         state.timerFace = savedFace
         state.timer = savedTimer
@@ -244,9 +244,9 @@ struct GoalPreview {
         precondition(batch.contains { $0.item.id == secondActivity.id && $0.id == state.highlightedPlanID })
         precondition(state.plannerCatalogOpen && state.plannerDate == destination && state.catalogFocusRequest == focusRequest)
         precondition(state.day.plans(on: now) == roundedTrip.plans(on: now))
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 936, height: 740),
+        try render(WorkspaceView(state: state), size: CGSize(width: 936, height: 740),
                    to: output.appendingPathComponent("merged-planner.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 380, height: 670),
+        try render(WorkspaceView(state: state), size: CGSize(width: 380, height: 670),
                    to: output.appendingPathComponent("batch-compact.png"), dark: false)
         state.openTodayPlan()
         precondition(Calendar.current.isDateInToday(state.plannerDate) && !state.plannerCatalogOpen && state.highlightedPlanID == nil)
@@ -363,21 +363,21 @@ struct GoalPreview {
         state.day = beforePicker
         state.day.begin(activity, now: current)
         precondition(state.day.active?.item.id == activity.id)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 756, height: 610),
+        try render(WorkspaceView(state: state), size: CGSize(width: 756, height: 610),
                    to: output.appendingPathComponent("activity-running.png"), dark: true)
         state.day.finish(current.addingTimeInterval(30))
         precondition(state.day.active == nil && state.day.last == activity && state.day.history.last?.item == activity)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 756, height: 610),
+        try render(WorkspaceView(state: state), size: CGSize(width: 756, height: 610),
                    to: output.appendingPathComponent("activity-completed.png"), dark: true)
         state.openPlanner(catalog: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 756, height: 610),
+        try render(WorkspaceView(state: state), size: CGSize(width: 756, height: 610),
                    to: output.appendingPathComponent("activity-library.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 480),
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 480),
                    to: output.appendingPathComponent("activity-library-compact.png"), dark: true)
         state.day.last = nil
         state.day.queue = state.pastimes.filter { ["rest1", "rest3", "home2"].contains($0.id) }
         state.screen = .home
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1200, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 1200, height: 760),
                    to: output.appendingPathComponent("day-timeline-dark.png"), dark: true)
         let chartEnd = Date()
         let sampleStart = Calendar.current.startOfDay(for: chartEnd)
@@ -394,9 +394,9 @@ struct GoalPreview {
         state.progressSection = .activities
         state.selectReportPeriod(.today)
         state.screen = .activity
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 940, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 940, height: 760),
                    to: output.appendingPathComponent("mixed-progress.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 360, height: 820),
+        try render(WorkspaceView(state: state), size: CGSize(width: 360, height: 820),
                    to: output.appendingPathComponent("mixed-progress-light.png"), dark: false)
         state.progressSection = nil
         state.screen = .home
@@ -423,18 +423,18 @@ struct GoalPreview {
         precondition(!state.focusTimelineSessions.contains { $0.id == manualGoalEntry })
         try render(GoalTimeEditor(state: state, goal: goal), size: CGSize(width: 440, height: 385),
                    to: output.appendingPathComponent("goal-manual-time.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 900, height: 660),
+        try render(WorkspaceView(state: state), size: CGSize(width: 900, height: 660),
                    to: output.appendingPathComponent("goal-actions-dark.png"), dark: true)
         let manualEntry = state.goalSessions.first { $0.id == manualGoalEntry }!
         precondition(state.deleteGoalTime(manualEntry, for: goal) == nil)
         state.progressSection = nil
         state.screen = .settings
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 500), to: output.appendingPathComponent("settings-compact.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("settings.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 500), to: output.appendingPathComponent("settings-compact.png"), dark: true)
+        try render(WorkspaceView(state: state), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("settings.png"))
         state.openPlanner(catalog: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1440, height: 900), to: output.appendingPathComponent("library.png"), dark: true)
+        try render(WorkspaceView(state: state), size: CGSize(width: 1440, height: 900), to: output.appendingPathComponent("library.png"), dark: true)
         state.openPlanner()
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 756, height: 610),
+        try render(WorkspaceView(state: state), size: CGSize(width: 756, height: 610),
                    to: output.appendingPathComponent("activity-planner.png"), dark: true)
         try render(ActivityPlanEditor(state: state, date: now, search: "Посмотреть"), size: CGSize(width: 460, height: 416),
                    to: output.appendingPathComponent("activity-planner-search.png"), dark: true)
@@ -450,12 +450,12 @@ struct GoalPreview {
                    to: output.appendingPathComponent("menu-timer-dark.png"), dark: true)
         try render(PlanLogEditor(state: state, plan: nextSlot), size: CGSize(width: 400, height: 275),
                    to: output.appendingPathComponent("activity-planner-log.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 480),
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 480),
                    to: output.appendingPathComponent("activity-planner-narrow.png"))
         state.screen = .activity
         empty.screen = .activity
         empty.progressSection = .focus
-        try render(WorkspaceView(state: empty, showMini: {}), size: CGSize(width: 820, height: 610),
+        try render(WorkspaceView(state: empty), size: CGSize(width: 820, height: 610),
                    to: output.appendingPathComponent("progress-empty.png"), dark: true)
         empty.progressSection = .goals
         empty.language = "ru"
@@ -463,40 +463,40 @@ struct GoalPreview {
         precondition(empty.saveGoal(sparse))
         precondition(empty.recordGoalTime(id: FocusSession.newGoalTimeID(), goal: sparse, minutes: 2, date: now) == nil)
         for width in [340, 800, 1080] {
-            try render(WorkspaceView(state: empty, showMini: {}), size: CGSize(width: width, height: 820),
+            try render(WorkspaceView(state: empty), size: CGSize(width: width, height: 820),
                        to: output.appendingPathComponent("classic-goals-\(width).png"), dark: true)
         }
         let previous = Calendar.current.date(byAdding: .day, value: -1, to: now)!
         state.selectReportRange(start: previous, end: previous)
         try render(GoalTimeEditor(state: state, goal: goal), size: CGSize(width: 440, height: 285),
                    to: output.appendingPathComponent("classic-date-entry.png"), dark: true)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 980, height: 760),
+        try render(WorkspaceView(state: state), size: CGSize(width: 980, height: 760),
                    to: output.appendingPathComponent("classic-history.png"), dark: true)
         state.selectReportPeriod(.today)
         state.progressSection = .activities
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 820, height: 610),
+        try render(WorkspaceView(state: state), size: CGSize(width: 820, height: 610),
                    to: output.appendingPathComponent("progress-activity.png"), dark: true)
         state.progressSection = nil
         state.screen = .activity
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 920, height: 900), to: output.appendingPathComponent("review.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 920, height: 900), to: output.appendingPathComponent("review.png"))
         state.screen = .focus
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("focus-minimum.png"))
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("focus-main.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 400), to: output.appendingPathComponent("focus-minimum.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 1200, height: 760), to: output.appendingPathComponent("focus-main.png"))
         try render(AppRestrictionsView(state: state, tracker: state.activity), size: CGSize(width: 520, height: 600), to: output.appendingPathComponent("restrictions.png"))
         state.screen = .home
         try render(TaskEditorView(state: state, task: second), size: CGSize(width: 496, height: 600), to: output.appendingPathComponent("task-editor.png"))
         try render(GoalApplicationPicker(state: state, goalID: goal.id, selection: .constant(goal.applicationIDs)), size: CGSize(width: 376, height: 456), to: output.appendingPathComponent("app-picker.png"))
         try render(GoalEditorView(state: state, goal: goal), size: CGSize(width: 488, height: 630), to: output.appendingPathComponent("editor.png"))
         state.language = "en"
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("goals-en.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 920, height: 720), to: output.appendingPathComponent("goals-en.png"))
         state.selectReportPeriod(.sevenDays)
         state.screen = .activity
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 920, height: 1000), to: output.appendingPathComponent("review-seven-days.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 920, height: 1000), to: output.appendingPathComponent("review-seven-days.png"))
         state.screen = .home
         precondition(state.reportRange.count == 7 && state.periodTasks.count == 2, "Range persists between Home and Review")
         state.selectReportRange(start: Calendar.current.date(byAdding: .day, value: -5, to: now)!, end: Calendar.current.date(byAdding: .day, value: -2, to: now)!)
         precondition(state.periodTasks.isEmpty && state.periodSessions.isEmpty && state.reportInsights.totalSeconds == 0)
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 720), to: output.appendingPathComponent("custom-range.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 720), to: output.appendingPathComponent("custom-range.png"))
         state.selectReportPeriod(.today)
         try render(NotificationTestControls(state: state, tracker: state.activity), size: CGSize(width: 340, height: 180), to: output.appendingPathComponent("notification-controls.png"))
         state.screen = .home
@@ -536,9 +536,9 @@ struct GoalPreview {
         precondition(state.tasks.first { $0.id == taskForManual.id }!.isCompleted && state.taskFocusSeconds(taskForManual) == 1800)
         precondition(state.goalSessions.contains { $0.isManual && $0.taskID == taskForManual.id })
         state.screen = .focus
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 1000, height: 950), to: output.appendingPathComponent("focus-manual-time.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 1000, height: 950), to: output.appendingPathComponent("focus-manual-time.png"))
         state.screen = .home
-        try render(WorkspaceView(state: state, showMini: {}), size: CGSize(width: 340, height: 800), to: output.appendingPathComponent("task-time-compact.png"))
+        try render(WorkspaceView(state: state), size: CGSize(width: 340, height: 800), to: output.appendingPathComponent("task-time-compact.png"))
         try render(TaskTimeEditor(state: state, task: second), size: CGSize(width: 420, height: 320),
                    to: output.appendingPathComponent("task-time-editor.png"))
         try render(TaskRows(state: state).padding(18), size: CGSize(width: 340, height: 600), to: output.appendingPathComponent("task-time-fields.png"))

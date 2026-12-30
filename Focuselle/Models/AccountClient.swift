@@ -9,10 +9,15 @@ struct AccountIdentity: Codable, Equatable {
     let pictureURL: URL?
     /// Supabase Auth account creation time, not the most recent sign-in.
     let registeredAt: Date?
-    init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil, registeredAt: Date? = nil) {
+    // Display-only provider handle. Never a login credential or account key.
+    let providerNickname: String?
+    init(id: String, username: String, provider: String? = nil, pictureURL: URL? = nil, registeredAt: Date? = nil, providerNickname:String? = nil) {
         self.id = id; self.username = username; self.provider = provider
         self.pictureURL = provider == TelegramLoginProvider.official.rawValue ? TelegramAvatarURL.validated(pictureURL?.absoluteString) : nil
         self.registeredAt = registeredAt
+        let nick=providerNickname?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        self.providerNickname = TelegramLoginProvider.matches(provider) && (1...32).contains(nick.utf8.count)
+            && nick.utf8.allSatisfy{(65...90).contains($0)||(97...122).contains($0)||(48...57).contains($0)||$0==95} ? nick:nil
     }
 }
 

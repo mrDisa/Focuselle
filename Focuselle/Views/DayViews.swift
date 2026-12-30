@@ -62,7 +62,7 @@ extension AppState {
 
     func addToPlanner(_ item: Pastime) {
         guard !dayError else { return }
-        let existing = day.plans(on: plannerDate).first { $0.item.id == item.id && $0.completedAt == nil }
+        let existing = day.plans(on: plannerDate).first { $0.item.id == item.id && $0.isOpen }
         let plan = existing ?? ActivityPlan(item: item, day: LocalDay.string(plannerDate), startMinute: nil)
         guard existing != nil || day.savePlan(plan) else { return }
         highlightedPlanID = plan.id
@@ -431,9 +431,11 @@ private struct TodayGoalsAndHabits: View {
 
     private func habitRow(_ item: Pastime, keys: [String], days: Set<String>) -> some View {
         let checked = days.contains(LocalDay.string(now))
-        let recorded = checked && state.day.history.contains {
+        let recorded = checked && (state.day.history.contains {
             $0.item.id == item.id && Calendar.current.isDate($0.start, inSameDayAs: now)
-        }
+        } || (state.day.focusLinks ?? [:]).values.contains {
+            $0.finished && $0.item.id == item.id && Calendar.current.isDate($0.start, inSameDayAs: now)
+        })
         let title = state.title(item)
         let action = state.text(recorded ? "dayDone" : checked ? "desktopHabitUndo" : "desktopHabitCheck")
         let week = state.text("desktopHabitWeek") + " · \(keys.filter(days.contains).count)/7"
@@ -574,6 +576,7 @@ struct TodayView: View {
                     }
                     queueGroup(later, "desktopPlannerNoTime", agenda)
                 }
+                TodaySummaryView(state: state, palette: palette, now: now, agenda: agenda)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $moving) { plan in
@@ -913,15 +916,16 @@ struct TodayView: View {
 
 }
 
-private func plannedTime(_ minute: Int) -> String {
+func plannedTime(_ minute: Int) -> String {
     String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
 }
 
-private struct PlannerCalendar: View {
+struct PlannerCalendar: View {
     @ObservedObject var state: AppState
     let selected: Date
     let palette: FocusPalette
     let onSelect: (Date) -> Void
+    let earliestDate: Date?
     @DayState private var displayed: Date
     private var calendar: Calendar {
         var calendar = Calendar.current
@@ -929,11 +933,12 @@ private struct PlannerCalendar: View {
         return calendar
     }
 
-    init(state: AppState, selected: Date, palette: FocusPalette, onSelect: @escaping (Date) -> Void) {
+    init(state: AppState, selected: Date, palette: FocusPalette, earliestDate: Date? = nil, onSelect: @escaping (Date) -> Void) {
         self.state = state
         self.selected = selected
         self.palette = palette
         self.onSelect = onSelect
+        self.earliestDate = earliestDate
         _displayed = DayState(initialValue: selected)
     }
 
@@ -961,6 +966,7 @@ private struct PlannerCalendar: View {
                     if let day = calendar.date(byAdding: .day, value: index - offset, to: start) {
                         let inMonth = calendar.isDate(day, equalTo: start, toGranularity: .month)
                         let chosen = calendar.isDate(day, inSameDayAs: selected)
+                        let allowed = earliestDate.map { day >= calendar.startOfDay(for: $0) } ?? true
                         Button { onSelect(day) } label: {
                             Text(day.formatted(.dateTime.locale(state.locale).day()))
                                 .font(.system(size: 13, weight: chosen ? .semibold : .regular)).monospacedDigit()
@@ -973,6 +979,7 @@ private struct PlannerCalendar: View {
                                     }
                                 }.contentShape(Rectangle())
                         }.buttonStyle(WorkspaceRowStyle(palette: palette))
+                            .disabled(!allowed).opacity(allowed ? 1 : 0.4)
                             .accessibilityLabel(day.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide).year()))
                             .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
@@ -1068,12 +1075,885 @@ struct GapPicker: View {
     }
 }
 
+enum PlannerCalendarMode: String, CaseIterable, Identifiable {
+    case day, week, month
+    var id: String { rawValue }
+    var key: String { "plannerCalendarMode"+rawValue.capitalized }
+}
+
+enum PlannerCalendarGeometry {
+    static func days(_ date: Date, mode: PlannerCalendarMode, calendar: Calendar) -> [Date] {
+        switch mode {
+        case .day: return [calendar.startOfDay(for: date)]
+        case .week:
+            let first=calendar.dateInterval(of:.weekOfYear,for:date)?.start ?? calendar.startOfDay(for:date)
+            return (0..<7).compactMap { calendar.date(byAdding:.day,value:$0,to:first) }
+        case .month:
+            let first=calendar.dateInterval(of:.month,for:date)?.start ?? calendar.startOfDay(for:date)
+            let offset=(calendar.component(.weekday,from:first)-calendar.firstWeekday+7)%7
+            let count=calendar.range(of:.day,in:.month,for:first)?.count ?? 31
+            let cells=((offset+count+6)/7)*7
+            return (0..<cells).compactMap { calendar.date(byAdding:.day,value:$0-offset,to:first) }
+        }
+    }
+
+    struct Placement: Identifiable {
+        let plan: ActivityPlan
+        let start: Int
+        let end: Int
+        var lane: Int
+        var lanes: Int
+        var id: String { plan.id }
+    }
+    // Connected overlapping groups get separate lanes, not hidden events.
+    static func placements(_ plans: [ActivityPlan]) -> [Placement] {
+        let items=plans.compactMap { p -> Placement? in
+            guard let start=p.startMinute,(0..<1440).contains(start),p.item.minutes>0 else {return nil}
+            return .init(plan:p,start:start,end:min(1440,start+min(1440,p.item.minutes)),lane:0,lanes:1)
+        }.sorted { a,b in
+            a.start == b.start ? (a.end == b.end ? a.id<b.id : a.end>b.end) : a.start<b.start
+        }
+        var result=[Placement](), cluster=[Placement](), ends=[Int](), maxEnd=0
+        func flush() {
+            let count=max(1,ends.count)
+            result += cluster.map { var item=$0;item.lanes=count;return item }
+            cluster=[];ends=[];maxEnd=0
+        }
+        for var item in items {
+            if !cluster.isEmpty && item.start>=maxEnd {flush()}
+            if let lane=ends.firstIndex(where:{$0<=item.start}) {item.lane=lane;ends[lane]=item.end}
+            else {item.lane=ends.count;ends.append(item.end)}
+            maxEnd=max(maxEnd,item.end);cluster.append(item)
+        }
+        flush()
+        return result
+    }
+
+    static func initialHour(selected:Date,now:Date,starts:[Int],calendar:Calendar = .current)->Int {
+        let minute=calendar.isDate(selected,inSameDayAs:now) ?
+            calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now) :
+            (starts.min() ?? 9*60)
+        return max(0,min(22,minute/60-1))
+    }
+
+    static func destinationMinute(y: CGFloat, hourHeight: CGFloat) -> Int {
+        guard y.isFinite,hourHeight.isFinite,hourHeight>0 else {return -1}
+        let minute=Int(floor(max(0,min(1440,y/hourHeight*60))/15))*15
+        return minute<1440 ? minute : -1
+    }
+    struct DragTarget:Equatable {
+        let dayIndex:Int
+        let minute:Int
+    }
+    // Preserve the grab offset within the event. The drop is based on the
+    // movement of the original start, not the mouse location inside it.
+    static func dragTarget(pointerX:CGFloat,translationY:CGFloat,originalStart:Int,
+                           gutter:CGFloat,columnWidth:CGFloat,dayCount:Int,hourHeight:CGFloat)->DragTarget? {
+        guard pointerX.isFinite,translationY.isFinite,hourHeight>0,columnWidth>0,
+              pointerX>=gutter,pointerX<gutter+CGFloat(dayCount)*columnWidth else{return nil}
+        let column=Int((pointerX-gutter)/columnWidth)
+        let raw=CGFloat(originalStart)+translationY/hourHeight*60
+        guard raw>=(-7.5),raw<1440 else{return nil}
+        let minute=Int((raw/15).rounded())*15
+        guard (0..<1440).contains(minute),column<dayCount else{return nil}
+        return .init(dayIndex:column,minute:minute)
+    }
+    // Manual calendar entries may use remaining civil-day time after the
+    // configured workday cutoff, but never retroactively create a plan.
+    // Automatic recommendations still respect the preferred workday.
+    static func earliestManualMinute(date:Date,now:Date)->Int? {
+        let calendar=Calendar.current
+        guard calendar.startOfDay(for:date)>=calendar.startOfDay(for:now) else{return nil}
+        guard calendar.isDate(date,inSameDayAs:now) else{return 0}
+        let minute=calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now)
+        return min(1440,minute+(calendar.dateInterval(of:.minute,for:now)?.start==now ? 0:1))
+    }
+    static func manualGaps(_ book:DayBook,date:Date,now:Date,excludingID:String?=nil)->[Range<Int>] {
+        let cal=Calendar.current
+        guard let earliest=earliestManualMinute(date:date,now:now),earliest<1440 else{return []}
+        var occupied=book.plans(on:date).compactMap { plan -> Range<Int>? in
+            guard plan.id != excludingID,let start=plan.startMinute,(0..<1440).contains(start),plan.item.minutes>0 else{return nil}
+            return start..<min(1440,start+min(1440,plan.item.minutes))
+        }
+        if let active=book.active,let day=cal.dateInterval(of:.day,for:date),
+           active.start<day.end,active.end>day.start {
+            func wallMinute(_ t:Date)->Int {
+                cal.component(.hour,from:t)*60+cal.component(.minute,from:t)
+            }
+            let start=active.start<=day.start ? 0:wallMinute(active.start)
+            let end=active.end>=day.end ? 1440:min(1440,wallMinute(active.end)+(cal.dateInterval(of:.minute,for:active.end)?.start==active.end ? 0:1))
+            if start<end {occupied.append(start..<end)}
+        }
+        var result=[Range<Int>](),cursor=earliest
+        for range in occupied.sorted(by:{$0.lowerBound<$1.lowerBound}) {
+            if cursor<range.lowerBound {result.append(cursor..<range.lowerBound)}
+            cursor=max(cursor,range.upperBound)
+        }
+        if cursor<1440 {result.append(cursor..<1440)}
+        return result
+    }
+    static func availableMinute(in cell:Range<Int>,gaps:[Range<Int>])->Int? {
+        for gap in gaps {
+            let start=max(cell.lowerBound,gap.lowerBound),end=min(cell.upperBound,gap.upperBound)
+            if start<end {return start}
+        }
+        return nil
+    }
+    static func slotAvailable(_ plan:ActivityPlan,in book:DayBook,date:Date,now:Date) -> Bool {
+        guard let minute=plan.startMinute,plan.day==LocalDay.string(date),
+              book.canSchedule(plan,dayLimit:1440),book.active?.planID != plan.id else{return false}
+        return manualGaps(book,date:date,now:now,excludingID:plan.id).contains{ $0.contains(minute) && minute+plan.item.minutes<=$0.upperBound }
+    }
+    static func moved(_ original:ActivityPlan, in book:DayBook, to date:Date, minute:Int, now:Date) -> ActivityPlan? {
+        guard let live=(book.activityPlans ?? []).first(where:{$0.id==original.id}),
+              live==original,live.isOpen,book.active?.planID != live.id,
+              (0..<1440).contains(minute),live.item.minutes<=1440-minute else {return nil}
+        var result=live;result.day=LocalDay.string(date);result.startMinute=minute
+        guard slotAvailable(result,in:book,date:date,now:now) else{return nil}
+        return result
+    }
+}
+
+enum CalendarQuickPlan {
+    static func canonical(_ title:String)->String {
+        title.trimmingCharacters(in:.whitespacesAndNewlines)
+            .folding(options:[.caseInsensitive,.diacriticInsensitive],locale:.current)
+    }
+    static func endMinute(_ raw:String)->Int? {
+        let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value == "24:00" || planMinute(value)==0 { return 1440 }
+        return planMinute(value)
+    }
+    static func displayTime(_ minute:Int)->String {plannedTime(minute)}
+    static func formatTyping(_ raw:String,previous:String?=nil)->String {
+        guard !raw.contains(":"),!raw.isEmpty,raw.allSatisfy({$0.isASCII && $0.isNumber}) else{return raw}
+        if raw.count==4 {return String(raw.prefix(2))+":"+String(raw.suffix(2))}
+        if raw.count==3 {
+            if let hour=Int(raw.prefix(2)),hour<=24 {return String(raw.prefix(2))+":"+String(raw.suffix(1))}
+            if let minute=planMinute(raw) {return displayTime(minute)}
+        }
+        // Add the separator as soon as both hour digits are entered. A
+        // deliberate backspace over the colon must not reinsert it.
+        if raw.count==2,let hour=Int(raw),hour<=24,previous.map({$0.count<raw.count}) ?? false {
+            return raw+":"
+        }
+        return raw
+    }
+
+    static func suggestions(query:String,items:[Pastime],book:DayBook,date:Date,now:Date,title:(Pastime)->String)->[Pastime] {
+        let term=canonical(query)
+        guard !term.isEmpty else{return []}
+        let cutoff=Calendar.current.date(byAdding:.day,value:-30,to:now) ?? now
+        let first=LocalDay.string(cutoff),last=LocalDay.string(now)
+        let records=book.history.filter{$0.end>=cutoff && $0.end<=now}
+        let loggedPlans=Set(records.compactMap(\.planID))
+        var counts=[String:Int]()
+        for record in records{counts[record.item.id,default:0]+=1}
+        for plan in book.activityPlans ?? [] where plan.day>=first && plan.day<=last && !loggedPlans.contains(plan.id) {
+            counts[plan.item.id,default:0]+=1
+        }
+        let queued=Set(book.plans(on:date).filter{$0.startMinute==nil && $0.isOpen}.map{$0.item.id})
+        var seen=Set<String>()
+        return items.filter{!book.hidden.contains($0.id) && canonical(title($0)).contains(term)}
+            .sorted{ a,b in
+                let ta=canonical(title(a)),tb=canonical(title(b))
+                let ea=ta==term,eb=tb==term
+                if ea != eb{return ea}
+                let pa=ta.hasPrefix(term),pb=tb.hasPrefix(term)
+                if pa != pb{return pa}
+                let qa=queued.contains(a.id),qb=queued.contains(b.id)
+                if qa != qb{return qa}
+                let ca=counts[a.id,default:0],cb=counts[b.id,default:0]
+                if ca != cb{return ca>cb}
+                return ta==tb ? a.id<b.id:ta<tb
+            }.filter{seen.insert(canonical(title($0))).inserted}.prefix(4).map{$0}
+    }
+
+    struct Result {let book:DayBook;let plan:ActivityPlan}
+    static func make(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
+                     items:[Pastime],now:Date,title:(Pastime)->String)->Result? {
+        let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty,trimmed.utf8.count<=1024,(0..<1440).contains(start),end>start,end<=1440 else{return nil}
+        let available=items.filter{!book.hidden.contains($0.id)}
+        let exact=suggestions(query:trimmed,items:available,book:book,date:date,now:now,title:title)
+            .first{canonical(title($0))==canonical(trimmed)}
+        let match=available.first{$0.id==selectedID && canonical(title($0))==canonical(trimmed)} ?? exact
+        let duration=end-start
+        var item=match ?? Pastime(id:UUID().uuidString,category:"work",minutes:duration,energy:1,resource:"none",name:trimmed)
+        item.minutes=duration
+        var result=book
+        // Re-use an existing unscheduled plan rather than silently making a duplicate.
+        var plan=book.plans(on:date).filter{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen && book.active?.planID != $0.id}
+            .sorted{$0.id<$1.id}.first ?? ActivityPlan(item:item,day:LocalDay.string(date))
+        plan.item.minutes=duration;plan.startMinute=start
+        guard PlannerCalendarGeometry.slotAvailable(plan,in:book,date:date,now:now),result.savePlan(plan,dayLimit:1440) else{return nil}
+        if match==nil {result.own.insert(item,at:0)}
+        return .init(book:result,plan:plan)
+    }
+}
+
+struct CalendarQuickEditor: View {
+    @ObservedObject var state:AppState
+    let date:Date
+    let initialMinute:Int
+    let palette:FocusPalette
+    let onSave:(ActivityPlan)->Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var nameFocused:Bool
+    @DayState private var title:String
+    @DayState private var selectedID:String?
+    @DayState private var startText:String
+    @DayState private var endText:String
+    @DayState private var timeChanged=false
+    @DayState private var failed=false
+
+    init(state:AppState,date:Date,initialMinute:Int,palette:FocusPalette,initialTitle:String="",onSave:@escaping(ActivityPlan)->Void) {
+        self.state=state;self.date=date;self.initialMinute=initialMinute;self.palette=palette;self.onSave=onSave
+        _title=DayState(initialValue:initialTitle)
+        _startText=DayState(initialValue:plannedTime(initialMinute))
+        let last=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).first{$0.contains(initialMinute)}?.upperBound ?? 1440
+        _endText=DayState(initialValue:CalendarQuickPlan.displayTime(max(initialMinute+1,min(initialMinute+30,last,1440))))
+    }
+
+    private var start:Int?{planMinute(startText)}
+    private var end:Int?{CalendarQuickPlan.endMinute(endText)}
+    private var duration:Int{if let a=start,let b=end,b>a{return b-a};return 0}
+    private var suggestions:[Pastime]{CalendarQuickPlan.suggestions(query:title,items:state.pastimes,book:state.day,date:date,now:Date(),title:state.title)}
+    private var matchesExisting:Bool {suggestions.contains{CalendarQuickPlan.canonical(state.title($0))==CalendarQuickPlan.canonical(title)}}
+    private var validTitle:Bool{!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+    private var pastTime:Bool {
+        guard let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) else{return true}
+        return start.map{$0<earliest} ?? false
+    }
+    private var canSave:Bool {
+        guard !state.dayError,let a=start,let b=end,validTitle,!pastTime else{return false}
+        return CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title) != nil
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:8) {
+                Image(systemName:"calendar.badge.plus").font(.system(size:16,weight:.medium)).foregroundStyle(palette.secondary)
+                Text(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
+                    .font(.system(size:14,weight:.medium)).lineLimit(1)
+                Spacer(minLength:0)
+                Button {dismiss()} label:{Image(systemName:"xmark").font(.system(size:12,weight:.semibold)).frame(width:24,height:24)}
+                    .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.text("cancel"))
+            }
+            TextField(state.text("plannerQuickTitle"),text:Binding(get:{title},set:{ value in
+                title=value;failed=false
+                if let id=selectedID,let item=state.pastimes.first(where:{$0.id==id}),CalendarQuickPlan.canonical(state.title(item)) != CalendarQuickPlan.canonical(value){selectedID=nil}
+            })).font(.system(size:20,weight:.semibold)).textFieldStyle(.plain)
+                .focused($nameFocused)
+                .padding(.vertical,8)
+                .overlay(alignment:.bottom){Rectangle().fill(palette.border).frame(height:1)}
+                .onSubmit {if canSave{save()}}
+                .accessibilityLabel(state.text("plannerQuickTitle"))
+            if !suggestions.isEmpty && selectedID==nil {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(state.text("plannerQuickSuggestions")).font(.system(size:11,weight:.medium)).foregroundStyle(palette.secondary).padding(.bottom,3)
+                    ForEach(suggestions) { item in
+                        Button {choose(item)} label:{
+                            HStack(spacing:8) {
+                                Image(systemName:categorySymbol(item.category)).font(.system(size:13)).foregroundStyle(palette.secondary).frame(width:22)
+                                Text(state.title(item)).font(.system(size:13,weight:.medium)).lineLimit(1)
+                                Spacer(minLength:3)
+                                Text(state.day.plans(on:date).contains{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen} ?
+                                     state.text("desktopPlannerNoTime"):state.minutes(item.minutes))
+                                    .font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
+                            }.padding(.horizontal,7).frame(minHeight:32).contentShape(Rectangle())
+                        }.buttonStyle(WorkspaceRowStyle(palette:palette)).help(state.title(item))
+                    }
+                }
+            }
+            HStack(alignment:.center,spacing:8) {
+                timeField(state.text("desktopPlannerStart"),value:$startText,isEnd:false)
+                Image(systemName:"arrow.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary).padding(.top,18)
+                timeField(state.text("plannerQuickEnd"),value:$endText,isEnd:true)
+            }
+            HStack(spacing:5) {
+                ForEach([15,30,45,60],id:\.self) { mins in
+                    Button {setDuration(mins);timeChanged=true} label:{
+                        Text(state.minutes(mins)).font(.system(size:11,weight:duration==mins ? .semibold:.medium))
+                            .lineLimit(1).padding(.horizontal,8).frame(height:27)
+                            .foregroundStyle(duration==mins ? palette.buttonInk:palette.secondary)
+                            .background(duration==mins ? palette.accent:palette.elevated,in:Capsule()).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .disabled(start.map{$0+mins>1440} ?? true)
+                }
+                Spacer(minLength:0)
+            }
+            if pastTime {
+                Text(state.text("plannerCalendarPastTime")).font(.caption).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
+            } else if validTitle && !canSave {
+                Text(duration==0 ? state.text("plannerQuickInvalidRange"):state.text("plannerCalendarMoveConflict"))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            } else if failed {
+                Text(state.text("plannerCalendarMoveConflict")).font(.caption).foregroundStyle(palette.secondary)
+            }
+            if selectedID != nil || matchesExisting {
+                Label(state.text("plannerQuickReuse"),systemImage:"checkmark.circle").font(.caption).foregroundStyle(palette.secondary)
+            }
+            Divider()
+            HStack(spacing:8) {
+                Text(duration>0 ? state.actualActivityTime(Double(duration*60)):"").font(.callout).foregroundStyle(palette.secondary)
+                Spacer(minLength:4)
+                Button(state.text("cancel")){dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).keyboardShortcut(.cancelAction)
+                Button(state.text("saveItem"),action:save).buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+                    .keyboardShortcut(.defaultAction).disabled(!canSave)
+            }
+        }.padding(16).frame(width:342).foregroundStyle(palette.ink).tint(palette.accent)
+            .focusellePanelEntrance()
+            .onAppear {DispatchQueue.main.async{nameFocused=true}}
+    }
+
+    private func timeField(_ label:String,value:Binding<String>,isEnd:Bool)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(label).font(.system(size:11,weight:.medium)).foregroundStyle(palette.secondary)
+            HStack(spacing:3) {
+                CalendarTimeInput(text:Binding(get:{value.wrappedValue},set:{value.wrappedValue=$0;timeChanged=true;failed=false}),
+                                  label:label,palette:palette,isEnd:isEnd,rounded:false)
+                    .frame(height:25)
+                Menu {
+                    ForEach(Array(stride(from:isEnd ? 15:0,through:isEnd ? 1440:1439,by:15)),id:\.self){minute in
+                        Button(CalendarQuickPlan.displayTime(minute)){value.wrappedValue=CalendarQuickPlan.displayTime(minute);timeChanged=true;failed=false}
+                            .disabled(isEnd ? (start.map{minute<=$0} ?? false) : minute<(PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) ?? 1440))
+                    }
+                } label:{Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(palette.secondary).frame(width:16,height:25)}
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(label)
+            }.padding(.horizontal,9).frame(height:35)
+                .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func setDuration(_ mins:Int) {
+        if let start,start+mins<=1440 {endText=CalendarQuickPlan.displayTime(start+mins)}
+        failed=false
+    }
+    private func choose(_ item:Pastime) {
+        title=state.title(item);selectedID=item.id;failed=false
+        if !timeChanged,let a=start {
+            let last=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).first{$0.contains(a)}?.upperBound ?? a
+            let suggested=min(item.minutes,last-a)
+            if suggested>0 {endText=CalendarQuickPlan.displayTime(a+suggested)}
+        }
+        nameFocused=false
+    }
+    private func save() {
+        guard !state.dayError,let a=start,let b=end,
+              let result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title) else {failed=true;return}
+        state.day=result.book;onSave(result.plan);dismiss()
+    }
+}
+
+private struct PlannerCalendarDaySurface:View {
+    let state:AppState
+    let date:Date
+    let width:CGFloat
+    let hourHeight:CGFloat
+    let palette:FocusPalette
+    let gaps:[Range<Int>]
+    let onSaved:(ActivityPlan)->Void
+    @DayState private var hovered:Int?
+    @DayState private var editorMinute:Int?
+    private var quarterHeight:CGFloat {hourHeight/4}
+    private func minute(at y:CGFloat)->Int? {
+        guard y.isFinite,y>=0,y<hourHeight*24 else{return nil}
+        let begin=min(1425,Int(y/quarterHeight)*15)
+        return PlannerCalendarGeometry.availableMinute(in:begin..<begin+15,gaps:gaps)
+    }
+    private func open(_ minute:Int) {editorMinute=minute}
+    var body:some View {
+        ZStack(alignment:.topLeading) {
+            Canvas {context,size in
+                var major=Path(),minor=Path()
+                for half in 0..<48 {
+                    let y=CGFloat(half)*hourHeight/2
+                    if half%2==0 {major.move(to:CGPoint(x:0,y:y));major.addLine(to:CGPoint(x:size.width,y:y))}
+                    else {minor.move(to:CGPoint(x:0,y:y));minor.addLine(to:CGPoint(x:size.width,y:y))}
+                }
+                context.stroke(major,with:.color(palette.border.opacity(0.9)),lineWidth:0.6)
+                context.stroke(minor,with:.color(palette.border.opacity(0.35)),lineWidth:0.6)
+            }.allowsHitTesting(false)
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded{value in
+                    if !state.dayError,let minute=minute(at:value.location.y){open(minute)}
+                })
+                .onContinuousHover{phase in
+                    switch phase {
+                    case .active(let point):
+                        let next=state.dayError ? nil:minute(at:point.y)
+                        if hovered != next {hovered=next}
+                    case .ended:hovered=nil
+                    }
+                }
+                .accessibilityLabel(state.text("desktopPlannerAdd")+" · "+date.formatted(date:.long,time:.omitted))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction{
+                    if !state.dayError,let first=gaps.first?.lowerBound{open(first)}
+                }
+            if let hovered {
+                Rectangle().fill(palette.hover).overlay {
+                    Image(systemName:"plus").font(.system(size:10,weight:.medium)).foregroundStyle(palette.secondary)
+                }.frame(width:width,height:quarterHeight)
+                    .offset(y:CGFloat(hovered/15*15)/60*hourHeight)
+                    .allowsHitTesting(false)
+            }
+            if let minute=editorMinute {
+                Color.clear.frame(width:width,height:quarterHeight).allowsHitTesting(false)
+                    .popover(isPresented:Binding(get:{editorMinute != nil},set:{if !$0{editorMinute=nil}}),arrowEdge:.trailing){
+                        CalendarQuickEditor(state:state,date:date,initialMinute:minute,palette:palette){plan in
+                            editorMinute=nil;onSaved(plan)
+                        }
+                    }
+                    .position(x:width/2,y:CGFloat(minute/15*15)/60*hourHeight+quarterHeight/2)
+            }
+        }.frame(width:width,height:hourHeight*24,alignment:.topLeading)
+    }
+}
+
+// SwiftUI's initial scrollTo can run before a lazy calendar document is
+// laid out, leaving an empty week at midnight. Use the actual AppKit clip view
+// after layout, once per date/selection request. User scrolling never resets
+// just because the clock ticks or data changes.
+struct PlannerCalendarScrollBridge:NSViewRepresentable {
+    let request:String
+    let hour:Int?
+    let hourHeight:CGFloat
+    func makeNSView(context:Context)->Probe {Probe()}
+    func updateNSView(_ view:Probe,context:Context) {
+        view.request=request;view.hour=hour;view.hourHeight=hourHeight;view.schedule()
+    }
+    final class Probe:NSView {
+        var request=""
+        var hour:Int?
+        var hourHeight:CGFloat=64
+        private(set) var appliedRequest:String?
+        private var scheduled=false
+        private var retryRequest=""
+        private var retries=0
+        override func viewDidMoveToWindow(){super.viewDidMoveToWindow();schedule()}
+        override func layout(){super.layout();schedule()}
+        override func hitTest(_ point:NSPoint)->NSView? {nil}
+        func schedule() {
+            guard !scheduled else{return}
+            scheduled=true
+            DispatchQueue.main.async{[weak self] in
+                guard let self else{return}
+                self.scheduled=false;self.apply()
+            }
+        }
+        private func apply() {
+            if retryRequest != request {retryRequest=request;retries=0}
+            guard let scroll=enclosingScrollView,let document=scroll.documentView else{retryLayout();return}
+            // SwiftUI/macOS may restore a scroller according to the system
+            // preference. Supply our own quiet 3-pt thumb with no thick track.
+            if !(scroll.verticalScroller is QuietScroller) {scroll.verticalScroller=QuietScroller()}
+            if scroll.scrollerStyle != .overlay {scroll.scrollerStyle = .overlay}
+            scroll.autohidesScrollers=true
+            scroll.verticalScroller?.controlSize = .small
+            guard let hour,appliedRequest != request else{return}
+            let clip=scroll.contentView
+            let viewport=clip.bounds.height,extent=document.bounds.height
+            guard viewport>0,extent>viewport+1 else{retryLayout();return}
+            // Pinned day heading occupies the top of the calendar. The clip
+            // scrolls underneath it, preserving the selected hour's context.
+            let maximum=max(0,extent-viewport)
+            let offset=min(maximum,max(0,CGFloat(hour)*hourHeight))
+            let y=document.isFlipped ? document.bounds.minY+offset :
+                document.bounds.maxY-viewport-offset
+            clip.scroll(to:NSPoint(x:clip.bounds.minX,y:y))
+            scroll.reflectScrolledClipView(clip)
+            appliedRequest=request
+        }
+        private func retryLayout() {
+            guard hour != nil,appliedRequest != request,retries<5 else{return}
+            retries+=1
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.08){[weak self] in self?.schedule()}
+        }
+    }
+}
+
+private struct PlannerCalendarTimeline: View {
+    @ObservedObject var state: AppState
+    let dates:[Date]
+    let now:Date
+    let palette:FocusPalette
+    let selected:Date
+    let onDate:(Date)->Void
+    let onAdded:(ActivityPlan,Date)->Void
+    let onOpen:(ActivityPlan,Date)->Void
+    let onMove:(ActivityPlan,Date)->Void
+    let onRecord:(ActivityPlan,Date)->Void
+    let onRemove:(ActivityPlan,Date)->Void
+    let onDropPlan:(ActivityPlan,Date,Int)->Bool
+    private struct DragPreview:Equatable {
+        let planID:String
+        let dayIndex:Int
+        let minute:Int
+        let duration:Int
+        let title:String
+        let valid:Bool
+    }
+    @DayState private var dragPreview:DragPreview?
+    private let hourHeight:CGFloat=64
+    private let gutter:CGFloat=68
+    private let timeLabelInset:CGFloat=9
+    private let timePillInset:CGFloat=4
+    private var grouped:[String:[ActivityPlan]] {Dictionary(grouping:state.day.activityPlans ?? [],by:\.day)}
+    private var currentMinute:Int {Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)}
+
+    var body: some View {
+        GeometryReader { geo in
+            let minimum=dates.count == 1 ? CGFloat(180) : CGFloat(105*dates.count)
+            // The native bridge hides the vertical scroller; the calendar
+            // occupies the whole panel without the old legacy scrollbar gutter.
+            let total=max(geo.size.width,gutter+minimum)
+            let gridWidth=total
+            let column=(gridWidth-gutter)/CGFloat(max(1,dates.count))
+            ScrollView(.horizontal) {
+                ScrollView(.vertical,showsIndicators:false) {
+                        LazyVStack(spacing:0,pinnedViews:[.sectionHeaders]) {
+                            Section {
+                                ZStack(alignment:.topLeading) {
+                                    VStack(spacing:0) {
+                                        ForEach(0..<24,id:\.self) { hour in
+                                            HStack(alignment:.top,spacing:0) {
+                                                Text(plannedTime(hour*60)).font(.system(size:13,weight:.medium).monospacedDigit())
+                                                    .foregroundStyle(palette.secondary).padding(.trailing,timeLabelInset).frame(width:gutter,alignment:.trailing)
+                                                Spacer(minLength:0)
+                                            }.frame(height:hourHeight,alignment:.top).id("calendar-hour-\(hour)")
+                                        }
+                                    }.frame(width:gutter,alignment:.leading).padding(.top,3)
+                                    HStack(alignment:.top,spacing:0) {
+                                        ForEach(dates,id:\.self) { date in
+                                            dayColumn(date,width:column).frame(width:column,height:hourHeight*24)
+                                        }
+                                    }.padding(.leading,gutter)
+                                    if let preview=dragPreview {
+                                        let height=max(12,CGFloat(preview.duration)/60*hourHeight-2)
+                                        RoundedRectangle(cornerRadius:5).fill(palette.accent.opacity(preview.valid ? 0.18:0.055))
+                                            .overlay(alignment:.leading){
+                                                Text(preview.title+" · "+plannedTime(preview.minute)).font(.system(size:10,weight:.semibold))
+                                                    .foregroundStyle(palette.ink).lineLimit(1).padding(.horizontal,5)
+                                            }
+                                            .overlay{RoundedRectangle(cornerRadius:5).strokeBorder(palette.accent.opacity(preview.valid ? 0.9:0.4),style:StrokeStyle(lineWidth:1,dash:preview.valid ? []:[3,3]))}
+                                            .frame(width:max(8,column-6),height:height)
+                                            .offset(x:gutter+CGFloat(preview.dayIndex)*column+3,y:CGFloat(preview.minute)/60*hourHeight+1)
+                                            .allowsHitTesting(false).accessibilityHidden(true)
+                                    }
+                                    if dates.contains(where:{Calendar.current.isDate($0,inSameDayAs:now)}) {
+                                        Text(plannedTime(currentMinute))
+                                            .font(.system(size:13,weight:.semibold).monospacedDigit())
+                                            .padding(.horizontal,timePillInset).frame(height:20)
+                                            .foregroundStyle(palette.buttonInk).background(palette.accent,in:Capsule())
+                                            .padding(.trailing,timeLabelInset-timePillInset).frame(width:gutter,alignment:.trailing)
+                                            .offset(y:CGFloat(currentMinute)/60*hourHeight-10)
+                                            .allowsHitTesting(false)
+                                    }
+                                }.frame(width:gridWidth,height:hourHeight*24,alignment:.topLeading)
+                                    .coordinateSpace(name:"plannerTimelineGrid")
+                            } header: {
+                                HStack(spacing:0) {
+                                    Text(state.text("plannerCalendarClock")).font(.system(size:12,weight:.medium)).foregroundStyle(palette.secondary)
+                                        .padding(.trailing,timeLabelInset).frame(width:gutter,height:52,alignment:.trailing)
+                                    ForEach(dates,id:\.self) { date in dayHead(date).frame(width:column,height:52) }
+                                }.frame(width:gridWidth).background(palette.panel)
+                                    .overlay(alignment:.bottom){Rectangle().fill(palette.border).frame(height:1)}
+                            }
+                        }.frame(width:gridWidth,alignment:.leading)
+                            .background(PlannerCalendarScrollBridge(request:scrollRequest,hour:scrollHour,hourHeight:hourHeight))
+                    }.scrollIndicators(.hidden).frame(width:total,height:geo.size.height)
+            }.defaultScrollAnchor(.leading)
+              .background(palette.panel)
+              .clipShape(RoundedRectangle(cornerRadius:16))
+              .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(palette.border,lineWidth:1).allowsHitTesting(false))
+        }.frame(minHeight:120,maxHeight:.infinity)
+    }
+
+    private var highlightedStart:Int? {
+        guard let id=state.highlightedPlanID,let plan=(state.day.activityPlans ?? []).first(where:{$0.id==id && $0.day==LocalDay.string(selected)}) else{return nil}
+        return plan.startMinute
+    }
+    private var scrollRequest:String {
+        dates.map{LocalDay.string($0)}.joined(separator:"|")+"|"+String(selected.timeIntervalSince1970)+"|"+(state.highlightedPlanID ?? "")
+    }
+    private var scrollHour:Int {
+        if let highlightedStart {return max(0,min(22,highlightedStart/60-1))}
+        let selectedPlans=grouped[LocalDay.string(selected)] ?? []
+        let starts=selectedPlans.compactMap(\.startMinute)
+        return PlannerCalendarGeometry.initialHour(selected:selected,now:now,starts:starts)
+    }
+
+    private func dayHead(_ date:Date)->some View {
+        let same=Calendar.current.isDate(date,inSameDayAs:selected)
+        let today=Calendar.current.isDate(date,inSameDayAs:now)
+        let loose=(grouped[LocalDay.string(date)] ?? []).filter{$0.startMinute==nil && $0.isOpen}.count
+        return Button {onDate(date)} label: {
+            VStack(spacing:2) {
+                    Text(date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated))).font(.system(size:10,weight:.medium)).foregroundStyle(palette.secondary)
+                    Text(date.formatted(.dateTime.locale(state.locale).day())).font(.system(size:16,weight:.semibold).monospacedDigit())
+                        .frame(width:28,height:26)
+                        .foregroundStyle(today ? palette.buttonInk:palette.ink)
+                        .background(today ? palette.accent:.clear,in:Circle())
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(same ? palette.selected:.clear)
+                .overlay(alignment:.leading){Rectangle().fill(palette.border).frame(width:1)}
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
+            .accessibilityAddTraits(same ? .isSelected:[])
+            .help(loose>0 ? state.text("desktopPlannerNoTime")+" · \(loose)":date.formatted(date:.long,time:.omitted))
+    }
+
+    private func dayColumn(_ date:Date,width:CGFloat)->some View {
+        let key=LocalDay.string(date)
+        let agenda=DayAgenda(state.day,date:date,now:now)
+        let today=Calendar.current.isDate(date,inSameDayAs:now)
+        let chosen=Calendar.current.isDate(date,inSameDayAs:selected)
+        let plans=grouped[key] ?? []
+        let placements=PlannerCalendarGeometry.placements(plans)
+        let manualGaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now)
+        return ZStack(alignment:.topLeading) {
+            (chosen ? palette.ink.opacity(0.022):Color.clear)
+            PlannerCalendarDaySurface(state:state,date:date,width:width,hourHeight:hourHeight,
+                palette:palette,gaps:manualGaps,onSaved:{onAdded($0,date)})
+            if agenda.end<1440 {
+                Rectangle().fill(palette.ink.opacity(0.035)).frame(height:CGFloat(1440-agenda.end)/60*hourHeight)
+                    .offset(y:CGFloat(agenda.end)/60*hourHeight).allowsHitTesting(false)
+            }
+            ForEach(placements) { placement in
+                let laneWidth=(width-5)/CGFloat(placement.lanes)
+                let h=max(3,CGFloat(placement.end-placement.start)/60*hourHeight-2)
+                let missed=agenda.missed.contains{ $0.id == placement.id }
+                event(placement.plan,date:date,height:h,width:max(8,laneWidth-3),columnWidth:width,missed:missed)
+                    .opacity(dragPreview?.planID==placement.id ? 0.30:1)
+                    .frame(width:max(8,laneWidth-3),height:h,alignment:.topLeading)
+                    .offset(x:3+CGFloat(placement.lane)*laneWidth,y:CGFloat(placement.start)/60*hourHeight+1)
+            }
+            if today {
+                HStack(spacing:0) {
+                    Circle().fill(palette.accent).frame(width:6,height:6)
+                    Rectangle().fill(palette.accent).frame(height:1)
+                }.offset(y:CGFloat(currentMinute)/60*hourHeight-3)
+                 .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.frame(width:width,height:hourHeight*24,alignment:.topLeading)
+         .overlay(alignment:.leading){Rectangle().fill(palette.border).frame(width:0.7).allowsHitTesting(false)}
+         .clipped()
+    }
+
+    private func candidate(_ plan:ActivityPlan,value:DragGesture.Value,columnWidth:CGFloat)->DragPreview? {
+        guard let start=plan.startMinute,
+              let target=PlannerCalendarGeometry.dragTarget(pointerX:value.location.x,translationY:value.translation.height,
+                  originalStart:start,gutter:gutter,columnWidth:columnWidth,dayCount:dates.count,hourHeight:hourHeight) else{return nil}
+        if let prior=dragPreview,prior.planID==plan.id,prior.dayIndex==target.dayIndex,prior.minute==target.minute {return prior}
+        let date=dates[target.dayIndex]
+        let valid=PlannerCalendarGeometry.moved(plan,in:state.day,to:date,minute:target.minute,now:Date()) != nil
+        return DragPreview(planID:plan.id,dayIndex:target.dayIndex,minute:target.minute,duration:plan.item.minutes,title:state.title(plan.item),valid:valid)
+    }
+    @ViewBuilder private func event(_ plan:ActivityPlan,date:Date,height:CGFloat,width:CGFloat,columnWidth:CGFloat,missed:Bool)->some View {
+        let button=eventButton(plan,date:date,height:height,width:width,missed:missed)
+        if plan.isOpen && state.day.active?.planID != plan.id && !state.dayError {
+            button.highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("plannerTimelineGrid"))
+                .onChanged{value in
+                    let next=candidate(plan,value:value,columnWidth:columnWidth)
+                    // Update only on a new snapped cell, not every pointer pixel.
+                    if dragPreview != next {dragPreview=next}
+                }
+                .onEnded{value in
+                    let final=candidate(plan,value:value,columnWidth:columnWidth)
+                    dragPreview=nil
+                    guard let final else{return}
+                    let date=dates[final.dayIndex]
+                    if LocalDay.string(date)==plan.day && final.minute==plan.startMinute{return}
+                    _=onDropPlan(plan,date,final.minute)
+                })
+        }else{button}
+    }
+
+    private func eventButton(_ plan:ActivityPlan,date:Date,height:CGFloat,width:CGFloat,missed:Bool)->some View {
+        let active=state.day.active?.planID==plan.id, complete=plan.completedAt != nil
+        let title=state.title(plan.item)
+        let stamp=plannedTime(plan.startMinute ?? 0)
+        let end=(plan.startMinute ?? 0)+plan.item.minutes
+        let subtitle=stamp+"–"+plannedTime(end)
+        let status = plan.review?.outcome.label(state.language == "ru") ?? (missed ? state.text("dayMissed") : nil)
+        let highlighted=state.highlightedPlanID==plan.id
+        return Button { onOpen(plan,date) } label: {
+            HStack(alignment:.top,spacing:6) {
+                Rectangle().fill(complete ? palette.secondary.opacity(0.55):palette.accent.opacity(missed ? 0.44:0.9)).frame(width:2)
+                if height>=12 && height<26 {
+                    Text(title).font(.system(size:10,weight:.semibold))
+                        .fixedSize(horizontal:true,vertical:false)
+                        .frame(width:max(1,width-11),height:height,alignment:.leading)
+                        .clipped()
+                        .mask(HStack(spacing:0){Rectangle();LinearGradient(colors:[.black,.clear],startPoint:.leading,endPoint:.trailing).frame(width:10)})
+                        .padding(.trailing,3)
+                } else if height>=26 {
+                    let hasTime=height>=42
+                    let showsMissed=height>=57 && status != nil
+                    let textHeight=max(14,min(height>=84 ? 39:26,height-4-(hasTime ? 14:0)-(showsMissed ? 14:0)))
+                    VStack(alignment:.leading,spacing:1) {
+                        HStack(alignment:.top,spacing:3) {
+                            if !plan.isOpen && width>38 {Image(systemName:plan.review?.outcome.symbol ?? "checkmark").font(.system(size:8,weight:.semibold)).padding(.top,2)}
+                            Text(title).font(.system(size:height<42 ? 10.5:11,weight:.semibold))
+                                .fixedSize(horizontal:false,vertical:true)
+                                .frame(width:max(1,width-13-(complete && width>38 ? 12:0)),alignment:.leading)
+                                .frame(maxHeight:textHeight,alignment:.topLeading)
+                                .fixedSize(horizontal:false,vertical:true).clipped()
+                                .mask(VStack(spacing:0){Rectangle();LinearGradient(colors:[.black,.clear],startPoint:.top,endPoint:.bottom).frame(height:3)})
+                        }
+                        if hasTime {Text(subtitle).font(.system(size:10).monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1)}
+                        if showsMissed {Text(status ?? "").font(.system(size:10)).foregroundStyle(palette.secondary).lineLimit(1)}
+                    }.padding(.vertical,2).padding(.trailing,5).frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.foregroundStyle(palette.ink)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                .background(active ? palette.selected:palette.ink.opacity(complete ? 0.045 : missed ? 0.065 : (palette.dark ? 0.13:0.085)))
+                .background(palette.panel)
+                .clipShape(RoundedRectangle(cornerRadius:5))
+                .overlay {RoundedRectangle(cornerRadius:5).strokeBorder(highlighted || active ? palette.accent:palette.border.opacity(0.85),lineWidth:1)}
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+         .accessibilityLabel(title+" · "+subtitle+(status.map { " · "+$0 } ?? (complete ? " · "+state.text("dayDone") : "")))
+         .help(title+" · "+subtitle)
+         .contextMenu {
+             if !complete && !active {
+                 Button(state.text("editItem")){onOpen(plan,date)}
+                 Button(state.text("desktopJourneyMove")){onMove(plan,date)}
+                 if plan.day<=LocalDay.string(now){Button(state.text("desktopMVPLog")){onRecord(plan,date)}}
+                 if Calendar.current.isDate(date,inSameDayAs:now) && state.day.active==nil && !state.hasOpenInterval &&
+                     state.day.dayEnd(now).timeIntervalSince(now)>=Double(plan.item.minutes*60) {
+                     Button(state.text("desktopCatalogStart")) {state.launch(plan.item,from:plan)}
+                 }
+                 Divider()
+                 Button(state.text("desktopPlannerRemove"),role:.destructive){onRemove(plan,date)}
+             }
+         }
+    }
+}
+
+private struct PlannerCalendarMonthBlank: View {
+    let state:AppState
+    let date:Date
+    let palette:FocusPalette
+    @DayState private var hovering=false
+    @DayState private var showingEditor=false
+    private var start:Int? {
+        guard !state.dayError else{return nil}
+        let gaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).filter{$0.count>=5}
+        for gap in gaps {
+            let proposed=max(gap.lowerBound,9*60)
+            if gap.upperBound-proposed>=5{return proposed}
+        }
+        return gaps.first?.lowerBound
+    }
+    var body:some View {
+        Button {showingEditor=true} label:{
+            ZStack {
+                Rectangle().fill(hovering && start != nil ? palette.hover:.clear)
+                if hovering && start != nil {Image(systemName:"plus").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)}
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(start==nil).onHover{hovering=$0}
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .accessibilityLabel(state.text("desktopPlannerAdd")+" · "+date.formatted(date:.long,time:.omitted))
+        .popover(isPresented:$showingEditor,arrowEdge:.trailing){
+            if let minute=start {
+                CalendarQuickEditor(state:state,date:date,initialMinute:minute,palette:palette){plan in
+                    state.plannerDate=date;state.highlightedPlanID=plan.id;showingEditor=false
+                }
+            }
+        }
+    }
+}
+
+private struct PlannerCalendarMonthGrid: View {
+    @ObservedObject var state:AppState
+    let dates:[Date]
+    let selected:Date
+    let palette:FocusPalette
+    let onDate:(Date)->Void
+    let onOpen:(ActivityPlan,Date)->Void
+    var body:some View {
+        GeometryReader { geo in
+            let total=max(geo.size.width,7*98)
+            let width=total/7
+            let cellHeight=max(82,(geo.size.height-30)/CGFloat(max(1,dates.count/7)))
+            let groups=Dictionary(grouping:state.day.activityPlans ?? [],by:\.day)
+            ScrollView([.horizontal,.vertical]) {
+                VStack(spacing:0) {
+                    HStack(spacing:0) {
+                        ForEach(Array(dates.prefix(7)),id:\.self){d in
+                            Text(d.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
+                                .font(.system(size:11,weight:.medium)).foregroundStyle(palette.secondary).frame(width:width,height:30)
+                        }
+                    }
+                    ForEach(0..<(dates.count/7),id:\.self){row in
+                        HStack(spacing:0) {
+                            ForEach(Array(dates[(row*7)..<(row*7+7)]),id:\.self){d in
+                                cell(d,plans:groups[LocalDay.string(d)] ?? [],width:width,height:cellHeight)
+                            }
+                        }
+                    }
+                }.frame(width:total,alignment:.topLeading)
+                 .background(PlannerCalendarScrollBridge(request:"month",hour:nil,hourHeight:64))
+            }.scrollIndicators(.hidden).background(palette.panel).clipShape(RoundedRectangle(cornerRadius:16))
+             .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(palette.border,lineWidth:1).allowsHitTesting(false))
+        }
+    }
+    private func cell(_ date:Date,plans:[ActivityPlan],width:CGFloat,height:CGFloat)->some View {
+        let today=Calendar.current.isDateInToday(date)
+        let chosen=Calendar.current.isDate(date,inSameDayAs:selected)
+        let sameMonth=Calendar.current.isDate(date,equalTo:selected,toGranularity:.month)
+        let cap=max(1,min(3,Int((height-32)/19)))
+        let sorted=plans.sorted{($0.startMinute ?? 1440)<($1.startMinute ?? 1440)}
+        return VStack(alignment:.leading,spacing:3) {
+            Button {onDate(date)} label: {
+                HStack {
+                    Text(date.formatted(.dateTime.locale(state.locale).day())).font(.system(size:12,weight:.semibold).monospacedDigit())
+                        .frame(width:23,height:23).foregroundStyle(today ? palette.buttonInk:sameMonth ? palette.ink:palette.secondary)
+                        .background(today ? palette.accent:chosen ? palette.selected:.clear,in:Circle())
+                        .overlay {if chosen && !today {Circle().strokeBorder(palette.accent,lineWidth:1)}}
+                    Spacer(minLength:0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(date.formatted(date:.long,time:.omitted))
+            ForEach(Array(sorted.prefix(cap))) { plan in
+                Button {onOpen(plan,date)} label: {
+                    HStack(spacing:3) {
+                        if !plan.isOpen {Image(systemName:plan.review?.outcome.symbol ?? "checkmark").font(.system(size:8,weight:.semibold))}
+                        else {Circle().fill(palette.accent.opacity(0.8)).frame(width:4,height:4)}
+                        if let minute=plan.startMinute {Text(plannedTime(minute)).font(.system(size:9).monospacedDigit()).foregroundStyle(palette.secondary)}
+                        GeometryReader { available in
+                            Text(state.title(plan.item)).font(.system(size:10,weight:.medium))
+                                .fixedSize(horizontal:true,vertical:false)
+                                .frame(width:available.size.width,height:available.size.height,alignment:.leading).clipped()
+                                .mask(HStack(spacing:0){Rectangle();LinearGradient(colors:[.black,.clear],startPoint:.leading,endPoint:.trailing).frame(width:8)})
+                        }.frame(height:16)
+                    }.padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:16,alignment:.leading)
+                     .background(palette.elevated,in:RoundedRectangle(cornerRadius:4)).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(state.title(plan.item))
+            }
+            if sorted.count>cap {
+                Button {onDate(date)} label: {Text("+\(sorted.count-cap) "+state.text("plannerCalendarMore")).font(.system(size:10)).foregroundStyle(palette.secondary)}
+                    .buttonStyle(.plain)
+            }
+            PlannerCalendarMonthBlank(state:state,date:date,palette:palette)
+        }.padding(5).frame(width:width,height:height,alignment:.topLeading)
+            .background(chosen ? palette.ink.opacity(0.045):sameMonth ? Color.clear:palette.ink.opacity(0.025))
+            .overlay(alignment:.top){Rectangle().fill(palette.border).frame(height:0.7)}
+            .overlay(alignment:.leading){Rectangle().fill(palette.border).frame(width:0.7)}
+            .clipped()
+    }
+}
+
 struct ActivityPlannerView: View {
     @ObservedObject var state: AppState
     let contentHeight: CGFloat
     let wide: Bool
     let catalogWidth: CGFloat
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Slot: Identifiable {
         let range: Range<Int>
         let day: String
@@ -1086,24 +1966,64 @@ struct ActivityPlannerView: View {
     @DayState private var pendingRemoval: ActivityPlan?
     @DayState private var showsCalendar = false
     @DayState private var addingPlan = false
+    @DayState private var calendarMode: PlannerCalendarMode
+    @DayState private var showUnscheduled = false
+    @DayState private var reviewRoute: EveningReviewRoute?
+    private struct CalendarNotice:Identifiable,Equatable {let id=UUID();let text:String}
+    @DayState private var calendarNotice:CalendarNotice?
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
+    init(state:AppState,contentHeight:CGFloat,wide:Bool,catalogWidth:CGFloat,initialMode:PlannerCalendarMode?=nil) {
+        self.state=state;self.contentHeight=contentHeight;self.wide=wide;self.catalogWidth=catalogWidth
+        _calendarMode=DayState(initialValue:initialMode ?? (wide ? .week:.day))
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
             StorageStatusView(state: state)
-            HStack(alignment: .top, spacing: 24) {
-                if wide || !state.plannerCatalogOpen {
-                    TimelineView(.periodic(from: .now, by: 30)) { tick in
-                        schedule(DayAgenda(state.day, date: state.plannerDate, now: tick.date))
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The calendar always retains identical bounds and identity.
+            // Only the shelf animates; the segmented control and grid do not
+            // get reparented by ViewThatFits during an animated resize.
+            TimelineView(.periodic(from: .now, by: 30)) { tick in
+                calendarSchedule(DayAgenda(state.day, date: state.plannerDate, now: tick.date),now:tick.date)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                .accessibilityHidden(!wide && state.plannerCatalogOpen)
+                .allowsHitTesting(wide || !state.plannerCatalogOpen)
+                .overlay(alignment:.trailing) {
+                    ZStack(alignment:.trailing) {
+                        if state.plannerCatalogOpen {
+                            LibraryView(state:state,embedded:true)
+                                .frame(width:wide ? min(376,max(304,catalogWidth)):nil)
+                                .frame(maxWidth:wide ? nil:.infinity,maxHeight:.infinity)
+                                .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(palette.border,lineWidth:1).allowsHitTesting(false))
+                                .shadow(color:.black.opacity(0.18),radius:12,x:-3,y:0)
+                                .transition(.opacity.combined(with:.offset(x:reduceMotion ? 0:18)))
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing)
+                        .animation(reduceMotion ? nil:.focuselle(0.24),value:state.plannerCatalogOpen)
                 }
-                if state.plannerCatalogOpen {
-                    LibraryView(state: state, embedded: wide)
-                        .frame(width: wide ? min(376, max(304, catalogWidth)) : nil)
-                }
-            }
         }
+        .overlay(alignment:.top) {
+            if let notice=calendarNotice {
+                HStack(spacing:8) {
+                    Image(systemName:"exclamationmark.circle").font(.system(size:14,weight:.medium))
+                    Text(notice.text).font(.system(size:12,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                }.foregroundStyle(palette.ink).padding(.horizontal,14).padding(.vertical,10)
+                    .background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
+                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border,lineWidth:1))
+                    .shadow(color:.black.opacity(0.18),radius:8,y:4)
+                    .padding(.top,8)
+                    .transition(.opacity.combined(with:.offset(y:reduceMotion ? 0:-6)))
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(notice.text)
+            }
+        }.animation(reduceMotion ? nil:.focuselle(0.18),value:calendarNotice?.id)
+        .task(id:calendarNotice?.id) {
+            guard let notice=calendarNotice else{return}
+            do {try await Task.sleep(for:.seconds(2.8))} catch{return}
+            if calendarNotice?.id==notice.id {calendarNotice=nil}
+        }
+        .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         .sheet(isPresented: $addingPlan) {
             ActivityPlanEditor(state: state, date: state.plannerDate, listHeight: listHeight, scheduleFirst: true)
         }
@@ -1124,17 +2044,180 @@ struct ActivityPlannerView: View {
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
         ), presenting: pendingRemoval) { plan in
             Button(state.text("desktopPlannerRemove"), role: .destructive) {
-                guard state.day.active?.planID != plan.id else { return }
+                guard plan.isOpen, state.day.activityPlans?.contains(plan) == true, state.day.active?.planID != plan.id else { return }
                 state.day.activityPlans?.removeAll { $0.id == plan.id }
             }
             Button(state.text("cancel"), role: .cancel) {}
         } message: { plan in Text(state.title(plan.item)) }
     }
 
+    private var plannerCalendar:Calendar {
+        var c=Calendar.current;c.locale=state.locale;return c
+    }
+    private func calendarSchedule(_ agenda:DayAgenda,now:Date)->some View {
+        let dates=PlannerCalendarGeometry.days(state.plannerDate,mode:calendarMode,calendar:plannerCalendar)
+        let flexible=agenda.plans.filter{$0.startMinute==nil}
+        let loose=flexible.filter{$0.isOpen}
+        let total=agenda.plans.filter{$0.isOpen}.reduce(0){$0+$1.item.minutes}
+        return VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:8) {
+                plannerTitle.lineLimit(1).minimumScaleFactor(0.65)
+                Spacer(minLength:0)
+                if LocalDay.string(state.plannerDate) <= LocalDay.string(now) {
+                    ReviewEntryButton(state: state, date: state.plannerDate, palette: palette, compact: !wide, route: $reviewRoute)
+                }
+                Button {addingPlan=true} label:{
+                    ViewThatFits(in:.horizontal) {
+                        Label(state.text("desktopPlannerAdd"),systemImage:"plus").fixedSize()
+                        Image(systemName:"plus").frame(width:14)
+                    }
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                 .accessibilityLabel(state.text("desktopPlannerAdd")).disabled(state.dayError)
+            }
+            if !agenda.past {
+                HStack(spacing:8) {
+                    Button {state.openPro(.plan)} label:{
+                        HStack(spacing:6) {
+                            Image(systemName:"calendar.badge.clock").font(.system(size:13,weight:.medium))
+                            if contentHeight>=440 && (wide || catalogWidth>140) {Text(state.text("proSmartPlanTitle")).font(.system(size:12,weight:.semibold)).lineLimit(1)}
+                            ProBadge(palette:palette)
+                        }
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
+                     .accessibilityLabel(state.text("proSmartPlanTitle"))
+                    Button {state.openPro(.adapt)} label:{Image(systemName:"arrow.triangle.2.circlepath").frame(width:16,height:16)}
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("proAdaptiveTitle")).accessibilityLabel(state.text("proAdaptiveTitle"))
+                    Spacer(minLength:0)
+                    Button {state.openPro(.templates)} label:{Image(systemName:"square.stack").frame(width:16,height:16)}
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("proTemplatesTitle")).accessibilityLabel(state.text("proTemplatesTitle"))
+                    Button {state.plannerCatalogOpen.toggle()} label:{Image(systemName:"books.vertical").frame(width:16,height:16)}
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("library")).accessibilityLabel(state.text("library"))
+                }
+            } else {
+                Button {state.plannerCatalogOpen.toggle()} label:{Label(state.text("library"),systemImage:"books.vertical")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30))
+            }
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:8) {calendarDateNavigation;Spacer(minLength:2);calendarModes}.fixedSize(horizontal:false,vertical:true)
+                VStack(alignment:.leading,spacing:8) {calendarDateNavigation;calendarModes}
+            }
+            HStack(spacing:8) {
+                Text(state.plannerDate.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.abbreviated)))
+                    .font(.system(size:12,weight:.medium)).foregroundStyle(palette.secondary).lineLimit(1)
+                if total>0 {Text(state.text("desktopMVPPlanShort")+" · "+state.actualActivityTime(Double(total*60))).font(.system(size:12,weight:.medium).monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1)}
+                if !agenda.past && agenda.remaining<0 {Image(systemName:"exclamationmark.circle").foregroundStyle(palette.secondary).help(state.text("dayOverloadHelp"))}
+                Spacer(minLength:0)
+                Button {showUnscheduled=true} label:{
+                    HStack(spacing:5) {Image(systemName:"tray");Text(state.text("desktopPlannerNoTime")).lineLimit(1);if !loose.isEmpty{Text(String(loose.count)).fontWeight(.semibold)}}
+                        .font(.system(size:12,weight:.medium))
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28))
+                 .popover(isPresented:$showUnscheduled){
+                     ScrollView {
+                         VStack(alignment:.leading,spacing:12) {
+                             if flexible.isEmpty {Text(state.text("desktopPlannerEmpty")).font(.callout).foregroundStyle(palette.secondary)}
+                             planGroup(loose,title:"desktopPlannerNoTime")
+                             planGroup(flexible.filter{!$0.isOpen},title:"reviewed")
+                             Button {showUnscheduled=false;addingPlan=true} label:{Label(state.text("desktopPlannerAdd"),systemImage:"plus")}
+                                 .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                         }.padding(16).frame(width:340,alignment:.leading)
+                     }.frame(maxHeight:380).focusellePanelEntrance()
+                 }
+            }
+            if agenda.plans.contains(where:{$0.isOpen && $0.startMinute != nil && !state.day.canSchedule($0,dayLimit:1440)}) {
+                Label(state.text("profileSyncScheduleOverlap"),systemImage:"calendar.badge.exclamationmark")
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            let gridKey=calendarMode.rawValue+"|"+(dates.first.map{LocalDay.string($0)} ?? "")
+            Group {
+                if calendarMode == .month {
+                    PlannerCalendarMonthGrid(state:state,dates:dates,selected:state.plannerDate,palette:palette,onDate:{ date in
+                        state.plannerDate=date;calendarMode = .day
+                    },onOpen:openCalendarEvent)
+                } else {
+                    PlannerCalendarTimeline(state:state,dates:dates,now:now,palette:palette,selected:state.plannerDate,
+                        onDate:{state.plannerDate=$0},onAdded:{plan,date in state.plannerDate=date;state.highlightedPlanID=plan.id},
+                        onOpen:openCalendarEvent,onMove:{p,d in state.plannerDate=d;moving=p},
+                        onRecord:{p,d in state.plannerDate=d;recording=p},
+                        onRemove:{p,d in state.plannerDate=d;pendingRemoval=p},onDropPlan:dropCalendarPlan)
+                }
+            }.id(gridKey).transition(.opacity)
+                .animation(reduceMotion ? nil:.focuselle(0.18),value:gridKey)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+    }
+    private var calendarModes:some View {
+        HStack(spacing:2) {
+            ForEach(PlannerCalendarMode.allCases) { mode in
+                Button {calendarMode=mode} label:{
+                    Text(state.text(mode.key)).font(.system(size:12,weight:calendarMode==mode ? .semibold:.medium))
+                        .lineLimit(1).padding(.horizontal,10).frame(height:30)
+                        .foregroundStyle(calendarMode==mode ? palette.buttonInk:palette.secondary)
+                        .background(calendarMode==mode ? palette.accent:.clear,in:Capsule()).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(calendarMode==mode ? .isSelected:[])
+            }
+        }.padding(3).background(palette.panel,in:Capsule()).overlay(Capsule().strokeBorder(palette.border,lineWidth:0.7))
+            .animation(reduceMotion ? nil:.focuselle(0.20),value:calendarMode)
+    }
+    private var calendarDateNavigation:some View {
+        HStack(spacing:4) {
+            Button { shiftCalendar(-1) } label:{Image(systemName:"chevron.left").font(.system(size:12,weight:.semibold)).frame(width:28,height:30)}
+                .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.text("desktopPlannerPreviousDay"))
+            Button {shiftCalendar(1)} label:{Image(systemName:"chevron.right").font(.system(size:12,weight:.semibold)).frame(width:28,height:30)}
+                .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.text("desktopPlannerNextDay"))
+            Button(state.text("todayTitle")) {state.highlightedPlanID=nil;state.plannerDate = .now}.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30))
+            Button {showsCalendar=true} label:{
+                HStack(spacing:6) {
+                    Text(calendarDateTitle).font(.system(size:16,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                    Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(palette.secondary)
+                }.frame(minHeight:30).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHint(state.text("desktopOpenCalendar"))
+             .popover(isPresented:$showsCalendar) {
+                 PlannerCalendar(state:state,selected:state.plannerDate,palette:palette){date in state.plannerDate=date;showsCalendar=false}.padding(16).focusellePanelEntrance()
+             }
+        }
+    }
+    private var calendarDateTitle:String {
+        let date=state.plannerDate
+        if calendarMode == .month {return date.formatted(.dateTime.locale(state.locale).month(.wide).year())}
+        if calendarMode == .week {
+            let days=PlannerCalendarGeometry.days(date,mode:.week,calendar:plannerCalendar)
+            if let first=days.first,let last=days.last {
+                let start=plannerCalendar.isDate(first,equalTo:last,toGranularity:.year) ?
+                    first.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)) :
+                    first.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year())
+                return start+" – "+last.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year())
+            }
+        }
+        return date.formatted(.dateTime.locale(state.locale).day().month(.wide).year())
+    }
+    private func shiftCalendar(_ delta:Int) {
+        let period:Calendar.Component=calendarMode == .week ? .weekOfYear:calendarMode == .month ? .month:.day
+        if let date=plannerCalendar.date(byAdding:period,value:delta,to:state.plannerDate){state.plannerDate=date}
+    }
+    private func openCalendarEvent(_ plan:ActivityPlan,_ date:Date) {
+        state.plannerDate=date
+        if state.day.active?.planID==plan.id {state.screen = .home}
+        else if plan.review != nil || (plan.isOpen && plan.elapsed(at: .now)) {
+            reviewRoute = EveningReviewRoute(state, date: date, selected: plan.id)
+        } else if plan.completedAt != nil {
+            if let entry=state.day.history.last(where:{$0.planID==plan.id}){state.openActivityResult(entry)}
+        } else {draft=plan}
+    }
+    private func dropCalendarPlan(_ plan:ActivityPlan,_ date:Date,_ minute:Int)->Bool {
+        guard !state.dayError,let updated=PlannerCalendarGeometry.moved(plan,in:state.day,to:date,minute:minute,now:Date()) else {
+            calendarNotice=CalendarNotice(text:state.text("plannerCalendarMoveConflict"));return false
+        }
+        var book=state.day
+        guard book.savePlan(updated,dayLimit:1440) else {calendarNotice=CalendarNotice(text:state.text("plannerCalendarMoveConflict"));return false}
+        state.day=book
+        // Keep the viewport stationary after a direct drag; a highlighted
+        // selection would trigger an unrelated scroll-to-hour request.
+        // Neither the selected day nor the scroll-anchor token changes.
+        calendarNotice=nil;return true
+    }
+
     private struct PlanRowAnchor: Hashable { let id: String }
 
     private func schedule(_ agenda: DayAgenda) -> some View {
-        let flexible = agenda.plans.filter { $0.startMinute == nil && $0.completedAt == nil }
+        let flexible = agenda.plans.filter { $0.startMinute == nil && $0.isOpen }
         let split = wide && !state.plannerCatalogOpen && !flexible.isEmpty && contentHeight >= 560 &&
             (!agenda.gaps.isEmpty || agenda.plans.contains { $0.startMinute != nil })
         return VStack(alignment: .leading, spacing: 16) {
@@ -1152,7 +2235,29 @@ struct ActivityPlannerView: View {
                         .disabled(state.dayError)
                 }
             }
+            if !agenda.past {
+                HStack(spacing:10) {
+                    Button { state.openPro(.plan) } label: {
+                        HStack(spacing:7) {
+                            Image(systemName:"sparkles").font(.system(size:14,weight:.medium))
+                            Text(state.text("proSmartPlanTitle")).font(.system(size:13,weight:.semibold))
+                            ProBadge(palette:palette)
+                        }
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette))
+                    Button { state.openPro(.adapt) } label: {
+                        Image(systemName:"arrow.triangle.2.circlepath").frame(width:18,height:18)
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette)).help(state.text("proAdaptiveTitle")).accessibilityLabel(state.text("proAdaptiveTitle"))
+                    Spacer()
+                    Button { state.openPro(.templates) } label: {
+                        Image(systemName:"square.stack").frame(width:18,height:18)
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette)).help(state.text("proTemplatesTitle")).accessibilityLabel(state.text("proTemplatesTitle"))
+                }
+            }
             if contentHeight >= 560 { dateHeader }
+            if agenda.plans.contains(where: { $0.isOpen && $0.startMinute != nil && !state.day.canSchedule($0) }) {
+                Label(state.text("profileSyncScheduleOverlap"), systemImage: "calendar.badge.exclamationmark")
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if split && !agenda.past { loadSummary(agenda) }
             HStack(alignment: .top, spacing: 24) {
                 scrollingPlans {
@@ -1165,7 +2270,7 @@ struct ActivityPlannerView: View {
                         if !split && !agenda.past { loadSummary(agenda) }
                         scheduleColumn(agenda)
                         if !split { planGroup(flexible, title: "desktopPlannerNoTime") }
-                        planGroup(agenda.plans.filter { $0.completedAt != nil }, title: "dayDone")
+                        planGroup(agenda.plans.filter { !$0.isOpen }, title: "reviewed")
                     }
                 }
                 if split {
@@ -1239,7 +2344,7 @@ struct ActivityPlannerView: View {
     }
 
     @ViewBuilder private func scheduleColumn(_ agenda: DayAgenda) -> some View {
-        let timed = agenda.plans.filter { $0.startMinute != nil && $0.completedAt == nil }
+        let timed = agenda.plans.filter { $0.startMinute != nil && $0.isOpen }
         if !timed.isEmpty || !agenda.gaps.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text(state.text("daySchedule")).font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
@@ -1300,7 +2405,7 @@ struct ActivityPlannerView: View {
     }
 
     private var plannerTitle: some View {
-        Text(state.text("desktopPlanner"))
+        Text(state.text(Screen.planner.titleKey))
             .font(.system(size: contentHeight < 500 ? 24 : 32, weight: .semibold))
             .foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
     }
@@ -1415,7 +2520,7 @@ struct ActivityPlannerView: View {
                     [state.text("desktopMVPPlanShort") + " " + planned,
                      state.text("desktopMVPActualShort") + " " + state.actualActivityTime($0.duration)].joined(separator: " · ")
                 } ?? planned
-                let status = active ? state.text("activityRunning") : missed ? state.text("dayMissed") : nil
+                let status = plan.review?.outcome.label(state.language == "ru") ?? (active ? state.text("activityRunning") : missed ? state.text("dayMissed") : nil)
                 let goalTitle = result.map { saved in state.goals.first { $0.id == saved.goalID }?.title } ?? state.goal(for: item)?.title
                 Text([actual, goalTitle, status].compactMap { $0 }.joined(separator: " · "))
                     .font(.callout).foregroundStyle(palette.secondary)
@@ -1430,7 +2535,7 @@ struct ActivityPlannerView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 details
-                if plan.completedAt == nil { controls }
+                if plan.isOpen || plan.review != nil { controls }
             }
         }
         .padding(.horizontal, 4).padding(.vertical, 6)
@@ -1444,7 +2549,13 @@ struct ActivityPlannerView: View {
         let canStart = today && !state.hasOpenInterval && state.day.active == nil &&
             state.day.dayEnd(.now).timeIntervalSinceNow >= Double(plan.item.minutes * 60)
         return HStack(spacing: 4) {
-            if plan.completedAt != nil {
+            if let outcome = plan.review?.outcome {
+                Button {
+                    showUnscheduled = false
+                    reviewRoute = EveningReviewRoute(state, date: state.plannerDate, selected: plan.id)
+                } label: { Image(systemName: outcome.symbol) }
+                .help(outcome.label(state.language == "ru"))
+            } else if plan.completedAt != nil {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 17))
                     .foregroundStyle(palette.success).frame(width: 32, height: 32).accessibilityHidden(true)
             } else if active {
@@ -1452,6 +2563,7 @@ struct ActivityPlannerView: View {
                     .buttonStyle(WorkspaceActionStyle(palette: palette))
             } else {
                 Button {
+                    showUnscheduled=false
                     moving = plan
                 } label: {
                     ViewThatFits(in: .horizontal) {
@@ -1461,13 +2573,13 @@ struct ActivityPlannerView: View {
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
                 Menu {
                     if canStart {
-                        Button(state.text("desktopCatalogStart")) { state.launch(plan.item, from: plan) }
+                        Button(state.text("desktopCatalogStart")) { showUnscheduled=false;state.launch(plan.item, from: plan) }
                     }
                     if !isFuture {
-                        Button(state.text("desktopMVPLog")) { recording = plan }
+                        Button(state.text("desktopMVPLog")) { showUnscheduled=false; recording = plan }
                     }
-                    Button(state.text("editItem")) { draft = plan }
-                    Button(state.text("desktopPlannerRemove"), role: .destructive) { pendingRemoval = plan }
+                    Button(state.text("editItem")) { showUnscheduled=false; draft = plan }
+                    Button(state.text("desktopPlannerRemove"), role: .destructive) { showUnscheduled=false; pendingRemoval = plan }
                 } label: { Image(systemName: "ellipsis").frame(width: 32, height: 32) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel(state.text("actionsLabel") + " · " + state.title(item))
@@ -1561,6 +2673,8 @@ struct ActivityPlanEditor: View {
     let moving: Bool
     let listHeight: CGFloat
     let scheduleFirst: Bool
+    let fromCalendarGrid: Bool
+    private var manualCalendar:Bool {state.screen == .planner || fromCalendarGrid || scheduleFirst}
     @DayState private var schedulePrimed = false
     @DayState private var date: Date
     @DayState private var hasTime: Bool
@@ -1573,17 +2687,20 @@ struct ActivityPlanEditor: View {
     @FocusState private var searchFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var palette: FocusPalette {
         FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
     }
 
-    init(state: AppState, date: Date, existing: ActivityPlan? = nil, item: Pastime? = nil, moving: Bool = false, listHeight: CGFloat = 240, search: String = "", scheduleFirst: Bool = false) {
+    init(state: AppState, date: Date, existing: ActivityPlan? = nil, item: Pastime? = nil, moving: Bool = false, listHeight: CGFloat = 240, search: String = "", scheduleFirst: Bool = false, initialMinute: Int? = nil) {
         self.state = state
         self.existing = existing
         self.moving = moving
         self.listHeight = listHeight
         self.scheduleFirst = scheduleFirst
+        self.fromCalendarGrid = initialMinute != nil
+        _schedulePrimed = DayState(initialValue: initialMinute != nil)
         _date = DayState(initialValue: date)
         _query = DayState(initialValue: search)
         _minutes = DayState(initialValue: String(existing?.item.minutes ?? item?.minutes ?? 25))
@@ -1595,29 +2712,34 @@ struct ActivityPlanEditor: View {
         let proposed = (item ?? (moving && existing?.startMinute == nil ? existing?.item : nil)).flatMap {
             Self.startSuggestion(state: state, date: date, minutes: $0.minutes)
         }
-        let initialTime = scheduleFirst ? Self.startSuggestion(state: state, date: date, minutes: item?.minutes ?? 25) : nil
-        _hasTime = DayState(initialValue: scheduleFirst || existing?.startMinute != nil || proposed != nil)
-        _time = DayState(initialValue: plannedTime(existing?.startMinute ?? proposed ?? initialTime ?? 9 * 60))
+        let initialTime = scheduleFirst ? (Self.startSuggestion(state: state, date: date, minutes: item?.minutes ?? 25) ?? PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).first{$0.count>=(item?.minutes ?? 25)}?.lowerBound) : nil
+        _hasTime = DayState(initialValue: initialMinute != nil || scheduleFirst || existing?.startMinute != nil || proposed != nil)
+        _time = DayState(initialValue: plannedTime(existing?.startMinute ?? initialMinute ?? proposed ?? initialTime ?? 9 * 60))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if showsCalendar {
-                heading(state.text("desktopPlannerDate"))
-                PlannerCalendar(state: state, selected: date, palette: palette) { day in
-                    date = day
-                    showsCalendar = false
-                }
-                Button(state.text("back")) { showsCalendar = false }.keyboardShortcut(.cancelAction)
-                    .buttonStyle(WorkspaceActionStyle(palette: palette))
+                VStack(alignment:.leading,spacing:16) {
+                    heading(state.text("desktopPlannerDate"))
+                    PlannerCalendar(state: state, selected: date, palette: palette) { day in
+                        date = day;showsCalendar=false
+                    }
+                    Button(state.text("back")) { showsCalendar = false }.keyboardShortcut(.cancelAction)
+                        .buttonStyle(WorkspaceActionStyle(palette: palette))
+                }.transition(.opacity)
             } else if scheduleFirst && !schedulePrimed && selected == nil {
-                chooseSchedule
+                chooseSchedule.transition(.opacity)
             } else if let selected {
-                schedule(selected)
+                schedule(selected).transition(.opacity)
             } else {
-                chooseActivity
+                chooseActivity.transition(.opacity)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 500, maxWidth: 500)
+            .animation(reduceMotion ? nil:.focuselle(0.22),value:showsCalendar)
+            .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
+            .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
+            .focusellePanelEntrance()
             .sheet(isPresented: $creatingActivity) {
                 PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 25,
                                                           energy: 1, resource: "none", name: nil)) { pick($0) }
@@ -1632,6 +2754,9 @@ struct ActivityPlanEditor: View {
             startField
             if hasTime && planMinute(time) == nil {
                 Text(state.text("desktopTimeInvalid")).font(.callout).foregroundStyle(palette.error)
+            } else if manualCalendar && (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) == nil ||
+                (hasTime && (planMinute(time) ?? 0)<(PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) ?? 1440))) {
+                Text(state.text("plannerCalendarPastTime")).font(.callout).foregroundStyle(palette.error)
             }
             Divider()
             HStack(spacing: 8) {
@@ -1645,7 +2770,9 @@ struct ActivityPlanEditor: View {
                     }.fixedSize()
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
                     .keyboardShortcut(.defaultAction)
-                    .disabled(state.dayError || (hasTime && planMinute(time) == nil))
+                    .disabled(state.dayError || (hasTime && planMinute(time) == nil) || (manualCalendar &&
+                        (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) == nil ||
+                         (hasTime && (planMinute(time) ?? 0)<(PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) ?? 1440)))))
             }
         }
     }
@@ -1657,6 +2784,10 @@ struct ActivityPlanEditor: View {
         }.sorted { state.title($0).localizedStandardCompare(state.title($1)) == .orderedAscending }
         let recent = term.isEmpty ? Array(state.day.recentActivities(options, now: .now).prefix(3)) : []
         let recentIDs = Set(recent.map(\.id))
+        let assignable = scheduleFirst && schedulePrimed && hasTime ? state.day.plans(on:date).filter { plan in
+            plan.startMinute==nil && plan.isOpen && state.day.active?.planID != plan.id &&
+            (term.isEmpty || state.title(plan.item).localizedStandardContains(term))
+        } : []
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 heading(state.text("desktopPlannerSelect"))
@@ -1688,12 +2819,30 @@ struct ActivityPlanEditor: View {
                 .workspacePanel(palette, radius: 8)
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(palette.accent, lineWidth: searchFocused ? 2 : 0).allowsHitTesting(false))
             Group {
-                if options.isEmpty {
+                if options.isEmpty && assignable.isEmpty {
                     Text(state.text("desktopPlannerNoMatches")).font(.callout).foregroundStyle(palette.secondary)
                         .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 2) {
+                            if !assignable.isEmpty {
+                                Text(state.text("desktopPlannerNoTime")).font(.system(size:12,weight:.semibold)).foregroundStyle(palette.secondary)
+                                    .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,8).padding(.top,6)
+                                ForEach(assignable) { plan in
+                                    let minute=planMinute(time)
+                                    let candidate=minute.map{ start -> ActivityPlan in var copy=plan;copy.startMinute=start;return copy }
+                                    Button {
+                                        guard let candidate, !state.dayError, state.day.plans(on:date).contains(plan),PlannerCalendarGeometry.slotAvailable(candidate,in:state.day,date:date,now:Date()) else{return}
+                                        if state.day.savePlan(candidate,dayLimit:1440) {state.plannerDate=date;state.highlightedPlanID=plan.id;dismiss()}
+                                    } label:{
+                                        HStack {
+                                            activityChoiceLabel(state,item:plan.item,palette:palette,indicator:"calendar.badge.clock")
+                                            Text(state.text("dayAssign")).font(.caption).foregroundStyle(palette.secondary)
+                                        }
+                                    }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                                    .disabled(candidate.map{!PlannerCalendarGeometry.slotAvailable($0,in:state.day,date:date,now:Date())} ?? true)
+                                }
+                            }
                             if !recent.isEmpty {
                                 choiceSection(state.text("desktopActivityRecent"), items: recent)
                             }
@@ -1730,7 +2879,9 @@ struct ActivityPlanEditor: View {
         let plan = makePlan(item)
         let validMinutes = (1...1440).contains(plan.item.minutes)
         let validTime = !hasTime || plan.startMinute != nil
-        let conflicts = !state.day.canSchedule(plan)
+        let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date())
+        let pastTime=manualCalendar && (earliest==nil || (hasTime && (plan.startMinute ?? 1440)<(earliest ?? 1440)))
+        let conflicts = pastTime || !state.day.canSchedule(plan,dayLimit:manualCalendar ? 1440:nil) || (manualCalendar && hasTime && !PlannerCalendarGeometry.slotAvailable(plan,in:state.day,date:date,now:Date()))
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.text(moving && existing?.startMinute != nil ? "desktopJourneyMoveTitle" : existing == nil || moving ? "desktopPlannerWhen" : "desktopPlannerEdit"))
@@ -1741,7 +2892,7 @@ struct ActivityPlanEditor: View {
             if !moving { durationField }
             startField
             if conflicts || !validTime {
-                Text(state.text(!validMinutes ? "desktopGoalTimeInvalid" : !validTime ? "desktopTimeInvalid" : "desktopPlannerOverlap"))
+                Text(state.text(!validMinutes ? "desktopGoalTimeInvalid" : !validTime ? "desktopTimeInvalid" : pastTime ? "plannerCalendarPastTime":"desktopPlannerOverlap"))
                     .foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true)
             }
             Divider()
@@ -1805,7 +2956,9 @@ struct ActivityPlanEditor: View {
                 .buttonStyle(WorkspaceActionStyle(palette: palette))
         }
         Button(state.text(moving && existing?.startMinute != nil ? "desktopJourneyMove" : existing == nil ? "desktopPlannerConfirmAdd" : "saveItem")) {
-            if state.day.savePlan(plan) {
+            guard !manualCalendar || (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) != nil &&
+                (!hasTime || PlannerCalendarGeometry.slotAvailable(plan,in:state.day,date:date,now:Date()))) else{return}
+            if state.day.savePlan(plan,dayLimit:manualCalendar ? 1440:nil) {
                 state.plannerDate = date
                 state.highlightedPlanID = plan.id
                 dismiss()
@@ -1835,7 +2988,14 @@ struct ActivityPlanEditor: View {
         let parts = calendar.dateComponents([.hour, .minute], from: now)
         let rounded = (((parts.hour ?? 0) * 60 + (parts.minute ?? 0)) / 15 + 1) * 15
         let baseline = calendar.isDate(date, inSameDayAs: now) ? rounded : 9 * 60
-        return state.day.availableStart(on: date, minutes: minutes, after: baseline)
+        if let preferred=state.day.availableStart(on:date,minutes:minutes,after:baseline) {return preferred}
+        guard state.screen == .planner else{return nil}
+        let gaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now)
+        for gap in gaps {
+            let start=max(baseline,gap.lowerBound)
+            if gap.upperBound-start>=minutes {return start}
+        }
+        return gaps.first{$0.count>=minutes}?.lowerBound
     }
 
     private func makePlan(_ item: Pastime) -> ActivityPlan {
@@ -1848,7 +3008,7 @@ struct ActivityPlanEditor: View {
 }
 
 // Keep keyboard entry as a first-class option, including 9:05, 0905 and 905.
-private func planMinute(_ raw: String) -> Int? {
+func planMinute(_ raw: String) -> Int? {
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     let fields = value.split(separator: ":", omittingEmptySubsequences: false)
     let hour: Int?
@@ -1862,13 +3022,14 @@ private func planMinute(_ raw: String) -> Int? {
     return hour * 60 + minute
 }
 
-private struct PlanTimePicker: View {
+struct PlanTimePicker: View {
     @Binding var time: String
     let palette: FocusPalette
     let hourLabel: String
     let minuteLabel: String
     let inputLabel: String
-    private var value: Int { planMinute(time) ?? 9 * 60 }
+    @DayState private var lastValidMinute=9 * 60
+    private var value: Int { planMinute(time) ?? lastValidMinute }
     private var hour: Binding<Int> {
         Binding(get: { value / 60 }, set: { time = plannedTime($0 * 60 + value % 60) })
     }
@@ -1885,107 +3046,224 @@ private struct PlanTimePicker: View {
                 PlanTimeWheel(selection: minute, count: 60, label: minuteLabel, palette: palette)
             }.padding(.horizontal, 8)
                 .background(palette.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            TextField(inputLabel, text: $time, prompt: Text("09:00"))
-                .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.large).monospacedDigit()
-                .frame(width: 92)
-                .onSubmit { if let value = planMinute(time) { time = plannedTime(value) } }
+            CalendarTimeInput(text:$time,label:inputLabel,palette:palette,isEnd:false,rounded:true)
+                .frame(width:92,height:32)
                 .help(inputLabel)
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .onAppear {if let minute=planMinute(time){lastValidMinute=minute}}
+            .onChange(of:time){_,value in if let minute=planMinute(value){lastValidMinute=minute}}
+    }
+}
+
+// A native field editor updates the actual visible text during typing,
+// rather than waiting for SwiftUI's TextField to resign focus.
+struct CalendarTimeInput:NSViewRepresentable {
+    @Binding var text:String
+    let label:String
+    let palette:FocusPalette
+    let isEnd:Bool
+    let rounded:Bool
+    func makeCoordinator()->Coordinator {Coordinator(self)}
+    func makeNSView(context:Context)->NSTextField {
+        let field=NSTextField(string:text)
+        field.delegate=context.coordinator
+        field.target=context.coordinator
+        field.action=#selector(Coordinator.submit(_:))
+        field.isBordered=rounded;field.isBezeled=rounded
+        if rounded {field.bezelStyle = .roundedBezel}
+        field.drawsBackground=rounded
+        field.font=NSFont.monospacedDigitSystemFont(ofSize:15,weight:.medium)
+        field.placeholderString="09:00"
+        field.setAccessibilityLabel(label)
+        field.lineBreakMode = .byClipping
+        return field
+    }
+    func updateNSView(_ field:NSTextField,context:Context) {
+        context.coordinator.parent=self
+        field.textColor=NSColor(palette.ink)
+        if let editor=field.currentEditor() {
+            if editor.string != text {
+                let position=min(editor.selectedRange.location,text.utf16.count)
+                editor.string=text
+                editor.selectedRange=NSRange(location:position,length:0)
+            }
+        } else if field.stringValue != text {field.stringValue=text}
+    }
+    final class Coordinator:NSObject,NSTextFieldDelegate {
+        var parent:CalendarTimeInput
+        init(_ parent:CalendarTimeInput){self.parent=parent}
+        func controlTextDidChange(_ notification:Notification) {
+            guard let field=notification.object as? NSTextField else{return}
+            let editor=field.currentEditor()
+            let raw=editor?.string ?? field.stringValue
+            let formatted=CalendarQuickPlan.formatTyping(raw,previous:parent.text)
+            if raw != formatted {
+                if let editor {
+                    let old=editor.selectedRange.location
+                    let cursor=min(formatted.utf16.count,old+max(0,formatted.utf16.count-raw.utf16.count))
+                    editor.string=formatted
+                    editor.selectedRange=NSRange(location:cursor,length:0)
+                } else {field.stringValue=formatted}
+            }
+            if parent.text != formatted {parent.text=formatted}
+        }
+        func controlTextDidEndEditing(_ notification:Notification) {
+            if let field=notification.object as? NSTextField {commit(field)}
+        }
+        @objc func submit(_ field:NSTextField){commit(field)}
+        private func commit(_ field:NSTextField) {
+            let raw=field.currentEditor()?.string ?? field.stringValue
+            if let minute=parent.isEnd ? CalendarQuickPlan.endMinute(raw):planMinute(raw) {
+                let formatted=CalendarQuickPlan.displayTime(minute)
+                if parent.text != formatted {parent.text=formatted}
+                if field.stringValue != formatted {field.stringValue=formatted}
+            }
+        }
+    }
+}
+
+enum PlanWheelMotion {
+    static func number(_ position:CGFloat,count:Int)->Int {
+        let n=Int(position.rounded())%count
+        return (n+count)%count
+    }
+    static func nearest(_ selection:Int,to position:CGFloat,count:Int)->CGFloat {
+        let base=Int(position.rounded())
+        let delta=(selection-number(CGFloat(base),count:count)+count)%count
+        return CGFloat(base+(delta>count/2 ? delta-count:delta))
     }
 }
 
 private struct PlanTimeWheel: View {
     @Binding var selection: Int
-    let count: Int
-    let label: String
-    let palette: FocusPalette
-    private let rowHeight: CGFloat = 28
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(-1...1, id: \.self) { offset in
-                let number = (selection + offset + count) % count
-                Button { move(offset) } label: {
-                    Text(String(format: "%02d", number))
-                        .font(.system(size: offset == 0 ? 21 : 15, weight: offset == 0 ? .semibold : .regular,
-                                      design: .monospaced))
-                        .foregroundStyle(offset == 0 ? palette.ink : palette.secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: rowHeight)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(String(number))
-                    .accessibilityAddTraits(offset == 0 ? .isSelected : [])
-            }
-        }
-        .frame(width: 58, height: rowHeight * 3)
-        .background {
-            RoundedRectangle(cornerRadius: 7).fill(palette.ink.opacity(0.07))
-                .frame(height: rowHeight)
-        }
-        .overlay {
-            PlanWheelInput(onStep: move).accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(String(format: "%02d", selection))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: move(1)
-            case .decrement: move(-1)
-            @unknown default: break
-            }
-        }
+    let count:Int
+    let label:String
+    let palette:FocusPalette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @DayState private var position:CGFloat
+    private let rowHeight:CGFloat=28
+    init(selection:Binding<Int>,count:Int,label:String,palette:FocusPalette) {
+        _selection=selection;self.count=count;self.label=label;self.palette=palette
+        _position=DayState(initialValue:CGFloat(selection.wrappedValue))
     }
-
-    private func move(_ step: Int) {
-        selection = (selection + step % count + count) % count
+    var body:some View {
+        PlanWheelFace(position:position,count:count,palette:palette,rowHeight:rowHeight)
+            .frame(width:58,height:rowHeight*3)
+            .background {
+                RoundedRectangle(cornerRadius:7).fill(palette.ink.opacity(0.07)).frame(height:rowHeight)
+            }
+            .overlay {
+                PlanWheelInput(onDelta:shift,onStep:step,onFinish:settle).accessibilityHidden(true)
+            }
+            .onChange(of:selection){_,value in
+                guard PlanWheelMotion.number(position,count:count) != value else{return}
+                animate(to:PlanWheelMotion.nearest(value,to:position,count:count))
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(String(format:"%02d",selection))
+            .accessibilityAdjustableAction {direction in
+                switch direction {
+                case .increment:step(1)
+                case .decrement:step(-1)
+                @unknown default:break
+                }
+            }
+    }
+    private func shift(_ delta:CGFloat) {
+        guard delta.isFinite else{return}
+        position+=delta
+        let value=PlanWheelMotion.number(position,count:count)
+        if selection != value {selection=value}
+    }
+    private func step(_ delta:Int) {
+        let target=position.rounded()+CGFloat(delta)
+        animate(to:target)
+    }
+    private func settle(){animate(to:position.rounded())}
+    private func animate(to target:CGFloat) {
+        withAnimation(reduceMotion ? nil:.spring(response:0.27,dampingFraction:0.86)) {
+            position=target
+            let value=PlanWheelMotion.number(target,count:count)
+            if selection != value {selection=value}
+        }
     }
 }
 
-// Native scroll input keeps the selected number in the middle even during
-// fast trackpad gestures. Both neighbouring numbers also remain clickable.
-private struct PlanWheelInput: NSViewRepresentable {
-    let onStep: (Int) -> Void
-
-    func makeNSView(context: Context) -> InputView {
-        let view = InputView()
-        view.onStep = onStep
-        return view
-    }
-
-    func updateNSView(_ nsView: InputView, context: Context) {
-        nsView.onStep = onStep
-    }
-
-    final class InputView: NSView {
-        var onStep: (Int) -> Void = { _ in }
-        private var accumulated: CGFloat = 0
-        override var isFlipped: Bool { true }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            let y = convert(event.locationInWindow, from: nil).y
-            if y < bounds.height / 3 { onStep(-1) }
-            else if y > bounds.height * 2 / 3 { onStep(1) }
-        }
-
-        override func scrollWheel(with event: NSEvent) {
-            let delta = event.scrollingDeltaY
-            guard delta != 0 else { return }
-            if event.phase == .began { accumulated = 0 }
-            if event.hasPreciseScrollingDeltas {
-                if accumulated.sign != delta.sign { accumulated = 0 }
-                accumulated += delta
-                let steps = Int(accumulated / 16)
-                if steps != 0 {
-                    onStep(-steps)
-                    accumulated -= CGFloat(steps) * 16
-                }
-                if event.phase == .ended || event.phase == .cancelled { accumulated = 0 }
-            } else {
-                onStep(delta > 0 ? -1 : 1)
+// One animatable position represents the whole drum, not three replaced
+// labels. The incoming and outgoing digits really travel through the
+// center while their size and opacity change continuously.
+private struct PlanWheelFace:View,Animatable {
+    var position:CGFloat
+    let count:Int
+    let palette:FocusPalette
+    let rowHeight:CGFloat
+    var animatableData:CGFloat {get{position}set{position=newValue}}
+    var body:some View {
+        let base=Int(floor(position))
+        ZStack {
+            ForEach(-2...2,id:\.self) {offset in
+                let index=base+offset
+                let distance=CGFloat(index)-position
+                let proximity=max(0,1-abs(distance))
+                Text(String(format:"%02d",PlanWheelMotion.number(CGFloat(index),count:count)))
+                    .font(.system(size:15+6*proximity,weight:proximity>0.72 ? .semibold:.regular,design:.monospaced))
+                    .foregroundStyle(palette.ink.opacity(0.42+0.58*proximity))
+                    .frame(width:58,height:rowHeight)
+                    .offset(y:distance*rowHeight)
+                    .opacity(max(0,min(1,1.85-abs(distance))))
             }
+        }.frame(width:58,height:rowHeight*3).clipped().allowsHitTesting(false)
+    }
+}
+
+private struct PlanWheelInput:NSViewRepresentable {
+    let onDelta:(CGFloat)->Void
+    let onStep:(Int)->Void
+    let onFinish:()->Void
+    func makeNSView(context:Context)->InputView {let v=InputView();updateNSView(v,context:context);return v}
+    func updateNSView(_ view:InputView,context:Context) {
+        view.onDelta=onDelta;view.onStep=onStep;view.onFinish=onFinish
+    }
+    final class InputView:NSView {
+        var onDelta:(CGFloat)->Void={_ in}
+        var onStep:(Int)->Void={_ in}
+        var onFinish:()->Void={}
+        private var pending:DispatchWorkItem?
+        private var previousY:CGFloat?
+        private var didDrag=false
+        override var isFlipped:Bool {true}
+        override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
+        override func mouseDown(with event:NSEvent) {
+            pending?.cancel()
+            previousY=convert(event.locationInWindow,from:nil).y
+            didDrag=false
+        }
+        override func mouseDragged(with event:NSEvent) {
+            let y=convert(event.locationInWindow,from:nil).y
+            if let previousY {
+                let delta=y-previousY
+                if delta != 0 {didDrag=true;onDelta(-delta/28)}
+            }
+            previousY=y
+        }
+        override func mouseUp(with event:NSEvent) {
+            let y=convert(event.locationInWindow,from:nil).y
+            previousY=nil
+            if didDrag {onFinish()}
+            else if y<bounds.height/3 {onStep(-1)}
+            else if y>bounds.height*2/3 {onStep(1)}
+        }
+        override func scrollWheel(with event:NSEvent) {
+            let delta=event.scrollingDeltaY
+            pending?.cancel()
+            if event.hasPreciseScrollingDeltas {
+                if delta != 0 {onDelta(-delta/28)}
+                // AppKit sends natural momentum events after finger-up;
+                // snap only once they stop, rather than resetting mid-glide.
+                let task=DispatchWorkItem{[weak self] in self?.onFinish()}
+                pending=task;DispatchQueue.main.asyncAfter(deadline:.now()+0.12,execute:task)
+            } else if delta != 0 {onStep(delta>0 ? -1:1)}
         }
     }
 }
@@ -2258,10 +3536,12 @@ struct LibraryView: View {
     @DayState private var deleting: Pastime?
     @DayState private var linking: Pastime?
     @DayState private var planning: Pastime?
+    @DayState private var planningExisting: ActivityPlan?
     @DayState private var showsFilters = false
     @DayState private var selected: String?
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
     private var results: [Pastime] {
@@ -2324,7 +3604,7 @@ struct LibraryView: View {
                     } else {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(options) { item in
-                                let planned = plans.contains { $0.item.id == item.id && $0.completedAt == nil }
+                                let planned = plans.contains { $0.item.id == item.id && $0.isOpen }
                                 activityRow(item, planned: planned).id(item.id)
                             }
                         }.background(QuietScrollStyle())
@@ -2351,7 +3631,13 @@ struct LibraryView: View {
             }
         }
         .sheet(item: $linking) { ActivityGoalEditor(state: state, item: $0) }
-        .sheet(item: $planning) { ActivityPlanEditor(state: state, date: state.plannerDate, item: $0) }
+        .sheet(item: $planning) { ActivityPlanEditor(state: state, date: state.plannerDate, item: $0, scheduleFirst: true) }
+        .sheet(item: $planningExisting) { plan in
+            let now=Date(),day=state.plannerDate
+            let gaps=PlannerCalendarGeometry.manualGaps(state.day,date:day,now:now,excludingID:plan.id)
+            let minute=gaps.first{$0.count>=plan.item.minutes}?.lowerBound
+            ActivityPlanEditor(state:state,date:day,existing:plan,moving:true,initialMinute:minute)
+        }
         .alert(state.text("askDelete"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { item in
             Button(state.text("deleteItem"), role: .destructive) {
                 state.day.own.removeAll { $0.id == item.id }
@@ -2421,23 +3707,30 @@ struct LibraryView: View {
                 }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityHint(state.text("desktopActivityDetails"))
                 addToPlanButton(item, planned: planned)
             }
-            if expanded { activityDetails(item, planned: planned) }
-        }.padding(.vertical, 4).padding(.horizontal, 8)
+            if expanded { activityDetails(item, planned: planned).transition(.opacity.combined(with:.offset(y:reduceMotion ? 0:-4))) }
+        }.animation(reduceMotion ? nil:.focuselle(0.20),value:expanded).padding(.vertical, 4).padding(.horizontal, 8)
             .background(expanded ? palette.elevated : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contextMenu { actions(item) }
     }
 
     private func addToPlanButton(_ item: Pastime, planned: Bool) -> some View {
-        let action = state.text(planned ? "desktopCatalogAdded" : "desktopCatalogAdd")
+        let existing=state.day.plans(on:state.plannerDate).first{$0.item.id==item.id && $0.isOpen}
+        let action = state.text(existing?.startMinute != nil ? "desktopCatalogAdded" : "desktopCatalogSchedule")
         let addedInk: Color = palette.isClassic ? palette.buttonInk : palette.success
         let addedFill: Color = palette.isClassic ? palette.accent : palette.success.opacity(0.12)
         let label = [action, state.title(item), dateLabel].joined(separator: " · ")
-        return Button { state.addToPlanner(item) } label: {
-            Image(systemName: planned ? "checkmark" : "plus")
+        return Button {
+            if let existing {
+                if existing.startMinute != nil {
+                    state.highlightedPlanID=existing.id;state.plannerCatalogOpen=false
+                } else {planningExisting=existing}
+            } else {planning=item}
+        } label: {
+            Image(systemName: existing?.startMinute != nil ? "checkmark" : "plus")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(planned ? addedInk : palette.ink)
+                .foregroundStyle(existing?.startMinute != nil ? addedInk : palette.ink)
                 .frame(width: 32, height: 32)
-                .background(planned ? addedFill : palette.elevated, in: Circle())
+                .background(existing?.startMinute != nil ? addedFill : palette.elevated, in: Circle())
         }.buttonStyle(.plain).disabled(state.dayError)
             .accessibilityLabel(label)
             .help(action + " · " + dateLabel)
@@ -2491,7 +3784,7 @@ struct LibraryView: View {
 
     private func pendingToday(_ item: Pastime) -> ActivityPlan? {
         guard Calendar.current.isDateInToday(state.plannerDate) else { return nil }
-        return state.day.plans(on: state.plannerDate).first { $0.item.id == item.id && $0.completedAt == nil }
+        return state.day.plans(on: state.plannerDate).first { $0.item.id == item.id && $0.isOpen }
     }
 
     private func start(_ item: Pastime) {
@@ -2530,7 +3823,7 @@ struct LibraryView: View {
                     }
                     if filter == "match" { ContextBar(state: state) }
                     Button(state.text("doneAction")) { showsFilters = false }.keyboardShortcut(.defaultAction)
-                }.padding(16).frame(width: 270)
+                }.padding(16).frame(width: 270).focusellePanelEntrance()
             }
     }
 
