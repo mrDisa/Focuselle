@@ -18,7 +18,7 @@ final class FocusStore {
             let apps = try database.rows("SELECT bundle_id FROM goal_apps WHERE goal_id = ?", [.text(id)]).map { try $0.string("bundle_id") }
             let hosts = try database.rows("SELECT host FROM goal_sites WHERE goal_id = ?", [.text(id)]).map { try $0.string("host") }
             return PersonalGoal(id: id, title: try row.string("title"), period: period,
-                                targetMinutes: Int(try row.double("target_minutes")), taskIDs: Set(ids), applicationIDs: Set(apps), siteHosts: Set(hosts))
+                                targetMinutes: try row.integer("target_minutes",in:1...10080), taskIDs: Set(ids), applicationIDs: Set(apps), siteHosts: Set(hosts))
         }
     }
 
@@ -48,7 +48,7 @@ final class FocusStore {
     func dailyGoalPlans() throws -> [DailyGoalPlan] {
         try database.rows("SELECT * FROM goal_day_plans ORDER BY day, goal_id").map { row in
             DailyGoalPlan(day: try row.string("day"), goalID: try row.string("goal_id"), title: try row.string("title"),
-                          targetSeconds: try row.double("target_seconds"), seconds: try row.double("seconds"))
+                          targetSeconds: try row.boundedDouble("target_seconds",in:0.000001...604800), seconds: try row.boundedDouble("seconds",in:0...60_000_000))
         }
     }
     func saveDailyGoalPlans(_ plans: [DailyGoalPlan], day: String) throws {
@@ -64,8 +64,8 @@ final class FocusStore {
     func goalActivity() throws -> [GoalActivitySegment] {
         try database.rows("SELECT * FROM goal_activity ORDER BY starts_at").map { row in
             GoalActivitySegment(goalID: try row.string("goal_id"), bundleID: try row.string("bundle_id"),
-                                start: Date(timeIntervalSince1970: try row.double("starts_at")),
-                                end: Date(timeIntervalSince1970: try row.double("ends_at")))
+                                start: try row.date("starts_at"),
+                                end: try row.date("ends_at"))
         }
     }
 
@@ -126,9 +126,9 @@ final class FocusStore {
                                      day.map { [.text($0)] } ?? [])
         return try rows.map { row in
             FocusTask(id: try row.string("id"), title: try row.string("title"), plannedDay: try row.string("planned_day"),
-                      estimate: Int(try row.double("estimate")), isCompleted: try row.double("completed") == 1,
-                      completedAt: row["completed_at"]?.number.map(Date.init(timeIntervalSince1970:)),
-                      sortOrder: Int(try row.double("sort_order")), details: try row.string("details"))
+                      estimate: try row.integer("estimate",in:1...100_000), isCompleted: try row.double("completed") == 1,
+                      completedAt: try row.optionalBoundedDouble("completed_at",in:-62_135_596_800...253_402_300_799).map(Date.init(timeIntervalSince1970:)),
+                      sortOrder: try row.integer("sort_order",in:-1_000_000_000...1_000_000_000), details: try row.string("details"))
         }
     }
 
@@ -236,7 +236,7 @@ final class FocusStore {
     func subtasks(taskID: String) throws -> [Subtask] {
         try database.rows("SELECT * FROM subtasks WHERE task_id = ? ORDER BY sort_order, id", [.text(taskID)]).map { row in
             Subtask(id: try row.string("id"), taskID: try row.string("task_id"), title: try row.string("title"),
-                    isCompleted: try row.double("completed") == 1, sortOrder: Int(try row.double("sort_order")))
+                    isCompleted: try row.double("completed") == 1, sortOrder: try row.integer("sort_order",in:-1_000_000_000...1_000_000_000))
         }
     }
 
@@ -250,8 +250,8 @@ final class FocusStore {
     func timeBlocks(day: String) throws -> [TimeBlock] {
         try database.rows("SELECT * FROM time_blocks WHERE planned_day = ? ORDER BY starts_at", [.text(day)]).map { row in
             TimeBlock(id: try row.string("id"), taskID: row["task_id"]?.text, plannedDay: try row.string("planned_day"),
-                      startsAt: Date(timeIntervalSince1970: try row.double("starts_at")),
-                      endsAt: Date(timeIntervalSince1970: try row.double("ends_at")))
+                      startsAt: try row.date("starts_at"),
+                      endsAt: try row.date("ends_at"))
         }
     }
 
@@ -271,24 +271,33 @@ final class FocusStore {
 
     func presets() throws -> [TimerPreset] {
         try database.rows("SELECT * FROM presets ORDER BY focus_minutes, id").map { row in
-            TimerPreset(id: try row.string("id"), focusMinutes: Int(try row.double("focus_minutes")),
-                        shortBreakMinutes: Int(try row.double("short_break")), longBreakMinutes: Int(try row.double("long_break")),
-                        longBreakFrequency: Int(try row.double("long_frequency")), isPinned: try row.double("pinned") == 1)
+            TimerPreset(id: try row.string("id"), focusMinutes: try row.integer("focus_minutes",in:1...1440),
+                        shortBreakMinutes: try row.integer("short_break",in:1...1440), longBreakMinutes: try row.integer("long_break",in:1...1440),
+                        longBreakFrequency: try row.integer("long_frequency",in:1...100_000), isPinned: try row.double("pinned") == 1)
         }
     }
 
     func activeInterval() throws -> ActiveInterval? {
         guard let payload = try database.rows("SELECT payload FROM active_interval WHERE singleton = 1").first?["payload"]?.text else { return nil }
         let active = try JSONDecoder().decode(ActiveInterval.self, from: Data(payload.utf8))
-        guard active.duration.isFinite, active.remaining.isFinite, active.duration > 0,
-              active.remaining >= 0, active.remaining <= active.duration,
-              (1...240).contains(active.workMinutes), (1...120).contains(active.restMinutes) else { throw DatabaseError.invalidData }
+        guard Self.validCheckpoint(active) else{throw DatabaseError.invalidData}
         return active
+    }
+
+    private static func validCheckpoint(_ active:ActiveInterval)->Bool {
+        let dates=(-62_135_596_800.0...253_402_300_799.0)
+        return active.duration.isFinite && active.remaining.isFinite && active.duration>0 &&
+            active.duration<=FocusTimer.maximumDuration && active.remaining>=0 && active.remaining<=active.duration &&
+            (1...240).contains(active.workMinutes) && (1...120).contains(active.restMinutes) &&
+            (active.startedAt.map{dates.contains($0.timeIntervalSince1970)} ?? true) &&
+            (active.legacyFocusSeconds.map{(0...60_000_000).contains($0)} ?? true) &&
+            (active.focusSpans?.allSatisfy{dates.contains($0.start.timeIntervalSince1970) && dates.contains($0.end.timeIntervalSince1970) && $0.end >= $0.start} ?? true)
     }
 
     /// Session insertion and checkpoint replacement commit together. A session UUID
     /// makes retries idempotent, including a retry after an uncertain commit result.
     func checkpoint(_ active: ActiveInterval, session: FocusSession? = nil) throws {
+        guard Self.validCheckpoint(active) else{throw DatabaseError.invalidData}
         let payload = String(decoding: try JSONEncoder().encode(active), as: UTF8.self)
         try database.transaction {
             if let session {
@@ -315,12 +324,12 @@ final class FocusStore {
         try database.rows("SELECT * FROM sessions" + (day == nil ? "" : " WHERE local_day = ?") + " ORDER BY started_at, id",
                           day.map { [.text($0)] } ?? []).map { row in
             FocusSession(id: try row.string("id"), taskID: row["task_id"]?.text, taskTitle: row["task_title"]?.text,
-                         startedAt: Date(timeIntervalSince1970: try row.double("started_at")),
-                         endedAt: Date(timeIntervalSince1970: try row.double("ended_at")), focusSeconds: try row.double("focus_seconds"),
+                         startedAt: try row.date("started_at"),
+                         endedAt: try row.date("ended_at"), focusSeconds: try row.boundedDouble("focus_seconds",in:0...60_000_000),
                          status: try row.string("status"), localDay: try row.string("local_day"), timeZoneID: try row.string("time_zone"), goalID: row["goal_id"]?.text,
                          goalTitle: row["goal_title"]?.text,
-                         focusSpans: try row["focus_spans"]?.text.map { try JSONDecoder().decode([FocusSpan].self, from: Data($0.utf8)) },
-                         legacyFocusSeconds: row["legacy_seconds"]?.number)
+                         focusSpans: try row.validSpans(),
+                         legacyFocusSeconds: try row.optionalBoundedDouble("legacy_seconds",in:0...60_000_000))
         }
     }
 }
@@ -330,6 +339,29 @@ private extension Dictionary where Key == String, Value == SQLValue {
         guard let value = self[key]?.text else { throw DatabaseError.invalidData }; return value
     }
     func double(_ key: String) throws -> Double {
-        guard let value = self[key]?.number else { throw DatabaseError.invalidData }; return value
+        guard let value = self[key]?.number,value.isFinite else { throw DatabaseError.invalidData }; return value
+    }
+    func integer(_ key:String,in range:ClosedRange<Int>) throws -> Int {
+        guard let value=Int(exactly:try double(key)),range.contains(value) else{throw DatabaseError.invalidData}
+        return value
+    }
+    func boundedDouble(_ key:String,in range:ClosedRange<Double>) throws -> Double {
+        let value=try double(key)
+        guard range.contains(value) else{throw DatabaseError.invalidData};return value
+    }
+    func optionalBoundedDouble(_ key:String,in range:ClosedRange<Double>) throws -> Double? {
+        guard let field=self[key] else{return nil}
+        if case .null=field{return nil}
+        return try boundedDouble(key,in:range)
+    }
+    func date(_ key:String) throws -> Date {
+        Date(timeIntervalSince1970:try boundedDouble(key,in:-62_135_596_800...253_402_300_799))
+    }
+    func validSpans() throws -> [FocusSpan]? {
+        guard let raw=self["focus_spans"]?.text else{return nil}
+        let spans=try JSONDecoder().decode([FocusSpan].self,from:Data(raw.utf8))
+        let bounds=(-62_135_596_800.0...253_402_300_799.0)
+        guard spans.allSatisfy({bounds.contains($0.start.timeIntervalSince1970) && bounds.contains($0.end.timeIntervalSince1970) && $0.end >= $0.start}) else {throw DatabaseError.invalidData}
+        return spans
     }
 }

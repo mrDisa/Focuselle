@@ -348,7 +348,7 @@ final class FocuselleStatusMenu: NSObject {
         let mode:MarkMode = !running ? .idle : (isRest ? .rest:.focus)
         let remaining=activityRunning ? active!.end.timeIntervalSince(now):timer.remaining
         let duration=activityRunning ? active!.duration:timer.duration
-        let seconds = max(0, Int(ceil(remaining)))
+        let seconds = FocusTimer.displaySeconds(remaining)
         let digits = String(format: "%02d:%02d", seconds / 60, seconds % 60)
         if running {progress=max(0,min(1,1-remaining/max(1,duration)))}
         let russian=state?.language == "ru"

@@ -37,6 +37,12 @@ struct FocusTimerTests {
         let expired=ActivityCountdown(end:now.addingTimeInterval(-2),now:now)
         precondition(expired.timeUp && expired.digits=="00:00" && expired.statusKey=="activityTimeUp")
         precondition(ActivityCountdown(end:now.addingTimeInterval(144_000),now:now).seconds==86400)
+        precondition(FocusTimer.displaySeconds(.infinity)==0 && FocusTimer.displaySeconds(-10)==0)
+        precondition(FocusTimer.displaySeconds(1e100)==86400)
+        timer.select(.focus,minutes:Int.max);precondition(timer.duration==86400)
+        precondition(FocusTimer.subject(phase:.focus,task:"A",goal:"B",free:"Free",breakTitle:"Rest")=="A")
+        precondition(FocusTimer.subject(phase:.focus,task:" ",goal:"B",free:"Free",breakTitle:"Rest")=="B")
+        precondition(FocusTimer.subject(phase:.longBreak,task:"A",goal:"B",free:"Free",breakTitle:"Rest")=="Rest")
         print("Passed: pause/resume, delayed refresh, one completion, reset, phase selection, activity countdown and dock routing")
     }
 }

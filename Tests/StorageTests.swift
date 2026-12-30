@@ -259,6 +259,39 @@ struct StorageTests {
         try expect(empty.days.count == 30 && empty.totalSeconds == 0 && empty.tasks.isEmpty, "Empty insights must include zero days")
         print("PASS: insights range, partial focus, zero days, completion count and task totals")
 
+        // A syntactically valid but unusable numeric value from SQLite or
+        // legacy JSON must raise a recoverable storage error, not trap on Int.
+        do {
+            let corrupt=try FocusStore(url:directory.appendingPathComponent("malformed.sqlite"))
+            try corrupt.saveTask(task)
+            try corrupt.database.execute("UPDATE tasks SET estimate=? WHERE id=?",[.number(1e100),.text(task.id)])
+            do {_ = try corrupt.tasks();fatalError("Invalid estimate must be rejected")} catch DatabaseError.invalidData {}
+            try expect(corrupt.database.rows("SELECT estimate FROM tasks WHERE id=?",[.text(task.id)]).first?["estimate"]?.number==1e100,"Malformed task must stay intact")
+            try corrupt.database.execute("UPDATE tasks SET estimate=1,sort_order=1.5 WHERE id=?",[.text(task.id)])
+            do {_ = try corrupt.tasks();fatalError("Fractional sort index must be rejected")} catch DatabaseError.invalidData {}
+            try corrupt.savePreset(custom)
+            try corrupt.database.execute("UPDATE presets SET focus_minutes=? WHERE id=?",[.number(1e100),.text(custom.id)])
+            do {_ = try corrupt.presets();fatalError("Invalid preset must be rejected")} catch DatabaseError.invalidData {}
+            let clock=try SessionController(store:corrupt)
+            try clock.toggle(now:0,date:instant)
+            var active=try corrupt.activeInterval()!
+            active.duration=1e100;active.remaining=1e100
+            do {try corrupt.checkpoint(active);fatalError("Invalid checkpoint must not replace good data")} catch DatabaseError.invalidData {}
+            try expect(corrupt.activeInterval()?.duration==1500,"Rejected checkpoint changed valid data")
+            let malformed=String(decoding:try JSONEncoder().encode(active),as:UTF8.self)
+            try corrupt.database.execute("UPDATE active_interval SET payload=? WHERE singleton=1",[.text(malformed)])
+            do {_ = try corrupt.activeInterval();fatalError("Unsafe loaded timer must be rejected")} catch DatabaseError.invalidData {}
+            try expect(corrupt.database.rows("SELECT payload FROM active_interval WHERE singleton=1").first?["payload"]?.text==malformed,"Malformed active checkpoint must be preserved")
+            let goal=PersonalGoal(title:"Corruption fixture")
+            try corrupt.saveGoal(goal)
+            let id=FocusSession.newGoalTimeID()
+            try corrupt.recordGoalTime(id:id,goalID:goal.id,minutes:1,date:Date().addingTimeInterval(-3600))
+            try corrupt.database.execute("UPDATE sessions SET focus_seconds=? WHERE id=?",[.number(1e100),.text(id)])
+            do {_ = try corrupt.sessions();fatalError("Unrepresentable history must be rejected")} catch DatabaseError.invalidData {}
+            try expect(corrupt.database.rows("SELECT focus_seconds FROM sessions WHERE id=?",[.text(id)]).first?["focus_seconds"]?.number==1e100,"Malformed history must stay intact")
+        }
+        print("PASS: invalid SQLite integers, history durations and legacy active checkpoint reject without reset or trap")
+
         let futureURL = directory.appendingPathComponent("future.sqlite")
         do {
             let store = try FocusStore(url: futureURL)

@@ -346,18 +346,13 @@ struct WorkspaceView: View {
             .buttonStyle(WorkspaceActionStyle(palette:palette)).disabled(state.dayError)
     }
 
-    private var sessionSubject: String {
-        if state.timer.phase == .focus {
-            return state.currentTaskTitle ?? state.currentGoalTitle ?? state.text("workspaceFreeFocus")
-        }
-        return state.text(state.phaseTitle)
-    }
+    private var sessionSubject:String {state.intervalSubject}
 
     private func sessionCaption(small: Bool) -> some View {
         VStack(spacing: 5) {
             Text(sessionSubject)
                 .font(.system(size: small ? 17 : 25, weight: .semibold, design: .rounded))
-                .lineLimit(2).accessibilityAddTraits(.isHeader)
+                .lineLimit(2).help(sessionSubject).accessibilityAddTraits(.isHeader)
             if state.timer.phase == .focus, state.currentTaskTitle != nil, let goal = state.currentGoalTitle {
                 Text(goal).font(.system(size: 13)).foregroundStyle(palette.secondary).lineLimit(1)
             }

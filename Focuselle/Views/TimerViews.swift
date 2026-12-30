@@ -279,7 +279,7 @@ struct FocusDial: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.text(state.phaseTitle))
         .accessibilityHint(state.hasOpenInterval ? state.text(state.intervalStatus) : "")
-        .accessibilityValue(Text(Duration.seconds(Int(state.timer.remaining.rounded(.up))).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))
+        .accessibilityValue(Text(Duration.seconds(state.timer.displaySeconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(state.locale))))
     }
 
 
@@ -455,9 +455,10 @@ struct MenuTimerView: View {
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
                     .disabled(state.dayError)
             } else {
-            Text(state.text(state.timer.remaining == 0 ? "completed" : (state.hasOpenInterval ? state.intervalStatus : state.phaseTitle)))
+            Text(state.menuIntervalCaption)
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                .lineLimit(1).frame(maxWidth:.infinity)
+                .lineLimit(2).multilineTextAlignment(.center).help(state.menuIntervalCaption)
+                .frame(maxWidth:.infinity)
             Text(state.digits).font(.system(size: 32, weight: .medium)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.72)
             TimerTransport(state: state, layout: .menu)
@@ -480,7 +481,7 @@ struct MenuContent: View {
     var showMain: () -> Void
     var body: some View {
         VStack(spacing: 9) {
-            MenuTimerView(state: state).frame(minHeight: 124, idealHeight: 142, maxHeight: state.storageError == nil ? 142 : 184)
+            MenuTimerView(state: state).frame(minHeight: 124, idealHeight: 152, maxHeight: state.storageError == nil ? 152 : 194)
             Divider()
             Button(state.text("openFocuselle")) {
                 showMain()

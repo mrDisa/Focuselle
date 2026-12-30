@@ -9,6 +9,21 @@ struct FocusTimer: Equatable {
         // never copied into or distributed with the application.
         var systemTransitionCueName:String { self == .focus ? "Hero":"Glass" }
     }
+    static let maximumDuration:TimeInterval=24*60*60
+    static func displaySeconds(_ remaining:TimeInterval)->Int {
+        guard remaining.isFinite else{return 0}
+        return Int(ceil(min(maximumDuration,max(0,remaining))))
+    }
+    var displaySeconds:Int {Self.displaySeconds(remaining)}
+    var displayDigits:String {String(format:"%02d:%02d",displaySeconds/60,displaySeconds%60)}
+
+    /// Intention follows the existing selected task/goal, without inventing
+    /// a target during a break or requiring the user to enter it twice.
+    static func subject(phase:Phase,task:String?,goal:String?,free:String,breakTitle:String)->String {
+        guard phase == .focus else{return breakTitle}
+        return [task,goal].compactMap{$0}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty} ?? free
+    }
+
     private(set) var phase: Phase = .focus
     private(set) var duration: TimeInterval = 25 * 60
     private(set) var remaining: TimeInterval = 25 * 60
@@ -53,7 +68,7 @@ struct FocusTimer: Equatable {
 
     mutating func select(_ phase: Phase, minutes: Int) {
         self.phase = phase
-        duration = TimeInterval(max(1, minutes) * 60)
+        duration = Double(min(1440,max(1,minutes)))*60
         reset()
     }
 }
@@ -81,8 +96,7 @@ struct ActivityCountdown: Equatable {
     let seconds: Int
 
     init(end: Date, now: Date) {
-        let remaining = end.timeIntervalSince(now)
-        seconds = remaining.isFinite ? Int(ceil(min(86400, max(0, remaining)))) : 0
+        seconds=FocusTimer.displaySeconds(end.timeIntervalSince(now))
     }
 
     var timeUp: Bool { seconds == 0 }

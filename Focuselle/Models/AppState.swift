@@ -680,9 +680,15 @@ final class AppState: ObservableObject {
     }
 
     var locale: Locale { Locale(identifier: language) }
-    var digits: String {
-        let seconds = Int(ceil(timer.remaining))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    var digits:String {timer.displayDigits}
+    var intervalSubject:String {
+        FocusTimer.subject(phase:timer.phase,task:currentTaskTitle,goal:currentGoalTitle,
+                           free:text("workspaceFreeFocus"),breakTitle:text(phaseTitle))
+    }
+    var menuIntervalCaption:String {
+        let status=text(timer.remaining==0 ? "completed":hasOpenInterval ? intervalStatus:phaseTitle)
+        guard timer.phase == .focus,currentTaskTitle != nil || currentGoalTitle != nil else{return status}
+        return status+" · "+intervalSubject
     }
     var phaseTitle: String {
         switch timer.phase { case .focus: "focus"; case .shortBreak: "shortBreak"; case .longBreak: "longBreak" }

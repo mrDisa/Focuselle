@@ -885,9 +885,7 @@ struct TodayView: View {
     }
 
     private var todayFocusSession: some View {
-        let subject = state.timer.phase == .focus
-            ? state.currentTaskTitle ?? state.currentGoalTitle ?? state.text("workspaceFreeFocus")
-            : state.text(state.phaseTitle)
+        let subject=state.intervalSubject
         return VStack(alignment: .leading, spacing: 12) {
             activityHeading(subject, status: state.intervalStatus)
             Text(state.digits).font(.system(size: 44, weight: .medium)).monospacedDigit()
