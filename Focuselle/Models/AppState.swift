@@ -828,7 +828,7 @@ final class AppState: ObservableObject {
     /// A failed preflight must not replace the only valid in-memory workspace.
     /// Unlike a corrupted workspace on launch, this failure can be retried.
     private func commitActivityChange(_ next:DayBook,checkSyncRecords:Bool) -> Bool {
-        guard !dayError else{return false}
+        guard !dayError,next.hasSafeLocalValues else{return false}
         do {
             if checkSyncRecords,activeSyncScope != nil { _ = try DayCloudCodec.snapshot(next) }
             try persistDayWorkspace(next,base:syncDayBase,scope:activeSyncScope)
@@ -838,6 +838,29 @@ final class AppState: ObservableObject {
         }
         day=next
         return !dayError
+    }
+
+    /// A calendar sheet/drag belongs to the account workspace in which it
+    /// opened. Validate current data and persist before changing visible state.
+    @discardableResult
+    func commitCalendarEdit(_ next:DayBook,workspace:UUID)->Bool {
+        guard workspace==proWorkspaceGeneration else{return false}
+        return commitActivityChange(next,checkSyncRecords:true)
+    }
+
+    @discardableResult
+    func saveCalendarPlan(_ proposed:ActivityPlan,replacing expected:ActivityPlan?=nil,
+                          dayLimit:Int?=nil,workspace:UUID)->Bool {
+        guard workspace==proWorkspaceGeneration,!dayError,
+              let next=day.editingPlan(proposed,replacing:expected,dayLimit:dayLimit) else{return false}
+        return commitCalendarEdit(next,workspace:workspace)
+    }
+
+    @discardableResult
+    func removeCalendarPlan(_ expected:ActivityPlan,workspace:UUID)->Bool {
+        guard workspace==proWorkspaceGeneration,!dayError,
+              let next=day.removingPlan(expected) else{return false}
+        return commitCalendarEdit(next,workspace:workspace)
     }
 
     @discardableResult

@@ -327,6 +327,27 @@ struct DayBook: Codable {
         return true
     }
 
+    /// Interactive edits must compare the original snapshot, not just its ID.
+    /// A remote completion, move or deletion while the editor is open is not
+    /// permission to overwrite or recreate that plan.
+    func editingPlan(_ proposed: ActivityPlan, replacing expected: ActivityPlan?, dayLimit: Int? = nil) -> DayBook? {
+        let existing = (activityPlans ?? []).filter { $0.id == proposed.id }
+        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id else{return nil}
+        if let expected {
+            guard expected.id==proposed.id,expected.isOpen,existing==[expected] else{return nil}
+        } else {guard existing.isEmpty else{return nil}}
+        var copy=self
+        return copy.savePlan(proposed,dayLimit:dayLimit) ? copy:nil
+    }
+
+    func removingPlan(_ expected: ActivityPlan)->DayBook? {
+        let matching=(activityPlans ?? []).filter{$0.id==expected.id}
+        guard expected.isOpen,matching==[expected],active?.planID != expected.id else{return nil}
+        var copy=self
+        copy.activityPlans?.removeAll{$0.id==expected.id}
+        return copy
+    }
+
     mutating func migratePlanner(tasks: [FocusTask], goals: [PersonalGoal]) {
         guard migratedActivityPlanner != true else { return }
         for task in tasks {

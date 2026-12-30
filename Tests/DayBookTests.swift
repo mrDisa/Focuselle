@@ -8,8 +8,9 @@ struct DayBookTests {
         testSuggestions(catalog)
         testUnmarkedCapacity()
         testLaunchSafety()
+        testInteractiveEditSnapshots()
         testSafeLocalValues()
-        print("PASS: plan preview, validation, conflicts, round trip, free time, low-energy suggestions and unmarked capacity")
+        print("PASS: plan preview, validation, conflicts, round trip, free time, low-energy suggestions, unmarked capacity, and stale calendar edits")
     }
 
     static func expectFailure(_ action: () throws -> Void) {
@@ -98,6 +99,29 @@ struct DayBookTests {
         let data=try! JSONEncoder().encode(old)
         let decoded=try! JSONDecoder().decode(DayBook.self,from:data)
         precondition(!decoded.hasSafeLocalValues,"Syntactically valid but unsafe JSON is rejected by the workspace reader")
+    }
+
+    static func testInteractiveEditSnapshots() {
+        let item=Pastime(id:"edit",category:"work",minutes:30,energy:1,resource:"none",name:"Edit",detail:nil)
+        let original=ActivityPlan(item:item,day:"2026-12-31",startMinute:600)
+        var moved=original;moved.startMinute=660
+        var book=DayBook();book.activityPlans=[original]
+        precondition(book.editingPlan(moved,replacing:nil)==nil,"A create cannot overwrite an existing ID")
+        let changed=book.editingPlan(moved,replacing:original,dayLimit:1440)!
+        precondition(changed.activityPlans==[moved] && book.activityPlans==[original])
+        precondition(changed.editingPlan(original,replacing:original)==nil,"A stale editor cannot revert a remote drag")
+        precondition(changed.removingPlan(original)==nil,"A stale delete must not remove a changed record")
+        let deleted=changed.removingPlan(moved)!
+        precondition(deleted.activityPlans?.isEmpty==true && deleted.editingPlan(original,replacing:moved)==nil,"Deleted plan cannot be resurrected by an old sheet")
+        var complete=original;complete.completedAt=Date();book.activityPlans=[complete]
+        precondition(book.editingPlan(moved,replacing:original)==nil && book.removingPlan(original)==nil)
+        book.activityPlans=[original];book.active=DayEntry(item:item,start:.now,end:.now,planID:original.id)
+        precondition(book.editingPlan(moved,replacing:original)==nil && book.removingPlan(original)==nil)
+        book.active=nil;book.activityPlans=[original,original]
+        precondition(book.editingPlan(moved,replacing:original)==nil && book.removingPlan(original)==nil,"Ambiguous IDs are rejected")
+        let new=ActivityPlan(item:item,day:original.day,startMinute:600)
+        book.activityPlans=[original]
+        precondition(book.editingPlan(new,replacing:nil)==nil,"Overlapping new event rejected")
     }
 
     static func testLaunchSafety() {

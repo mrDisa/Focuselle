@@ -33,6 +33,19 @@ import SwiftUI
         let short=item("fixture-short","Разобрать почту и ответить команде",15)
         let long=item("fixture-long","Проверить проект и подготовить материалы",30)
         let items=[work,study,meeting,edit,walk,rest,short,long]
+        let localPlan=ActivityPlan(item:work,day:LocalDay.string(tomorrow),startMinute:600)
+        let currentWorkspace=state.proWorkspaceGeneration
+        precondition(!state.saveCalendarPlan(localPlan,workspace:UUID()),"A retired workspace cannot accept a new draft")
+        precondition(state.saveCalendarPlan(localPlan,workspace:currentWorkspace))
+        var updated=localPlan;updated.startMinute=720
+        precondition(state.saveCalendarPlan(updated,replacing:localPlan,workspace:currentWorkspace))
+        precondition(!state.saveCalendarPlan(localPlan,replacing:localPlan,workspace:currentWorkspace))
+        precondition(!state.removeCalendarPlan(localPlan,workspace:currentWorkspace))
+        precondition(state.day.plans(on:tomorrow)==[updated])
+        precondition(!state.removeCalendarPlan(updated,workspace:UUID()))
+        precondition(state.removeCalendarPlan(updated,workspace:currentWorkspace))
+        let saved=try JSONDecoder().decode(DayBook.self,from:defaults.data(forKey:"dayBook.v1")!)
+        precondition(saved.plans(on:tomorrow).isEmpty,"Calendar mutation persisted before reporting success")
         var book=state.day;book.own=items;book.dayEndMinutes=23*60
         var plans=[ActivityPlan]()
         for (i,date) in dates.enumerated() {
