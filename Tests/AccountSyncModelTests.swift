@@ -65,6 +65,13 @@ import Foundation
         // Passive/live data never enter the codec snapshot.
         let snapshot=try DayCloudCodec.snapshot(running)
         precondition(snapshot==base.mapValues{SyncRecord(kind:$0.kind,id:$0.id,payload:$0.payload,revision:0)})
+        let workspace=UUID(),stamp=WorkspaceEditStamp(workspace:workspace,original:original)
+        precondition(stamp.matches(workspace:workspace,records:[original]))
+        precondition(!stamp.matches(workspace:UUID(),records:[original]))
+        precondition(!stamp.matches(workspace:workspace,records:[moved]))
+        precondition(!stamp.matches(workspace:workspace,records:[]))
+        let creation=WorkspaceEditStamp<ActivityPlan>(workspace:workspace,original:nil)
+        precondition(creation.matches(workspace:workspace,records:[]) && !creation.matches(workspace:workspace,records:[original]))
         let payload=try DayWorkspacePayload(book:restored,base:server,scope:"fixture-account")
         let encoded=try JSONDecoder().decode(DayCloudEnvelope.self,from:payload.envelope!)
         precondition(encoded.scope=="fixture-account" && encoded.day.activityPlans?.count==3)

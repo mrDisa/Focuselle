@@ -300,12 +300,22 @@ struct TaskEditorView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     @PlannerState<FocusTask> private var draft: FocusTask
     @PlannerState<Set<String>> private var goalIDs: Set<String>
+    @PlannerState<Set<String>> private var originalGoalIDs:Set<String>
+    @PlannerState<WorkspaceEditStamp<FocusTask>> private var stamp:WorkspaceEditStamp<FocusTask>
+    @PlannerState<Bool> private var stale=false
+    private var validDraft:Bool {
+        stamp.matches(workspace:state.proWorkspaceGeneration,records:state.tasks.filter{$0.id==draft.id}) &&
+            originalGoalIDs==Set(state.goals.filter{$0.taskIDs.contains(draft.id)}.map(\.id)) &&
+            goalIDs.isSubset(of:Set(state.goals.map(\.id)))
+    }
     @FocusState private var titleFocused: Bool
     init(state: AppState, task: FocusTask) {
         self.state = state
         _draft = PlannerState(initialValue: task)
         let existing = state.goals.filter { $0.taskIDs.contains(task.id) }.map(\.id)
         _goalIDs = PlannerState(initialValue: Set(existing))
+        _originalGoalIDs=PlannerState(initialValue:Set(existing))
+        _stamp=PlannerState(initialValue:WorkspaceEditStamp(workspace:state.proWorkspaceGeneration,original:state.tasks.contains{ $0.id==task.id } ? task:nil))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -345,6 +355,7 @@ struct TaskEditorView: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: palette.radius(12)))
                 .overlay(RoundedRectangle(cornerRadius: palette.radius(12)).strokeBorder(Color.primary.opacity(0.08)))
                 .accessibilityLabel(state.text("taskNotes"))
+            if stale || !validDraft { Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary) }
             if let error = state.storageError {
                 Text(error).font(.caption).foregroundStyle(.red)
                 Button(state.text("retryStorage")) { state.retryStorage() }
@@ -353,9 +364,10 @@ struct TaskEditorView: View {
                 Spacer()
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(state.text("saveTask")) {
+                    guard validDraft else{stale=true;return}
                     if state.saveTask(draft, goalIDs: goalIDs) { dismiss() }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
+                    .disabled(!validDraft || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(24).frame(idealWidth: 440, maxWidth: 440)
             .onAppear { titleFocused = draft.title.isEmpty }
@@ -705,9 +717,16 @@ struct GoalTimeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @PlannerState<String> private var entryID = FocusSession.newGoalTimeID()
     @PlannerState<Date> private var date: Date
+    @PlannerState<UUID> private var openedWorkspace:UUID
+    @PlannerState<FocusSession?> private var originalEntry:FocusSession?
+    private var validWorkspace:Bool {
+        openedWorkspace==state.proWorkspaceGeneration && state.goals.contains{$0.id==goal.id}
+    }
     init(state: AppState, goal: PersonalGoal) {
         self.state = state
         self.goal = goal
+        _openedWorkspace=PlannerState(initialValue:state.proWorkspaceGeneration)
+        _originalEntry=PlannerState(initialValue:nil)
         let range = state.reportRange
         _date = PlannerState(initialValue: range.count == 1 ? min(range.start, .now) : .now)
     }
@@ -717,7 +736,8 @@ struct GoalTimeEditor: View {
     @FocusState private var inputFocused: Bool
 
     private var entries: [FocusSession] {
-        state.goalSessions.filter { $0.isManualGoalTime && $0.goalID == goal.id }.reversed()
+        guard validWorkspace else{return []}
+        return state.goalSessions.filter { $0.isManualGoalTime && $0.goalID == goal.id }.reversed()
     }
 
     var body: some View {
@@ -734,9 +754,8 @@ struct GoalTimeEditor: View {
                 TextField(state.text("desktopGoalTimeMinutes"), text: $minutes, prompt: Text("30"))
                     .textFieldStyle(.roundedBorder).focused($inputFocused)
             }
-            if let error {
-                Text(error).font(.callout).foregroundStyle(.red)
-            }
+            if !validWorkspace { Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary) }
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
             if !entries.isEmpty {
                 Divider()
                 Text(state.text("desktopGoalTimeHistory")).font(.headline).accessibilityAddTraits(.isHeader)
@@ -763,7 +782,7 @@ struct GoalTimeEditor: View {
                 Spacer()
                 Button(state.text("saveTask"), action: save)
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
+                    .disabled(!validWorkspace || minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
             .onAppear { inputFocused = true }
@@ -771,9 +790,11 @@ struct GoalTimeEditor: View {
                 get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
             ), presenting: pendingRemoval) { entry in
                 Button(state.text("desktopGoalTimeDelete"), role: .destructive) {
+                    guard validWorkspace,entries.contains(entry) else{error=state.text("editSnapshotChanged");return}
                     error = state.deleteGoalTime(entry, for: goal)
                     if error == nil && entry.id == entryID {
                         entryID = FocusSession.newGoalTimeID()
+                        originalEntry=nil
                         date = .now
                         minutes = ""
                     }
@@ -785,7 +806,9 @@ struct GoalTimeEditor: View {
     }
 
     private func select(_ entry: FocusSession) {
+        guard validWorkspace,entries.contains(entry) else{error=state.text("editSnapshotChanged");return}
         entryID = entry.id
+        originalEntry=entry
         date = LocalDay.date(entry.localDay) ?? entry.startedAt
         minutes = Int(entry.focusSeconds / 60).formatted(.number.grouping(.never).locale(state.locale))
         error = nil
@@ -793,6 +816,9 @@ struct GoalTimeEditor: View {
     }
 
     private func save() {
+        guard validWorkspace,entries.filter({$0.id==entryID})==(originalEntry.map{[$0]} ?? []) else {
+            error=state.text("editSnapshotChanged");return
+        }
         let value = minutes.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let count = Int(value), (1...1440).contains(count) else {
             error = state.text("desktopGoalTimeInvalid")
@@ -900,11 +926,18 @@ struct GoalEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @PlannerState<PersonalGoal> private var draft: PersonalGoal
+    @PlannerState<WorkspaceEditStamp<PersonalGoal>> private var stamp:WorkspaceEditStamp<PersonalGoal>
+    @PlannerState<Bool> private var stale=false
+    private var validDraft:Bool {
+        stamp.matches(workspace:state.proWorkspaceGeneration,records:state.goals.filter{$0.id==draft.id})
+    }
 
     init(state: AppState, goal: PersonalGoal) {
         self.state = state
         self.tracker = state.activity
         _draft = PlannerState(initialValue: goal)
+        let original = state.goals.contains{$0.id==goal.id} || !goal.title.isEmpty ? goal:nil
+        _stamp=PlannerState(initialValue:WorkspaceEditStamp(workspace:state.proWorkspaceGeneration,original:original))
     }
 
     var body: some View {
@@ -967,19 +1000,25 @@ struct GoalEditorView: View {
                     BrowserSetupView(browser: state.browser, state: state, compact: true)
                 }
             }
+            if stale || !validDraft {
+                Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary)
+            }
             if let error = state.storageError { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(state.text("saveTask")) { if state.saveGoal(draft) { dismiss() } }
+                Button(state.text("saveTask")) {
+                    guard validDraft else{stale=true;return}
+                    if state.saveGoal(draft) { dismiss() }
+                }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!state.storageReady || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .disabled(!validDraft || !state.storageReady || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || !(1...10080).contains(draft.targetMinutes))
             }
             if state.goals.contains(where: { $0.id == draft.id }) {
                 Divider()
                 Button(state.text("deleteGoal"), role: .destructive) { confirmingDeletion = true }
-                    .disabled(!state.storageReady)
+                    .disabled(!validDraft || !state.storageReady)
             }
         }.padding(24)
         }.frame(width: 440).frame(maxHeight: 740)
@@ -988,7 +1027,8 @@ struct GoalEditorView: View {
             .preferredColorScheme(state.theme.scheme).environment(\.locale, state.locale)
             .confirmationDialog(state.text("deleteGoal"), isPresented: $confirmingDeletion, titleVisibility: .visible) {
                 Button(state.text("deleteGoal"), role: .destructive) {
-                    state.deleteGoal(draft)
+                    guard validDraft,let original=stamp.original else{stale=true;return}
+                    state.deleteGoal(original)
                     if state.storageError == nil { dismiss() }
                 }
                 Button(state.text("cancel"), role: .cancel) {}
@@ -1140,6 +1180,19 @@ struct TaskTimeEditor: View {
     @PlannerState<String> private var minutes = ""
     @PlannerState<String?> private var error = nil
     @FocusState private var inputFocused: Bool
+    @PlannerState<UUID> private var openedWorkspace:UUID
+    @PlannerState<[FocusSession]> private var originalManual:[FocusSession]
+    private var currentManual:[FocusSession] {
+        state.goalSessions.filter{$0.taskID==task.id && $0.isManual}.sorted{$0.id<$1.id}
+    }
+    private var validWorkspace:Bool {
+        openedWorkspace==state.proWorkspaceGeneration && state.tasks.contains{$0.id==task.id} && originalManual==currentManual
+    }
+    init(state:AppState,task:FocusTask) {
+        self.state=state;self.task=task
+        _openedWorkspace=PlannerState(initialValue:state.proWorkspaceGeneration)
+        _originalManual=PlannerState(initialValue:state.goalSessions.filter{$0.taskID==task.id && $0.isManual}.sorted{$0.id<$1.id})
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1150,6 +1203,7 @@ struct TaskTimeEditor: View {
                 TextField(state.text("taskTimeTotalLabel"), text: $minutes)
                     .textFieldStyle(.roundedBorder).monospacedDigit().focused($inputFocused)
                 Text(state.text("taskTimeHintShort")).font(.system(size: 13)).foregroundStyle(.secondary)
+                if !validWorkspace { Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary) }
                 if let error { Text(error).font(.system(size: 13)).foregroundStyle(.red) }
             }
             HStack {
@@ -1157,7 +1211,7 @@ struct TaskTimeEditor: View {
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(state.text("saveTask")) { save() }.buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
+                    .disabled(!validWorkspace || minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(24).frame(idealWidth: 360, maxWidth: 380)
             .onAppear {
@@ -1168,6 +1222,7 @@ struct TaskTimeEditor: View {
     }
 
     private func save() {
+        guard validWorkspace else{error=state.text("editSnapshotChanged");return}
         let value = minutes.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = try? FloatingPointFormatStyle<Double>.number.locale(state.locale).parseStrategy.parse(value)
         guard let total = parsed ?? Double(value.replacingOccurrences(of: ",", with: ".")) else {

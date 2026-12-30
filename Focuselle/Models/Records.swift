@@ -11,6 +11,17 @@ struct FocusTask: Codable, Identifiable, Equatable {
     var details = ""
 }
 
+/// Immutable snapshot captured when a native editor opens. A changed account
+/// generation or remote record cannot be edited or deleted by the old sheet.
+struct WorkspaceEditStamp<Record:Equatable> {
+    let workspace:UUID
+    let original:Record?
+    func matches(workspace currentWorkspace:UUID,records:[Record])->Bool {
+        guard currentWorkspace==workspace else{return false}
+        return records == (original.map{[$0]} ?? [])
+    }
+}
+
 struct Subtask: Codable, Identifiable, Equatable {
     var id = UUID().uuidString
     var taskID: String

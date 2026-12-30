@@ -680,6 +680,7 @@ final class AppState: ObservableObject {
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
+        if key == "editSnapshotChanged" { return language == "ru" ? "Данные изменились. Закройте и откройте редактирование заново." : "This data changed. Reopen the editor before saving." }
         if key == "dayStorageUnavailableTitle" { return language == "ru" ? "Расписание недоступно" : "Schedule unavailable" }
         if key == "dayStorageUnavailableDetail" {
             return language == "ru" ? "Не удалось прочитать или сохранить распорядок. Сохранённые данные не сброшены. Попробуй перезапустить Focuselle." : "Your schedule couldn't be read or saved. Existing data hasn't been reset. Try reopening Focuselle."
