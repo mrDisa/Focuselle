@@ -413,10 +413,14 @@ final class AppState: ObservableObject {
         profileTask = nil
     }
     private func loadProfile() {
+        // A refresh token is not a new account. Cancel a request tied to the
+        // old session, but retain the canonical in-memory cache and image for
+        // the same scope instead of decoding/re-publishing it on every refresh.
         cancelProfileSync()
+        if let scope=profileScope,loadedProfile?.scope==scope {return}
         guard let scope = profileScope, let cache = ProfileCache.load(defaults,scope:scope) else {
             profilePhoto = nil
-            loadedProfile = nil
+            if loadedProfile != nil {loadedProfile=nil}
             return
         }
         profilePhoto = cache.local.value.image
@@ -424,8 +428,12 @@ final class AppState: ObservableObject {
     }
     private func persistProfile(_ cache: ProfileCache, scope: SyncScope) -> Bool {
         guard scope == profileScope, (try? cache.save(defaults,scope:scope)) != nil else { return false }
-        profilePhoto = cache.local.value.image
-        loadedProfile = ProfileSnapshot(scope:scope,cache:cache)
+        if loadedProfile?.scope != scope || loadedProfile?.cache.local.value.photo != cache.local.value.photo ||
+            (cache.local.value.photo != nil && profilePhoto==nil) {
+            profilePhoto=cache.local.value.image
+        }
+        let next=ProfileSnapshot(scope:scope,cache:cache)
+        if loadedProfile != next {loadedProfile=next}
         return true
     }
     func saveProfile(_ value: ProfileCustomization, from original: ProfileSnapshot) -> Bool {

@@ -98,14 +98,26 @@ struct ProfileCache: Codable, Equatable {
             conflict = nil
         }
     }
+    private static let maxCacheBytes=256_000
+    var valid:Bool {
+        guard (0...2_000_000_000).contains(local.revision),local.value.valid else{return false}
+        if let conflict {
+            return dirty && conflict.revision>local.revision && conflict.revision<=2_000_000_000 && conflict.value.valid
+        }
+        return true
+    }
     static func load(_ defaults: UserDefaults, scope: SyncScope) -> Self? {
-        guard let data = defaults.data(forKey:"profile.v1."+scope.identifier) else { return Self() }
-        guard let cache = try? JSONDecoder().decode(Self.self,from:data),
-              cache.local.revision >= 0, cache.local.value.valid, cache.conflict?.value.valid != false else { return nil }
+        // Missing and malformed are not the same. Never turn damaged account
+        // overrides (including a wrong property-list type) into an empty profile.
+        guard let stored=defaults.object(forKey:"profile.v1."+scope.identifier) else{return Self()}
+        guard let data=stored as? Data,data.count<=maxCacheBytes,
+              let cache=try? JSONDecoder().decode(Self.self,from:data),cache.valid else{return nil}
         return cache
     }
     func save(_ defaults: UserDefaults, scope: SyncScope) throws {
+        guard valid else{throw SyncFailure.invalid}
         let data = try JSONEncoder().encode(self)
+        guard data.count<=Self.maxCacheBytes else{throw SyncFailure.invalid}
         defaults.set(data,forKey:"profile.v1."+scope.identifier)
     }
 }

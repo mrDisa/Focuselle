@@ -86,6 +86,20 @@ final class ProfileRPCMock: URLProtocol {
         precondition(a.saveProfile(v,from:first))
         precondition(a.displayedNickname == "@alex_orlov" && a.account.session!.account == auth)
         precondition(!a.saveProfile(.init(),from:first))
+        // Wrong property-list type or impossible revision must not look like a
+        // fresh profile. Use a disposable suite so the real fixture remains.
+        let brokenSuite="focuselle.profile.invalid."+UUID().uuidString
+        let broken=UserDefaults(suiteName:brokenSuite)!
+        defer {broken.removePersistentDomain(forName:brokenSuite)}
+        let key="profile.v1."+first.scope.identifier
+        broken.set("not a profile",forKey:key)
+        precondition(ProfileCache.load(broken,scope:first.scope)==nil && broken.string(forKey:key)=="not a profile")
+        var invalid=ProfileCache();invalid.local.revision=Int.max
+        precondition((try? invalid.save(broken,scope:first.scope))==nil && broken.string(forKey:key)=="not a profile")
+        broken.set(Data(count:256_001),forKey:key)
+        precondition(ProfileCache.load(broken,scope:first.scope)==nil)
+        var conflict=ProfileCache();conflict.conflict=ProfileVersion(revision:0,value:ProfileCustomization(name:"Conflict"))
+        precondition(!conflict.valid)
         let persistent = ProfileCache.load(aDefaults,scope:first.scope)
         precondition(persistent?.local.value == v && persistent?.dirty == true)
         let other = AccountSession(token:"fixture",expiresAt:Date().timeIntervalSince1970+600,
