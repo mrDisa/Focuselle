@@ -958,6 +958,22 @@ enum PlannerCalendarGeometry {
     }
 }
 
+/// Reversal of one explicit calendar drag. The snapshot is invalidated if
+/// another device edits the event, it becomes active/completed, or the old
+/// slot is no longer available. Undo never deletes or displaces another plan.
+struct CalendarMoveUndo:Equatable {
+    let original:ActivityPlan
+    let moved:ActivityPlan
+
+    func restoring(in book:DayBook,now:Date)->DayBook? {
+        guard original.id==moved.id,original.isOpen,moved.isOpen,original != moved,
+              let minute=original.startMinute,let date=LocalDay.date(original.day),
+              let candidate=PlannerCalendarGeometry.moved(moved,in:book,to:date,minute:minute,now:now),
+              candidate==original else{return nil}
+        return book.editingPlan(original,replacing:moved,dayLimit:1440)
+    }
+}
+
 enum CalendarQuickPlan {
     static func canonical(_ title:String)->String {
         title.trimmingCharacters(in:.whitespacesAndNewlines)

@@ -1789,7 +1789,11 @@ struct ActivityPlannerView: View {
     @DayState private var calendarMode: PlannerCalendarMode
     @DayState private var showUnscheduled = false
     @DayState private var reviewRoute: EveningReviewRoute?
-    private struct CalendarNotice:Identifiable,Equatable {let id=UUID();let text:String}
+    private struct CalendarNotice:Identifiable,Equatable {
+        let id=UUID();let text:String
+        var undo:CalendarMoveUndo?=nil
+        var workspace:UUID?=nil
+    }
     @DayState private var calendarNotice:CalendarNotice?
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
@@ -1825,21 +1829,29 @@ struct ActivityPlannerView: View {
         .overlay(alignment:.top) {
             if let notice=calendarNotice {
                 HStack(spacing:8) {
-                    Image(systemName:"exclamationmark.circle").font(.system(size:14,weight:.medium))
+                    Image(systemName:notice.undo == nil ? "exclamationmark.circle":"checkmark.circle")
+                        .font(.system(size:14,weight:.medium)).accessibilityHidden(true)
                     Text(notice.text).font(.system(size:12,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                    if let reversal=notice.undo,let workspace=notice.workspace {
+                        Divider().frame(height:18)
+                        Button(state.language == "ru" ? "Отменить":"Undo") {
+                            reverseCalendarMove(reversal,workspace:workspace)
+                        }.buttonStyle(WorkspaceRowStyle(palette:palette)).font(.system(size:12,weight:.semibold))
+                            .accessibilityLabel(state.language == "ru" ? "Отменить перенос занятия":"Undo activity move")
+                    }
                 }.foregroundStyle(palette.ink).padding(.horizontal,14).padding(.vertical,10)
                     .background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
                     .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border,lineWidth:1))
                     .shadow(color:.black.opacity(0.18),radius:8,y:4)
                     .padding(.top,8)
                     .transition(.opacity.combined(with:.offset(y:reduceMotion ? 0:-6)))
-                    .allowsHitTesting(false)
-                    .accessibilityLabel(notice.text)
+                    .allowsHitTesting(notice.undo != nil)
+                    .accessibilityElement(children:.contain)
             }
         }.animation(reduceMotion ? nil:.focuselle(0.18),value:calendarNotice?.id)
         .task(id:calendarNotice?.id) {
             guard let notice=calendarNotice else{return}
-            do {try await Task.sleep(for:.seconds(2.8))} catch{return}
+            do {try await Task.sleep(for:.seconds(notice.undo == nil ? 2.8 : 10))} catch{return}
             if calendarNotice?.id==notice.id {calendarNotice=nil}
         }
         .onAppear {consumeCreateRequest()}
@@ -2039,13 +2051,26 @@ struct ActivityPlannerView: View {
         guard !state.dayError,let updated=PlannerCalendarGeometry.moved(plan,in:state.day,to:date,minute:minute,now:Date()) else {
             calendarNotice=CalendarNotice(text:state.text("plannerCalendarMoveConflict"));return false
         }
-        guard state.saveCalendarPlan(updated,replacing:plan,dayLimit:1440,workspace:state.proWorkspaceGeneration) else {
+        if updated==plan {return true}
+        let workspace=state.proWorkspaceGeneration
+        guard state.saveCalendarPlan(updated,replacing:plan,dayLimit:1440,workspace:workspace) else {
             calendarNotice=CalendarNotice(text:state.text("daySlotChanged"));return false
         }
         // Keep the viewport stationary after a direct drag; a highlighted
         // selection would trigger an unrelated scroll-to-hour request.
         // Neither the selected day nor the scroll-anchor token changes.
-        calendarNotice=nil;return true
+        calendarNotice=CalendarNotice(text:state.language == "ru" ? "Занятие перенесено":"Activity moved",
+            undo:CalendarMoveUndo(original:plan,moved:updated),workspace:workspace)
+        return true
+    }
+
+    private func reverseCalendarMove(_ reversal:CalendarMoveUndo,workspace:UUID) {
+        guard workspace==state.proWorkspaceGeneration,
+              let restored=reversal.restoring(in:state.day,now:.now),
+              state.commitCalendarEdit(restored,workspace:workspace) else {
+            calendarNotice=CalendarNotice(text:state.text("daySlotChanged"));return
+        }
+        calendarNotice=nil
     }
 
     private struct PlanRowAnchor: Hashable { let id: String }

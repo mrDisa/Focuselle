@@ -32,6 +32,19 @@ import Foundation
         precondition(PlannerCalendarGeometry.moved(one,in:book,to:today,minute:700,now:now)==nil)
         let moved=PlannerCalendarGeometry.moved(one,in:book,to:tomorrow,minute:720,now:now)!
         precondition(moved.day==next && moved.startMinute==720)
+        let reversal=CalendarMoveUndo(original:one,moved:moved)
+        let movedBook=book.editingPlan(moved,replacing:one,dayLimit:1440)!
+        let restored=reversal.restoring(in:movedBook,now:now)!
+        precondition(restored.activityPlans?.contains(one)==true && restored.activityPlans?.contains(moved)==false)
+        precondition(reversal.restoring(in:restored,now:now)==nil,"Undo must not be replayable")
+        var occupied=movedBook;occupied.activityPlans?.append(two)
+        precondition(reversal.restoring(in:occupied,now:now)==nil,"Undo can't displace a new event")
+        var changed=moved;changed.startMinute=780
+        let remote=movedBook.editingPlan(changed,replacing:moved,dayLimit:1440)!
+        precondition(reversal.restoring(in:remote,now:now)==nil,"Undo can't overwrite a remote move")
+        var active=movedBook;active.active=DayEntry(item:moved.item,start:now,end:now.addingTimeInterval(60),planID:moved.id)
+        precondition(reversal.restoring(in:active,now:now)==nil,"Undo can't move an active event")
+        precondition(reversal.restoring(in:movedBook,now:cal.date(bySettingHour:11,minute:0,second:0,of:today)!)==nil,"Undo cannot invent retroactive time")
         let queued=ActivityPlan(item:item("English",25),day:next)
         book.activityPlans?.append(queued)
         let new=CalendarQuickPlan.make(name:" english ",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id})!
