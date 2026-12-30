@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Реквизиты продавца · Focuselle</title>
+  <link rel="icon" href="assets/app-icon.png">
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #080808; color: #fafafa; font: 17px/1.5 system-ui, sans-serif }
+    main { width: min(660px, 90%); margin: 0 auto; padding: 36px 0 }
+    a { color: inherit; text-underline-offset: 4px }
+    a:hover { color: #ccc }
+    .brand { display: inline-flex; gap: 10px; align-items: center; font-weight: 600; text-decoration: none }
+    h1 { margin: clamp(52px, 12vh, 108px) 0 8px; font-size: clamp(31px, 6vw, 48px); line-height: 1.1; letter-spacing: -.04em }
+    p, dt { color: #b6b6ba }
+    p { margin: 0 }
+    dl { margin: 36px 0; border-top: 1px solid #333 }
+    dl div { display: grid; grid-template-columns: 30% 1fr; gap: 8px; padding: 18px 0; border-bottom: 1px solid #333 }
+    dd { margin: 0; overflow-wrap: anywhere }
+    @media (max-width: 550px) { dl div { grid-template-columns: 1fr; gap: 4px } dt { font-size: 15px } }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="brand" href="index.html"><img src="assets/app-icon.png" width="32" height="32" alt="">Focuselle</a>
+    <h1>Реквизиты продавца</h1>
+    <p>Focuselle Pro для macOS · цифровой доступ</p>
+    <dl>
+      <div><dt>ФИО</dt><dd>{{SELLER_NAME}}</dd></div>
+      <div><dt>Статус</dt><dd>Самозанятый, плательщик налога на профессиональный доход</dd></div>
+      <div><dt>ИНН</dt><dd>{{SELLER_INN}}</dd></div>
+      <div><dt>Связь</dt><dd><a href="mailto:{{SELLER_EMAIL}}">{{SELLER_EMAIL}}</a>{{SELLER_PHONE_ROW}}</dd></div>
+    </dl>
+    <p><a href="subscription.html">Тариф и условия подписки</a></p><p style="margin-top:16px"><a href="index.html">← На главную</a></p>
+  </main>
+</body>
+</html>

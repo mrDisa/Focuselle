@@ -8,7 +8,7 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class LandingAttestationTests(unittest.TestCase):
     def test_allowed_landing_files(self):
-        m.changes_ok({'landing/dist/index.html','landing/dist/style.css','landing/dist/assets/showcase-today.png','scripts/preview-landing.swift'})
+        m.changes_ok({'landing/dist/index.html','landing/dist/style.css','landing/dist/assets/showcase-today.png','scripts/preview-landing.swift','landing/dist/requisites.html','landing/dist/subscription.html','scripts/render-merchant-page.py','Tests/MerchantPageTests.py'})
     def test_native_pwa_appcast_release_workflow_and_packages_rejected(self):
         for path in ('Focuselle/Info.plist','Focuselle/Models/AppState.swift','landing/dist/appcast.xml','pwa/app.js','landing/dist/mobile/app.js','landing/dist/downloads/Focuselle.dmg','landing/dist/release.json','.github/workflows/deploy-pages.yml','scripts/release-attestation.py','account-service/telegram-broker/handler.mjs','landing/dist/assets/evil.js'):
             with self.subTest(path=path),self.assertRaises(ValueError): m.changes_ok({path})

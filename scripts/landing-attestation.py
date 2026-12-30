@@ -17,7 +17,8 @@ DOMAIN = b'Focuselle landing attestation v1\0'
 MANIFEST = 'landing/site-attestation.json'
 SIGNATURE = 'landing/site-attestation.sig'
 EXACT = {'landing/dist/index.html','landing/dist/style.css','landing/dist/workspace.js',
-         'landing/dist/app.js','landing/dist/overview.js','scripts/preview-landing.sh','scripts/preview-landing.swift',
+         'landing/dist/app.js','landing/dist/overview.js','landing/dist/requisites.html','landing/dist/subscription.html',
+         'scripts/render-merchant-page.py','Tests/MerchantPageTests.py','scripts/preview-landing.sh','scripts/preview-landing.swift',
          'scripts/landing-attestation.py','Tests/LandingAttestationTests.py','.github/workflows/deploy-landing.yml',
          MANIFEST,SIGNATURE,'scripts/LANDING-DEPLOY.md'}
 spec = importlib.util.spec_from_file_location('release_attestation', ROOT/'scripts/release-attestation.py')
