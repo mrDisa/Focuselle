@@ -75,6 +75,9 @@ struct FirstLaunchTests {
             draft.planned.insert(id)
             draft.linked.insert(id)
             draft.advance()
+            var malformed=draft;malformed.window=Int.max
+            precondition(!state.finishOnboarding(malformed,now:now) && state.goals.isEmpty && !state.day.configured)
+            precondition(!state.finishOnboarding(draft,now:now,workspace:UUID()) && state.goals.isEmpty)
             precondition(state.finishOnboarding(draft, now: now))
             precondition(!state.showsOnboarding && state.goals.map(\.id) == [goalID])
             precondition(state.canNavigateWorkspace && state.canTransferPlan && state.canRequestNewActivity)

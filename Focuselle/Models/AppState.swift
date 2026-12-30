@@ -526,6 +526,23 @@ final class AppState: ObservableObject {
         syncDayBase=remote
         day=prepared.book
     }
+    /// Onboarding may make both a SQLite goal and a calendar/habit plan.
+    /// Validate and encode the entire day first, then save the goal, then
+    /// publish the prepared day. No goal is created when a bad draft fails.
+    func commitWelcomeDay(_ book:DayBook,goal:PersonalGoal?,workspace:UUID)->Bool {
+        guard storageReady,!dayError,workspace==proWorkspaceGeneration else{return false}
+        let scope=activeSyncScope
+        let payload:DayWorkspacePayload
+        do {
+            if scope != nil {_ = try DayCloudCodec.snapshot(book)}
+            payload=try DayWorkspacePayload(book:book,base:syncDayBase,scope:scope?.identifier)
+        } catch {return false}
+        if let goal,!saveGoal(goal) {return false}
+        installDayWorkspace(payload,scope:scope)
+        day=book
+        return !dayError
+    }
+
     private var syncTimer: Timer?
     private var guestStorageURL: URL? { databaseURL ?? (try? FocusStore.defaultURL()) }
 

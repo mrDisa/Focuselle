@@ -24,6 +24,7 @@ struct FocuselleRoot: View {
 struct OnboardingView: View {
     @ObservedObject var state: AppState
     @WelcomeState private var draft: WelcomeDraft
+    @WelcomeState private var openedWorkspace:UUID
     @WelcomeState private var endTimeText: String
     @WelcomeState private var query = ""
     @WelcomeState private var failed = false
@@ -34,6 +35,7 @@ struct OnboardingView: View {
         self.state = state
         let initial = draft ?? WelcomeDraft(day: state.day)
         _draft = WelcomeState(initialValue: initial)
+        _openedWorkspace=WelcomeState(initialValue:state.proWorkspaceGeneration)
         _endTimeText = WelcomeState(initialValue: plannedTime(initial.endMinutes))
     }
 
@@ -110,7 +112,7 @@ struct OnboardingView: View {
                     }
                     Button(state.text(step == .preview ? "welcomeFinish" : "next")) {
                         if step == .preview {
-                            failed = !state.finishOnboarding(draft)
+                            failed = !state.finishOnboarding(draft,workspace:openedWorkspace)
                         } else {
                             if step == .routine, let value = planMinute(endTimeText) {
                                 draft.endMinutes = value == 0 ? 1440 : value
@@ -124,6 +126,12 @@ struct OnboardingView: View {
                         .disabled((step == .goal && draft.goalTitle.isEmpty) || (step == .routine && planMinute(endTimeText) == nil))
                 }
             }.padding(inset)
+        }
+        .onChange(of:state.proWorkspaceGeneration) { _, value in
+            openedWorkspace=value
+            draft=WelcomeDraft(day:state.day)
+            endTimeText=plannedTime(draft.endMinutes)
+            query="";failed=false
         }
         .frame(maxWidth: 860, maxHeight: 620)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

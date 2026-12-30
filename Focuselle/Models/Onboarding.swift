@@ -78,8 +78,9 @@ struct WelcomeDraft {
 
 extension AppState {
     @discardableResult
-    func finishOnboarding(_ draft: WelcomeDraft, now: Date = .now) -> Bool {
-        guard storageReady, !dayError, draft.step == .preview else { return false }
+    func finishOnboarding(_ draft: WelcomeDraft, now: Date = .now,workspace:UUID?=nil) -> Bool {
+        let generation=workspace ?? proWorkspaceGeneration
+        guard storageReady, !dayError, draft.step == .preview,generation==proWorkspaceGeneration else { return false }
         var book = day
         book.interests = draft.interests
         book.dayEndMinutes = draft.endMinutes
@@ -96,10 +97,8 @@ extension AppState {
                 book.goalAssignments?[id] = draft.goal.id
             }
         }
-        if !draft.goalTitle.isEmpty, !saveGoal(draft.goal) { return false }
         book.configured = true
-        day = book
-        guard !dayError else { return false }
+        guard commitWelcomeDay(book,goal:draft.goalTitle.isEmpty ? nil:draft.goal,workspace:generation) else{return false}
         screen = .home
         closeOnboarding()
         return true
