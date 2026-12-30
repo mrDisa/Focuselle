@@ -65,6 +65,20 @@ import Foundation
         // Passive/live data never enter the codec snapshot.
         let snapshot=try DayCloudCodec.snapshot(running)
         precondition(snapshot==base.mapValues{SyncRecord(kind:$0.kind,id:$0.id,payload:$0.payload,revision:0)})
+        let payload=try DayWorkspacePayload(book:restored,base:server,scope:"fixture-account")
+        let encoded=try JSONDecoder().decode(DayCloudEnvelope.self,from:payload.envelope!)
+        precondition(encoded.scope=="fixture-account" && encoded.day.activityPlans?.count==3)
+        precondition(try! SyncCodec.map(encoded.base,remote:true)==server)
+        var corrupt=restored;corrupt.endHour=Int.max
+        precondition((try? DayWorkspacePayload(book:corrupt,base:server,scope:"fixture"))==nil)
+        let legacy=try DayWorkspacePayload(book:restored,base:[:],scope:nil)
+        precondition(legacy.envelope==nil)
+        // An oversized account payload must be rejected before the caller can
+        // advance a different database checkpoint. Use fixture-only text.
+        var oversized=restored
+        let blob=String(repeating:"a",count:100_000)
+        oversized.own=(0..<161).map{index in Pastime(id:"large-\(index)",category:"work",minutes:1,energy:1,resource:"none",name:"Fixture",detail:blob)}
+        precondition((try? DayWorkspacePayload(book:oversized,base:server,scope:"fixture"))==nil)
         print("PASS Account sync model: device additions, in-flight edits, tombstones, review conflicts, active protection, overlapping independent plans and privacy")
     }
     static func revisioned(_ rows:[SyncKey:SyncRecord],revision:Int) throws->[SyncKey:SyncRecord] {

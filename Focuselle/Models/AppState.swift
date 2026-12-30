@@ -496,7 +496,7 @@ final class AppState: ObservableObject {
         let legacy = try workspaceData(forKey: key).map { try JSONDecoder().decode(DayBook.self,from:$0) }
         guard legacy?.hasSafeLocalValues ?? true else {throw SyncFailure.invalid}
         if let scope, let bytes = try workspaceData(forKey: dayEnvelopeKey(scope)) {
-            guard bytes.count <= 16_000_000 else { throw SyncFailure.invalid }
+            guard bytes.count <= DayCloudEnvelope.maxBytes else { throw SyncFailure.invalid }
             let value=try JSONDecoder().decode(DayCloudEnvelope.self,from:bytes)
             guard value.scope==scope.identifier,value.day.hasSafeLocalValues,
                   value.base.allSatisfy({ $0.kind.isDay }) else { throw SyncFailure.invalid }
@@ -504,24 +504,27 @@ final class AppState: ObservableObject {
         }
         return (legacy ?? DayBook(),[:])
     }
-    private func persistDayWorkspace(_ book: DayBook, base: [SyncKey:SyncRecord], scope: SyncScope?) throws {
-        let legacy=try JSONEncoder().encode(book)
-        if let scope {
-            let value=DayCloudEnvelope(scope:scope.identifier,day:book,base:Array(base.values))
-            let bytes=try JSONEncoder().encode(value)
-            guard bytes.count <= 16_000_000 else { throw SyncFailure.invalid }
+    private func installDayWorkspace(_ payload:DayWorkspacePayload,scope:SyncScope?) {
+        if let scope,let bytes=payload.envelope {
             defaults.set(bytes,forKey:dayEnvelopeKey(scope))
-            defaults.set(legacy,forKey:"dayBook.v1.sync."+scope.identifier)
-        } else { defaults.set(legacy,forKey:"dayBook.v1") }
+            defaults.set(payload.legacy,forKey:"dayBook.v1.sync."+scope.identifier)
+        } else if scope==nil {defaults.set(payload.legacy,forKey:"dayBook.v1")}
+    }
+    private func persistDayWorkspace(_ book: DayBook, base: [SyncKey:SyncRecord], scope: SyncScope?) throws {
+        let payload=try DayWorkspacePayload(book:book,base:base,scope:scope?.identifier)
+        installDayWorkspace(payload,scope:scope)
     }
     private func saveDayWorkspace() throws { try persistDayWorkspace(day,base:syncDayBase,scope:activeSyncScope) }
-    private func applyDayWorkspace(_ desired: [SyncKey:SyncRecord], remote: [SyncKey:SyncRecord], scope: SyncScope) throws {
+    private func prepareDayWorkspace(_ desired:[SyncKey:SyncRecord],remote:[SyncKey:SyncRecord],scope:SyncScope) throws -> (book:DayBook,payload:DayWorkspacePayload) {
         let book=try DayCloudCodec.apply(desired,to:day)
-        // Encode/checkpoint first; a failed write must not replace in-memory
-        // state. Envelope contains both local records and server revisions.
-        try persistDayWorkspace(book,base:remote,scope:scope)
+        return (book,try DayWorkspacePayload(book:book,base:remote,scope:scope.identifier))
+    }
+    private func applyDayWorkspace(_ prepared:(book:DayBook,payload:DayWorkspacePayload),remote:[SyncKey:SyncRecord],scope:SyncScope) {
+        // All throwing validation/encoding happened before the SQLite write.
+        // The envelope holds both the day records and their server revisions.
+        installDayWorkspace(prepared.payload,scope:scope)
         syncDayBase=remote
-        day=book
+        day=prepared.book
     }
     private var syncTimer: Timer?
     private var guestStorageURL: URL? { databaseURL ?? (try? FocusStore.defaultURL()) }
@@ -1459,8 +1462,9 @@ final class AppState: ObservableObject {
                 pendingSyncConflict = (remote, conflicts,dayRemote,dayConflicts); accountSyncConflictCount = conflicts.count+dayConflicts.count
                 accountSyncStatus = .conflict; return
             }
+            let prepared=try prepareDayWorkspace(dayDesired,remote:dayRemote,scope:scope)
             try store.applyAccountSync(desired, remote: remote, scope: scope)
-            try applyDayWorkspace(dayDesired,remote:dayRemote,scope:scope)
+            applyDayWorkspace(prepared,remote:dayRemote,scope:scope)
             profileVisitDays = try store.syncVisits(scope)
             try reload(); sync()
             // Only another exchange when edits were made while we awaited the
@@ -1509,8 +1513,9 @@ final class AppState: ObservableObject {
                 if related.contains(key) ? keepingLocal : edited { continue }
                 if let row=conflict.dayRemote[key], row.payload != nil { dayDesired[key]=row } else { dayDesired.removeValue(forKey:key) }
             }
+            let prepared=try prepareDayWorkspace(dayDesired,remote:conflict.dayRemote,scope:scope)
             try store.applyAccountSync(desired, remote: conflict.remote, scope: scope)
-            try applyDayWorkspace(dayDesired,remote:conflict.dayRemote,scope:scope)
+            applyDayWorkspace(prepared,remote:conflict.dayRemote,scope:scope)
             pendingSyncConflict = nil; accountSyncConflictCount = 0; accountSyncStatus = .idle
             profileVisitDays = try store.syncVisits(scope); try reload(); sync(); queueAccountSync(delay: .zero)
             return true

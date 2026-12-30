@@ -466,9 +466,28 @@ extension FocusStore {
 // DayBook is its own versioned collection. The legacy v1 RPC never sees these
 // kinds. A durable account cache stores its records and checkpoint together.
 struct DayCloudEnvelope: Codable {
+    static let maxBytes=16_000_000
     let scope: String
     let day: DayBook
     let base: [SyncRecord]
+}
+
+/// Encode the complete day checkpoint before committing a separate database
+/// transaction. A malformed remote review or an oversized envelope must be
+/// rejected before advancing the local SQLite focus revision.
+struct DayWorkspacePayload {
+    let legacy:Data
+    let envelope:Data?
+    init(book:DayBook,base:[SyncKey:SyncRecord],scope:String?) throws {
+        guard book.hasSafeLocalValues else{throw SyncFailure.invalid}
+        legacy=try JSONEncoder().encode(book)
+        if let scope {
+            let value=DayCloudEnvelope(scope:scope,day:book,base:Array(base.values))
+            let bytes=try JSONEncoder().encode(value)
+            guard bytes.count<=DayCloudEnvelope.maxBytes else{throw SyncFailure.invalid}
+            envelope=bytes
+        } else {envelope=nil}
+    }
 }
 enum DayCloudCodec {
     struct ID: Codable { let id: String }
