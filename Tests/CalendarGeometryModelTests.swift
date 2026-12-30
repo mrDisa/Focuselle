@@ -1,0 +1,49 @@
+import Foundation
+
+@main struct CalendarGeometryModelTests {
+    static func main() {
+        let cal=Calendar.current
+        let today=cal.startOfDay(for:Date())
+        let tomorrow=cal.date(byAdding:.day,value:1,to:today)!
+        let yesterday=cal.date(byAdding:.day,value:-1,to:today)!
+        let now=cal.date(bySettingHour:10,minute:12,second:30,of:today)!
+        let key=LocalDay.string(today),next=LocalDay.string(tomorrow)
+        func item(_ id:String,_ mins:Int)->Pastime {Pastime(id:id,category:"work",minutes:mins,energy:1,resource:"none",name:id,detail:nil)}
+        let one=ActivityPlan(item:item("one",30),day:key,startMinute:630)
+        let two=ActivityPlan(item:item("two",15),day:key,startMinute:645)
+        let three=ActivityPlan(item:item("three",20),day:key,startMinute:690)
+        let placements=PlannerCalendarGeometry.placements([one,two,three])
+        precondition(placements.count==3 && placements[0].lanes==2 && placements[1].lane != placements[0].lane && placements[2].lanes==1)
+        precondition(PlannerCalendarGeometry.destinationMinute(y:64*10+16,hourHeight:64)==615)
+        precondition(PlannerCalendarGeometry.destinationMinute(y:-0.1,hourHeight:64)==(-1))
+        precondition(PlannerCalendarGeometry.destinationMinute(y:1536,hourHeight:64)==(-1))
+        for (dy,expected) in [(15.0,585),(-15.0,555),(64.0,630)] {
+            let dest=PlannerCalendarGeometry.dragTarget(pointerX:68+2*120+40,translationY:dy,originalStart:570,gutter:68,columnWidth:120,dayCount:7,hourHeight:64)
+            precondition(dest?.minute==expected && dest?.dayIndex==2)
+        }
+        precondition(PlannerCalendarGeometry.dragTarget(pointerX:100,translationY:0,originalStart:570,gutter:68,columnWidth:.infinity,dayCount:7,hourHeight:64)==nil)
+        precondition(PlannerCalendarGeometry.dragTarget(pointerX:100,translationY:0,originalStart:570,gutter:68,columnWidth:120,dayCount:7,hourHeight:.infinity)==nil)
+        var book=DayBook();book.activityPlans=[one,three]
+        precondition(PlannerCalendarGeometry.earliestManualMinute(date:today,now:now)==613)
+        precondition(PlannerCalendarGeometry.manualGaps(book,date:today,now:now).first==613..<630)
+        precondition(PlannerCalendarGeometry.manualGaps(book,date:yesterday,now:now).isEmpty)
+        precondition(PlannerCalendarGeometry.moved(one,in:book,to:yesterday,minute:720,now:now)==nil)
+        precondition(PlannerCalendarGeometry.moved(one,in:book,to:today,minute:600,now:now)==nil)
+        precondition(PlannerCalendarGeometry.moved(one,in:book,to:today,minute:700,now:now)==nil)
+        let moved=PlannerCalendarGeometry.moved(one,in:book,to:tomorrow,minute:720,now:now)!
+        precondition(moved.day==next && moved.startMinute==720)
+        let queued=ActivityPlan(item:item("English",25),day:next)
+        book.activityPlans?.append(queued)
+        let new=CalendarQuickPlan.make(name:" english ",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id})!
+        precondition(new.plan.id==queued.id && new.plan.item.minutes==30 && new.book.own.isEmpty)
+        precondition(CalendarQuickPlan.make(name:"New",selectedID:nil,start:730,end:760,date:tomorrow,book:new.book,items:[queued.item],now:now,title:{$0.name ?? $0.id})==nil)
+        precondition(CalendarQuickPlan.endMinute("00:00")==1440 && CalendarQuickPlan.displayTime(1440)=="00:00")
+        precondition(CalendarQuickPlan.formatTyping("17",previous:"1")=="17:")
+        precondition(CalendarQuickPlan.formatTyping("17",previous:"17:")=="17" && CalendarQuickPlan.formatTyping("905")=="09:05")
+        precondition(planMinute("0905")==545 && planMinute("24:00")==nil && planMinute("12:60")==nil)
+        precondition(PlanWheelMotion.number(24,count:24)==0 && PlanWheelMotion.number(-1,count:60)==59)
+        precondition(PlanWheelMotion.nearest(0,to:23,count:24)==24 && PlanWheelMotion.nearest(23,to:0,count:24)==(-1))
+        precondition(PlanWheelMotion.number(.infinity,count:24)==0 && PlanWheelMotion.number(0,count:0)==0)
+        print("PASS Calendar geometry: drag offset/column, invalid coordinates, current/future windows, conflict, free entry reuse, keyboard and wheel")
+    }
+}

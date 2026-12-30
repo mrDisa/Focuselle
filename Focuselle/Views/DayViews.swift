@@ -947,10 +947,6 @@ struct TodayView: View {
 
 }
 
-func plannedTime(_ minute: Int) -> String {
-    String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
-}
-
 struct PlannerCalendar: View {
     @ObservedObject var state: AppState
     let selected: Date
@@ -1108,223 +1104,6 @@ struct GapPicker: View {
         } label: {
             activityChoiceLabel(state, item: plan.item, palette: palette, indicator: "plus")
         }.buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(state.dayError || failed || openedWorkspace != state.proWorkspaceGeneration)
-    }
-}
-
-enum PlannerCalendarMode: String, CaseIterable, Identifiable {
-    case day, week, month
-    var id: String { rawValue }
-    var key: String { "plannerCalendarMode"+rawValue.capitalized }
-}
-
-enum PlannerCalendarGeometry {
-    static func days(_ date: Date, mode: PlannerCalendarMode, calendar: Calendar) -> [Date] {
-        switch mode {
-        case .day: return [calendar.startOfDay(for: date)]
-        case .week:
-            let first=calendar.dateInterval(of:.weekOfYear,for:date)?.start ?? calendar.startOfDay(for:date)
-            return (0..<7).compactMap { calendar.date(byAdding:.day,value:$0,to:first) }
-        case .month:
-            let first=calendar.dateInterval(of:.month,for:date)?.start ?? calendar.startOfDay(for:date)
-            let offset=(calendar.component(.weekday,from:first)-calendar.firstWeekday+7)%7
-            let count=calendar.range(of:.day,in:.month,for:first)?.count ?? 31
-            let cells=((offset+count+6)/7)*7
-            return (0..<cells).compactMap { calendar.date(byAdding:.day,value:$0-offset,to:first) }
-        }
-    }
-
-    struct Placement: Identifiable {
-        let plan: ActivityPlan
-        let start: Int
-        let end: Int
-        var lane: Int
-        var lanes: Int
-        var id: String { plan.id }
-    }
-    // Connected overlapping groups get separate lanes, not hidden events.
-    static func placements(_ plans: [ActivityPlan]) -> [Placement] {
-        let items=plans.compactMap { p -> Placement? in
-            guard let start=p.startMinute,(0..<1440).contains(start),p.item.minutes>0 else {return nil}
-            return .init(plan:p,start:start,end:min(1440,start+min(1440,p.item.minutes)),lane:0,lanes:1)
-        }.sorted { a,b in
-            a.start == b.start ? (a.end == b.end ? a.id<b.id : a.end>b.end) : a.start<b.start
-        }
-        var result=[Placement](), cluster=[Placement](), ends=[Int](), maxEnd=0
-        func flush() {
-            let count=max(1,ends.count)
-            result += cluster.map { var item=$0;item.lanes=count;return item }
-            cluster=[];ends=[];maxEnd=0
-        }
-        for var item in items {
-            if !cluster.isEmpty && item.start>=maxEnd {flush()}
-            if let lane=ends.firstIndex(where:{$0<=item.start}) {item.lane=lane;ends[lane]=item.end}
-            else {item.lane=ends.count;ends.append(item.end)}
-            maxEnd=max(maxEnd,item.end);cluster.append(item)
-        }
-        flush()
-        return result
-    }
-
-    static func initialHour(selected:Date,now:Date,starts:[Int],calendar:Calendar = .current)->Int {
-        let minute=calendar.isDate(selected,inSameDayAs:now) ?
-            calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now) :
-            (starts.min() ?? 9*60)
-        return max(0,min(22,minute/60-1))
-    }
-
-    static func destinationMinute(y: CGFloat, hourHeight: CGFloat) -> Int {
-        guard y.isFinite,hourHeight.isFinite,hourHeight>0 else {return -1}
-        let minute=Int(floor(max(0,min(1440,y/hourHeight*60))/15))*15
-        return minute<1440 ? minute : -1
-    }
-    struct DragTarget:Equatable {
-        let dayIndex:Int
-        let minute:Int
-    }
-    // Preserve the grab offset within the event. The drop is based on the
-    // movement of the original start, not the mouse location inside it.
-    static func dragTarget(pointerX:CGFloat,translationY:CGFloat,originalStart:Int,
-                           gutter:CGFloat,columnWidth:CGFloat,dayCount:Int,hourHeight:CGFloat)->DragTarget? {
-        guard pointerX.isFinite,translationY.isFinite,hourHeight>0,columnWidth>0,
-              pointerX>=gutter,pointerX<gutter+CGFloat(dayCount)*columnWidth else{return nil}
-        let column=Int((pointerX-gutter)/columnWidth)
-        let raw=CGFloat(originalStart)+translationY/hourHeight*60
-        guard raw>=(-7.5),raw<1440 else{return nil}
-        let minute=Int((raw/15).rounded())*15
-        guard (0..<1440).contains(minute),column<dayCount else{return nil}
-        return .init(dayIndex:column,minute:minute)
-    }
-    // Manual calendar entries may use remaining civil-day time after the
-    // configured workday cutoff, but never retroactively create a plan.
-    // Automatic recommendations still respect the preferred workday.
-    static func earliestManualMinute(date:Date,now:Date)->Int? {
-        let calendar=Calendar.current
-        guard calendar.startOfDay(for:date)>=calendar.startOfDay(for:now) else{return nil}
-        guard calendar.isDate(date,inSameDayAs:now) else{return 0}
-        let minute=calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now)
-        return min(1440,minute+(calendar.dateInterval(of:.minute,for:now)?.start==now ? 0:1))
-    }
-    static func manualGaps(_ book:DayBook,date:Date,now:Date,excludingID:String?=nil)->[Range<Int>] {
-        let cal=Calendar.current
-        guard let earliest=earliestManualMinute(date:date,now:now),earliest<1440 else{return []}
-        var occupied=book.plans(on:date).compactMap { plan -> Range<Int>? in
-            guard plan.id != excludingID,let start=plan.startMinute,(0..<1440).contains(start),plan.item.minutes>0 else{return nil}
-            return start..<min(1440,start+min(1440,plan.item.minutes))
-        }
-        if let active=book.active,let day=cal.dateInterval(of:.day,for:date),
-           active.start<day.end,active.end>day.start {
-            func wallMinute(_ t:Date)->Int {
-                cal.component(.hour,from:t)*60+cal.component(.minute,from:t)
-            }
-            let start=active.start<=day.start ? 0:wallMinute(active.start)
-            let end=active.end>=day.end ? 1440:min(1440,wallMinute(active.end)+(cal.dateInterval(of:.minute,for:active.end)?.start==active.end ? 0:1))
-            if start<end {occupied.append(start..<end)}
-        }
-        var result=[Range<Int>](),cursor=earliest
-        for range in occupied.sorted(by:{$0.lowerBound<$1.lowerBound}) {
-            if cursor<range.lowerBound {result.append(cursor..<range.lowerBound)}
-            cursor=max(cursor,range.upperBound)
-        }
-        if cursor<1440 {result.append(cursor..<1440)}
-        return result
-    }
-    static func availableMinute(in cell:Range<Int>,gaps:[Range<Int>])->Int? {
-        for gap in gaps {
-            let start=max(cell.lowerBound,gap.lowerBound),end=min(cell.upperBound,gap.upperBound)
-            if start<end {return start}
-        }
-        return nil
-    }
-    static func slotAvailable(_ plan:ActivityPlan,in book:DayBook,date:Date,now:Date) -> Bool {
-        guard let minute=plan.startMinute,plan.day==LocalDay.string(date),
-              book.canSchedule(plan,dayLimit:1440),book.active?.planID != plan.id else{return false}
-        return manualGaps(book,date:date,now:now,excludingID:plan.id).contains{ $0.contains(minute) && minute+plan.item.minutes<=$0.upperBound }
-    }
-    static func moved(_ original:ActivityPlan, in book:DayBook, to date:Date, minute:Int, now:Date) -> ActivityPlan? {
-        guard let live=(book.activityPlans ?? []).first(where:{$0.id==original.id}),
-              live==original,live.isOpen,book.active?.planID != live.id,
-              (0..<1440).contains(minute),live.item.minutes<=1440-minute else {return nil}
-        var result=live;result.day=LocalDay.string(date);result.startMinute=minute
-        guard slotAvailable(result,in:book,date:date,now:now) else{return nil}
-        return result
-    }
-}
-
-enum CalendarQuickPlan {
-    static func canonical(_ title:String)->String {
-        title.trimmingCharacters(in:.whitespacesAndNewlines)
-            .folding(options:[.caseInsensitive,.diacriticInsensitive],locale:.current)
-    }
-    static func endMinute(_ raw:String)->Int? {
-        let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        if value == "24:00" || planMinute(value)==0 { return 1440 }
-        return planMinute(value)
-    }
-    static func displayTime(_ minute:Int)->String {plannedTime(minute)}
-    static func formatTyping(_ raw:String,previous:String?=nil)->String {
-        guard !raw.contains(":"),!raw.isEmpty,raw.allSatisfy({$0.isASCII && $0.isNumber}) else{return raw}
-        if raw.count==4 {return String(raw.prefix(2))+":"+String(raw.suffix(2))}
-        if raw.count==3 {
-            if let hour=Int(raw.prefix(2)),hour<=24 {return String(raw.prefix(2))+":"+String(raw.suffix(1))}
-            if let minute=planMinute(raw) {return displayTime(minute)}
-        }
-        // Add the separator as soon as both hour digits are entered. A
-        // deliberate backspace over the colon must not reinsert it.
-        if raw.count==2,let hour=Int(raw),hour<=24,previous.map({$0.count<raw.count}) ?? false {
-            return raw+":"
-        }
-        return raw
-    }
-
-    static func suggestions(query:String,items:[Pastime],book:DayBook,date:Date,now:Date,title:(Pastime)->String)->[Pastime] {
-        let term=canonical(query)
-        guard !term.isEmpty else{return []}
-        let cutoff=Calendar.current.date(byAdding:.day,value:-30,to:now) ?? now
-        let first=LocalDay.string(cutoff),last=LocalDay.string(now)
-        let records=book.history.filter{$0.end>=cutoff && $0.end<=now}
-        let loggedPlans=Set(records.compactMap(\.planID))
-        var counts=[String:Int]()
-        for record in records{counts[record.item.id,default:0]+=1}
-        for plan in book.activityPlans ?? [] where plan.day>=first && plan.day<=last && !loggedPlans.contains(plan.id) {
-            counts[plan.item.id,default:0]+=1
-        }
-        let queued=Set(book.plans(on:date).filter{$0.startMinute==nil && $0.isOpen}.map{$0.item.id})
-        var seen=Set<String>()
-        return items.filter{!book.hidden.contains($0.id) && canonical(title($0)).contains(term)}
-            .sorted{ a,b in
-                let ta=canonical(title(a)),tb=canonical(title(b))
-                let ea=ta==term,eb=tb==term
-                if ea != eb{return ea}
-                let pa=ta.hasPrefix(term),pb=tb.hasPrefix(term)
-                if pa != pb{return pa}
-                let qa=queued.contains(a.id),qb=queued.contains(b.id)
-                if qa != qb{return qa}
-                let ca=counts[a.id,default:0],cb=counts[b.id,default:0]
-                if ca != cb{return ca>cb}
-                return ta==tb ? a.id<b.id:ta<tb
-            }.filter{seen.insert(canonical(title($0))).inserted}.prefix(4).map{$0}
-    }
-
-    struct Result {let book:DayBook;let plan:ActivityPlan}
-    static func make(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
-                     items:[Pastime],now:Date,title:(Pastime)->String)->Result? {
-        let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !trimmed.isEmpty,trimmed.utf8.count<=1024,(0..<1440).contains(start),end>start,end<=1440 else{return nil}
-        let available=items.filter{!book.hidden.contains($0.id)}
-        let exact=suggestions(query:trimmed,items:available,book:book,date:date,now:now,title:title)
-            .first{canonical(title($0))==canonical(trimmed)}
-        let match=available.first{$0.id==selectedID && canonical(title($0))==canonical(trimmed)} ?? exact
-        let duration=end-start
-        var item=match ?? Pastime(id:UUID().uuidString,category:"work",minutes:duration,energy:1,resource:"none",name:trimmed)
-        item.minutes=duration
-        var result=book
-        // Re-use an existing unscheduled plan rather than silently making a duplicate.
-        var plan=book.plans(on:date).filter{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen && book.active?.planID != $0.id}
-            .sorted{$0.id<$1.id}.first ?? ActivityPlan(item:item,day:LocalDay.string(date))
-        plan.item.minutes=duration;plan.startMinute=start
-        guard PlannerCalendarGeometry.slotAvailable(plan,in:book,date:date,now:now),result.savePlan(plan,dayLimit:1440) else{return nil}
-        if match==nil {result.own.insert(item,at:0)}
-        return .init(book:result,plan:plan)
     }
 }
 
@@ -3073,21 +2852,6 @@ struct ActivityPlanEditor: View {
     }
 }
 
-// Keep keyboard entry as a first-class option, including 9:05, 0905 and 905.
-func planMinute(_ raw: String) -> Int? {
-    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    let fields = value.split(separator: ":", omittingEmptySubsequences: false)
-    let hour: Int?
-    let minute: Int?
-    if fields.count == 2 {
-        hour = Int(fields[0]); minute = Int(fields[1])
-    } else if (3...4).contains(value.count), value.allSatisfy(\.isNumber) {
-        hour = Int(value.dropLast(2)); minute = Int(value.suffix(2))
-    } else { return nil }
-    guard let hour, let minute, (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-    return hour * 60 + minute
-}
-
 struct PlanTimePicker: View {
     @Binding var time: String
     let palette: FocusPalette
@@ -3185,18 +2949,6 @@ struct CalendarTimeInput:NSViewRepresentable {
                 if field.stringValue != formatted {field.stringValue=formatted}
             }
         }
-    }
-}
-
-enum PlanWheelMotion {
-    static func number(_ position:CGFloat,count:Int)->Int {
-        let n=Int(position.rounded())%count
-        return (n+count)%count
-    }
-    static func nearest(_ selection:Int,to position:CGFloat,count:Int)->CGFloat {
-        let base=Int(position.rounded())
-        let delta=(selection-number(CGFloat(base),count:count)+count)%count
-        return CGFloat(base+(delta>count/2 ? delta-count:delta))
     }
 }
 

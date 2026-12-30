@@ -24,7 +24,7 @@ if [[ "$(uname -s)" == Darwin ]]; then compiler=(xcrun swiftc); else compiler=("
 # Calendar/history and Pro engines also compile without SwiftUI or AppKit.
 model=Focuselle/Models
 calendar_sources=("$model/FocusTimer.swift" "$model/Records.swift" "$model/DayBook.swift" "$model/ProTemplates.swift")
-for suite in DayBookTests TodayTimeSummaryModelTests ProTemplatesTests; do
+for suite in DayBookTests TodayTimeSummaryModelTests CalendarGeometryModelTests ProTemplatesTests; do
     "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
         "${calendar_sources[@]}" "Tests/$suite.swift" -o ".build/$suite"
     ".build/$suite"
