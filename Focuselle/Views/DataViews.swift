@@ -1274,31 +1274,24 @@ struct GoalPlanView: View {
     let width: CGFloat
     let summary: GoalPlanSummary
     @PlannerState<Bool> private var explaining = false
+    @PlannerState<Date?> private var historyAnchor:Date?
     private var calendar: Calendar { .current }
-    private var days: [GoalPlanDay] {
-        let today = calendar.startOfDay(for: Date())
-        let weekday = (calendar.component(.weekday, from: today) + 5) % 7
-        let first = calendar.date(byAdding: .day, value: -84 - weekday, to: today)!
-        let grouped = Dictionary(grouping: state.dailyGoalPlans, by: \.day)
-        return (0..<91).map { offset in
-            let date = calendar.date(byAdding: .day, value: offset, to: first)!
-            return GoalPlanDay(date: date, plans: grouped[LocalDay.string(date)] ?? [])
-        }
-    }
 
     var body: some View {
         let range = state.reportRange
-        let cells = days
+        let history=GoalPlanHistoryWindow(plans:state.dailyGoalPlans,range:range,now:.now,retainedAnchor:historyAnchor)
         let split = width >= 540
         let layout = split ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
         layout {
             overview(summary, range: range)
                 .frame(width: split ? min(300, width * 0.37) : nil, alignment: .leading)
-            GoalPlanHistory(cells: cells, range: range, state: state, palette: palette)
+            GoalPlanHistory(cells:history.cells,visibleEnd:history.visibleEnd,range:range,state:state,palette:palette)
         }
         .padding(width < 400 ? 16 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .workspacePanel(palette, radius: 20)
+        .onAppear {historyAnchor=history.anchor}
+        .onChange(of:range){_,_ in historyAnchor=history.anchor}
     }
 
     private func overview(_ summary: GoalPlanSummary, range: ReportRange) -> some View {
@@ -1353,6 +1346,7 @@ func planPercent(_ score: Double) -> String {
 
 private struct GoalPlanHistory: View {
     let cells: [GoalPlanDay]
+    let visibleEnd:Date
     let range: ReportRange
     let state: AppState
     let palette: FocusPalette
@@ -1363,12 +1357,14 @@ private struct GoalPlanHistory: View {
         let today = calendar.startOfDay(for: Date())
         let inspected = cells.first { $0.date == hovered }
         let format = Date.FormatStyle.dateTime.locale(state.locale).day().month(.abbreviated)
+        let firstFormat=calendar.isDate(cells[0].date,equalTo:visibleEnd,toGranularity:.year) ? format:format.year()
+        let endFormat=calendar.isDate(visibleEnd,equalTo:today,toGranularity:.year) ? format:format.year()
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(state.text("desktopPlanHistory")).fontWeight(.medium)
                 Spacer(minLength: 0)
-                Text(cells[0].date.formatted(format) + " – " + today.formatted(format))
-                    .foregroundStyle(palette.secondary)
+                Text(cells[0].date.formatted(firstFormat) + " – " + visibleEnd.formatted(endFormat))
+                    .foregroundStyle(palette.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }.font(.system(size: 13))
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -1386,7 +1382,7 @@ private struct GoalPlanHistory: View {
                                     ForEach(0..<7, id: \.self) { weekday in
                                         let day = cells[week * 7 + weekday]
                                         cell(day, future: day.date > today,
-                                             selected: range.count == 1 && calendar.isDate(day.date, inSameDayAs: range.start))
+                                             selected: day.date<=today && range.contains(day:day.id))
                                     }
                                 }
                             }
@@ -1411,7 +1407,7 @@ private struct GoalPlanHistory: View {
     }
 
     private func cell(_ day: GoalPlanDay, future: Bool, selected: Bool) -> some View {
-        let active = selected || hovered == day.date
+        let active = (selected && range.count==1) || hovered == day.date
         let caption = label(day)
         return Button {
             if calendar.isDateInToday(day.date) { state.selectReportPeriod(.today) }
@@ -1420,11 +1416,11 @@ private struct GoalPlanHistory: View {
             let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
             shape.fill(future ? Color.clear : fill(day.score))
                 .overlay {
-                    if active && palette.isClassic {
-                        shape.strokeBorder(palette.panel, lineWidth: 4)
+                    if (active || selected) && palette.isClassic {
+                        shape.strokeBorder(palette.panel, lineWidth: active ? 4:3)
                     }
-                    shape.strokeBorder(active ? palette.daySelection : palette.ink.opacity(day.score == nil ? 0.09 : 0.16),
-                                       style: StrokeStyle(lineWidth: active ? 2 : 1,
+                    shape.strokeBorder(active ? palette.daySelection : selected ? palette.daySelection.opacity(0.65):palette.ink.opacity(day.score == nil ? 0.09 : 0.16),
+                                       style: StrokeStyle(lineWidth: active ? 2 : selected ? 1.5:1,
                                                           dash: future ? [3, 3] : []))
                 }
                 .padding(2).frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle())

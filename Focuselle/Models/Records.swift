@@ -451,6 +451,38 @@ struct GoalPlanDay: Identifiable {
     var completed: Int { plans.filter { $0.ratio >= 1 }.count }
 }
 
+/// The 13-week heatmap is context for the selected report, not a second
+/// unrelated report. Preserve the visible quarter when selecting a day inside
+/// it; if the report moves outside it, anchor the grid to the selected period.
+struct GoalPlanHistoryWindow {
+    let cells:[GoalPlanDay]
+    let anchor:Date
+    let visibleEnd:Date
+    init(plans:[DailyGoalPlan],range:ReportRange,now:Date,retainedAnchor:Date?=nil,calendar:Calendar = .current) {
+        let today=calendar.startOfDay(for:now)
+        func bounds(_ value:Date)->(Date,Date) {
+            let start=calendar.startOfDay(for:min(value,today))
+            let weekday=(calendar.component(.weekday,from:start)+5)%7
+            let first=calendar.date(byAdding:.day,value:-84-weekday,to:start) ?? start
+            let last=calendar.date(byAdding:.day,value:90,to:first) ?? start
+            return (first,last)
+        }
+        let end=calendar.startOfDay(for:min(range.end,today))
+        let current=bounds(today)
+        if let retainedAnchor, end>=bounds(retainedAnchor).0 && end<=bounds(retainedAnchor).1 {
+            anchor=min(retainedAnchor,today)
+        } else if end>=current.0 {anchor=today}
+        else {anchor=end}
+        let (first,last)=bounds(anchor)
+        visibleEnd=min(last,today)
+        let grouped=Dictionary(grouping:plans,by:\.day)
+        cells=(0..<91).map { offset in
+            let date=calendar.date(byAdding:.day,value:offset,to:first) ?? first
+            return GoalPlanDay(date:date,plans:grouped[LocalDay.string(date,timeZone:calendar.timeZone)] ?? [])
+        }
+    }
+}
+
 /// Each recorded day has the same weight. Extra time on one goal cannot pay off another.
 struct GoalPlanSummary {
     let score: Double?
