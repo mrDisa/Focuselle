@@ -151,17 +151,19 @@ struct SyncGoal: Codable {
 /// Compare each record against the known server revision; absence is a tombstone,
 /// not a blind deletion. A concurrent local edit is never replaced by a response.
 enum SyncMerge {
-    static func changes(local: [SyncKey: SyncRecord], base: [SyncKey: SyncRecord]) -> [SyncRecord] {
-        Set(local.keys).union(base.keys).compactMap { key in
-            if key.kind == .goalDay && String(key.id.prefix(10)) >= LocalDay.string(Date()) { return nil }
+    static func changes(local: [SyncKey: SyncRecord], base: [SyncKey: SyncRecord], now: Date = .now) -> [SyncRecord] {
+        let today = LocalDay.string(now)
+        return Set(local.keys).union(base.keys).compactMap { key in
+            if key.kind == .goalDay && String(key.id.prefix(10)) >= today { return nil }
             let payload = local[key]?.payload
             guard !SyncCodec.same(payload, base[key]?.payload) else { return nil }
             return SyncRecord(kind: key.kind, id: key.id, payload: payload, revision: base[key]?.revision ?? 0)
         }.sorted { ($0.kind.rawValue, $0.id) < ($1.kind.rawValue, $1.id) }
     }
-    static func concurrentConflicts(sent: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord], latest: [SyncKey: SyncRecord]) -> Set<SyncKey> {
-        Set(Set(sent.keys).union(current.keys).union(latest.keys).filter { key in
-            if key.kind == .goalDay && String(key.id.prefix(10)) >= LocalDay.string(Date()) { return false }
+    static func concurrentConflicts(sent: [SyncKey: SyncRecord], current: [SyncKey: SyncRecord], latest: [SyncKey: SyncRecord], now: Date = .now) -> Set<SyncKey> {
+        let today = LocalDay.string(now)
+        return Set(Set(sent.keys).union(current.keys).union(latest.keys).filter { key in
+            if key.kind == .goalDay && String(key.id.prefix(10)) >= today { return false }
             let old = sent[key]?.payload, local = current[key]?.payload, remote = latest[key]?.payload
             return !SyncCodec.same(local, old) && !SyncCodec.same(remote, old) && !SyncCodec.same(local, remote)
         })

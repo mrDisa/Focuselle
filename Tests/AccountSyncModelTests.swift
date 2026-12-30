@@ -86,7 +86,97 @@ import Foundation
         let blob=String(repeating:"a",count:100_000)
         oversized.own=(0..<161).map{index in Pastime(id:"large-\(index)",category:"work",minutes:1,energy:1,resource:"none",name:"Fixture",detail:blob)}
         precondition((try? DayWorkspacePayload(book:oversized,base:server,scope:"fixture"))==nil)
+        try randomizedMerge()
+        try historicalDayBoundary(now:now)
+        try parentDeletion(now:now)
         print("PASS Account sync model: device additions, in-flight edits, tombstones, review conflicts, active protection, overlapping independent plans and privacy")
+    }
+    private struct Generator {
+        var seed: UInt64 = 0xC4A1_E11E_F00D_2026
+        mutating func next(_ upper: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 32) % UInt64(upper))
+        }
+    }
+    static func randomizedMerge() throws {
+        let day = "2026-12-30"
+        let item = Pastime(id: "merge-test", category: "work", minutes: 25, energy: 1, resource: "none")
+        let keys = (0..<16).map { SyncKey(kind: .plan, id: "random-plan-\($0)") }
+        // -1 means absent/deleted; all other values are known distinct times.
+        // Precompute valid production-codec payloads rather than JSON stubs.
+        let payloads = try keys.map { key in try (0..<4).map { variant in
+            try SyncCodec.encode(ActivityPlan(id: key.id, item: item, day: day, startMinute: 600 + variant * 30))
+        } }
+        func records(_ values: [Int], tombstones: Bool, revision: Int) -> [SyncKey:SyncRecord] {
+            var rows = [SyncKey:SyncRecord]()
+            for i in keys.indices {
+                let key = keys[i], variant = values[i]
+                if variant >= 0 || tombstones {
+                    rows[key] = SyncRecord(kind: key.kind, id: key.id,
+                                           payload: variant >= 0 ? payloads[i][variant] : nil, revision: revision)
+                }
+            }
+            return rows
+        }
+        var random = Generator()
+        for _ in 0..<500 {
+            let sent = keys.map { _ in random.next(5) - 1 }
+            let local = sent.map { old in random.next(3) == 0 ? random.next(5) - 1 : old }
+            let remote = sent.map { old in random.next(3) == 0 ? random.next(5) - 1 : old }
+            let s = records(sent, tombstones: false, revision: 1)
+            let l = records(local, tombstones: false, revision: 1)
+            let r = records(remote, tombstones: true, revision: 7)
+            let expectedConflicts = Set(keys.indices.filter {
+                local[$0] != sent[$0] && remote[$0] != sent[$0] && local[$0] != remote[$0]
+            }.map { keys[$0] })
+            precondition(SyncMerge.concurrentConflicts(sent:s,current:l,latest:r) == expectedConflicts)
+            let desired = local.indices.map { local[$0] == sent[$0] ? remote[$0] : local[$0] }
+            let merged = SyncMerge.merge(sent:s,current:l,latest:r)
+            let expected = records(desired,tombstones:false,revision:0)
+            precondition(merged.keys.count == expected.keys.count)
+            for key in keys { precondition(merged[key]?.payload == expected[key]?.payload) }
+            let delta = SyncMerge.changes(local:merged,base:r)
+            let changed = Set(keys.indices.filter { desired[$0] != remote[$0] }.map { keys[$0] })
+            precondition(Set(delta.map(\.key)) == changed && delta.allSatisfy{$0.revision == 7})
+            // A retry after acknowledging a server response is idempotent.
+            precondition(SyncMerge.merge(sent:merged,current:merged,latest:merged) == merged)
+        }
+        print("PASS 500 deterministic randomized sync races, tombstones, conflicts and retries")
+    }
+    static func historicalDayBoundary(now: Date) throws {
+        let today = LocalDay.string(now), previous = LocalDay.string(Calendar.current.date(byAdding:.day,value:-1,to:now)!)
+        let goal = PersonalGoal(title: "Goal")
+        func row(_ day: String, _ amount: Double) throws -> SyncRecord {
+            let plan = DailyGoalPlan(day: day, goalID: goal.id, title: goal.title, targetSeconds: 600, seconds: amount)
+            return .init(kind: .goalDay, id: day + "." + goal.id, payload: try SyncCodec.encode(plan), revision: 1)
+        }
+        let old = try SyncCodec.map([row(previous,0),row(today,0)],remote:true)
+        let local = try SyncCodec.map([row(previous,60),row(today,60)],remote:false)
+        let remote = try SyncCodec.map([row(previous,120),row(today,120)],remote:true)
+        let yesterdayKey = SyncKey(kind:.goalDay,id:previous+"."+goal.id)
+        let todayKey = SyncKey(kind:.goalDay,id:today+"."+goal.id)
+        precondition(SyncMerge.changes(local:local,base:old,now:now).map(\.key)==[yesterdayKey])
+        precondition(SyncMerge.concurrentConflicts(sent:old,current:local,latest:remote,now:now)==[yesterdayKey])
+        let midnight = Calendar.current.date(byAdding:.day,value:1,to:Calendar.current.startOfDay(for:now))!
+        precondition(Set(SyncMerge.changes(local:local,base:old,now:midnight).map(\.key))==[yesterdayKey,todayKey])
+        precondition(SyncMerge.concurrentConflicts(sent:old,current:local,latest:remote,now:midnight)==[yesterdayKey,todayKey])
+        print("PASS one consistent local day for goal snapshots, including midnight")
+    }
+    static func parentDeletion(now: Date) throws {
+        let task = FocusTask(title:"Parent",plannedDay:LocalDay.string(now))
+        let child = Subtask(taskID:task.id,title:"Child")
+        let parentRow = SyncRecord(kind:.task,id:task.id,payload:try SyncCodec.encode(task),revision:1)
+        let childRow = SyncRecord(kind:.subtask,id:child.id,payload:try SyncCodec.encode(child),revision:1)
+        let base = try SyncCodec.map([parentRow,childRow],remote:true)
+        var newChild = child; newChild.title="Unsent local edit"
+        let local = try SyncCodec.map([parentRow,.init(kind:.subtask,id:child.id,payload:try SyncCodec.encode(newChild),revision:1)],remote:false)
+        let remote = try SyncCodec.map([.init(kind:.task,id:task.id,payload:nil,revision:2),
+                                        .init(kind:.subtask,id:child.id,payload:nil,revision:2)],remote:true)
+        let desired = SyncMerge.merge(sent:base,current:local,latest:remote)
+        precondition(desired[parentRow.key] == nil && desired[childRow.key]?.payload == local[childRow.key]?.payload)
+        let dependencies = try SyncMerge.dependencyConflicts(base:base,current:local,desired:desired)
+        precondition(dependencies == [parentRow.key,childRow.key])
+        print("PASS remote parent deletion protects locally edited child from SQLite cascade")
     }
     static func revisioned(_ rows:[SyncKey:SyncRecord],revision:Int) throws->[SyncKey:SyncRecord] {
         try SyncCodec.map(rows.values.map{SyncRecord(kind:$0.kind,id:$0.id,payload:$0.payload,revision:revision)},remote:true)
