@@ -169,6 +169,11 @@ struct FirstLaunchTests {
         precondition(launch().dayError && defaults.data(forKey: "dayBook.v1") == broken)
         defaults.set("unreadable", forKey: "dayBook.v1")
         precondition(launch().dayError && defaults.string(forKey: "dayBook.v1") == "unreadable")
-        print("PASS unreadable defaults preserved")
+        var unsafe=DayBook();unsafe.endHour=Int.max
+        let validJSON=try JSONEncoder().encode(unsafe)
+        defaults.set(validJSON,forKey:"dayBook.v1")
+        precondition(launch().dayError && defaults.data(forKey:"dayBook.v1")==validJSON,
+                     "Unsafe but syntactically valid JSON must be preserved without crash or migration")
+        print("PASS unreadable and unsafe numeric defaults preserved")
     }
 }

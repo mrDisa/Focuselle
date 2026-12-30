@@ -29,7 +29,10 @@ struct DayEntry: Codable, Identifiable {
     var loggedMinutes: Int? = nil
 
     var duration: TimeInterval {
-        if let loggedMinutes { return Double(loggedMinutes * 60) }
+        if let loggedMinutes {
+            guard (0...10080).contains(loggedMinutes) else{return 0}
+            return Double(loggedMinutes*60)
+        }
         return max(0, end.timeIntervalSince(start))
     }
 }
@@ -163,6 +166,8 @@ struct DayBook: Codable {
     var endMinute: Int?
     var dayEndMinutes: Int {
         get {
+            // Decoded legacy settings need bounds before integer arithmetic.
+            guard (0...24).contains(endHour),(0...59).contains(endMinute ?? 0) else{return 1440}
             let minutes = endHour * 60 + (endMinute ?? 0)
             return (1...1440).contains(minutes) ? minutes : 1440
         }
@@ -193,6 +198,38 @@ struct DayBook: Codable {
     var focusLinks: [String: DayFocusLink]?
     var proGoalPreferences: [ProGoalPreference]?
     var proTemplates: [ProTemplates.Template]?
+
+    // JSONDecoder can accept valid JSON containing unsafe numeric values.
+    // Validate before exposing a decoded workspace to date math, array indexing,
+    // or scheduling. This intentionally allows legacy names/resources and
+    // optional fields, and never rewrites or resets the user's stored data.
+    static func safeItem(_ item:Pastime)->Bool {
+        (1...1440).contains(item.minutes) && (0...2).contains(item.energy)
+    }
+
+    var hasSafeLocalValues:Bool {
+        func safeDate(_ date:Date)->Bool {
+            let time=date.timeIntervalSince1970
+            return time.isFinite && (-62_135_596_800...253_402_300_799).contains(time)
+        }
+        func safeEntry(_ entry:DayEntry)->Bool {
+            Self.safeItem(entry.item) && safeDate(entry.start) && safeDate(entry.end) &&
+                entry.end>=entry.start && (entry.loggedMinutes.map{(0...10080).contains($0)} ?? true)
+        }
+        guard (0...2).contains(energy),(0...24).contains(endHour),
+              (0...59).contains(endMinute ?? 0),(endHour != 24 || (endMinute ?? 0)==0),
+              (0...1440).contains(window),
+              own.allSatisfy(Self.safeItem),queue.allSatisfy(Self.safeItem),
+              last.map(Self.safeItem) ?? true,active.map(safeEntry) ?? true,
+              history.allSatisfy(safeEntry),
+              deadline.map(safeDate) ?? true,anchor.map(safeDate) ?? true
+        else{return false}
+        return (activityPlans ?? []).allSatisfy {plan in
+            guard Self.safeItem(plan.item),plan.completedAt.map(safeDate) ?? true else{return false}
+            guard let start=plan.startMinute else{return true}
+            return (0..<1440).contains(start) && plan.item.minutes<=1440-start
+        }
+    }
 
     mutating func setHabit(_ id: String, enabled: Bool) {
         var ids = habitIDs ?? []
@@ -243,6 +280,7 @@ struct DayBook: Codable {
         guard end <= min(1440, dayLimit ?? dayEndMinutes) else { return false }
         return !(activityPlans ?? []).contains {
             guard $0.id != plan.id, $0.day == plan.day, $0.isOpen, let other = $0.startMinute else { return false }
+            guard (0..<1440).contains(other),Self.safeItem($0.item),$0.item.minutes<=1440-other else{return true}
             return start < other + $0.item.minutes && other < end
         }
     }
@@ -393,9 +431,31 @@ struct DayBook: Codable {
         return true
     }
 
+    /// One authoritative eligibility check for Today, history, catalog and
+    /// calendar actions. Never allow an early or stale click to overrun a
+    /// scheduled appointment. Only the current fixed slot can run after cutoff.
+    func canBeginTodayChoice(_ item:Pastime,now:Date,planID:String?=nil,alignToMinute:Bool=false)->Bool {
+        guard active==nil,(1...1440).contains(item.minutes) else{return false}
+        let agenda=DayAgenda(self,date:now,now:now)
+        if let planID {
+            guard let plan=agenda.pending.first(where:{$0.id==planID}),plan.item.id==item.id else{return false}
+        }
+        if alignToMinute {
+            guard let planID,let due=agenda.current,due.id==planID,
+                  let start=due.startMinute,agenda.start>=start,
+                  agenda.start+item.minutes<=min(1440,start+due.item.minutes),
+                  let day=Calendar.current.dateInterval(of:.day,for:now),
+                  let minute=Calendar.current.dateInterval(of:.minute,for:now)?.start
+            else{return false}
+            return minute.addingTimeInterval(Double(item.minutes*60))<=day.end
+        }
+        return item.minutes<=agenda.freeNow
+    }
+
     @discardableResult
     mutating func beginTodayChoice(_ item: Pastime, now: Date, goalID: String? = nil, planID: String? = nil,
                                    alignToMinute: Bool = false) -> Bool {
+        guard canBeginTodayChoice(item,now:now,planID:planID,alignToMinute:alignToMinute) else{return false}
         let start = alignToMinute ? Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now : now
         let finish = start.addingTimeInterval(Double(item.minutes * 60))
         guard active == nil, finish > now else { return false }
@@ -555,7 +615,8 @@ struct DayAgenda {
             cursor = min(stop, first + max(0, Int(ceil(active.end.timeIntervalSince(now) / 60))))
         }
         for plan in open {
-            guard let time = plan.startMinute else { continue }
+            guard let time = plan.startMinute,(0..<1440).contains(time),
+                  DayBook.safeItem(plan.item),plan.item.minutes<=1440-time else { continue }
             let finish = time + plan.item.minutes
             if earlier || (same && finish <= minute) {
                 late.append(plan)
@@ -576,8 +637,12 @@ struct DayAgenda {
         upcoming = future
         gaps = intervals
         capacity = stop - first
+        // Elapsed but unmarked plans belong to the evening review. They
+        // are not automatically unfinished work that must be repeated today.
+        // Count only scheduled time still ahead and unscheduled open tasks.
+        // If a user explicitly moves an old plan, it re-enters this budget.
         needed = stop - first - intervals.reduce(0) { $0 + $1.count }
-            + (late + loose).reduce(0) { $0 + $1.item.minutes }
+            + loose.reduce(0) { $0 + $1.item.minutes }
     }
 }
 

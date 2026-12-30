@@ -51,7 +51,9 @@ struct SettingsView: View {
                                             .accessibilityAddTraits(.isHeader)
                                         switch item {
                                         case .general: general
-                                        case .routine: ProfileView(state: state, palette: palette)
+                                        case .routine:
+                                            if state.dayError {StorageStatusView(state:state)}
+                                            else {ProfileView(state:state,palette:palette)}
                                         case .timer: timer
                                         case .tracking: tracking
                                         case .shortcuts: shortcuts
@@ -152,6 +154,8 @@ struct SettingsView: View {
                 shortcut(state.text(screen.titleKey), screen.shortcut)
                 Divider()
             }
+            shortcut(state.text("desktopPlannerAdd"), "⌘N")
+            Divider()
             shortcut(state.text("desktopCatalogSearch"), "⌘5")
             Divider()
             shortcut(state.text("calendar"), "⇧⌘P")

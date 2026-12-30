@@ -127,6 +127,16 @@ import Combine
         state.day.active=nil
         try await Task.sleep(for:.milliseconds(450))
         precondition(!animated.isFocusMark,"Activity end restores F")
+        let restActivity=Pastime(id:"menu-rest-test",category:"rest",minutes:1,energy:1,resource:"",name:"Rest",detail:nil)
+        state.day.active=DayEntry(item:restActivity,start:Date().addingTimeInterval(-15),end:Date().addingTimeInterval(45))
+        let restID=state.day.active!.id
+        try await Task.sleep(for:.milliseconds(450))
+        precondition(animated.isRestMark && !animated.isFocusMark,"A timed rest activity uses the rest mark")
+        precondition(!state.discardActivity(expectedID:"previous-activity") && state.day.active?.id==restID,
+                     "A stale confirmation cannot discard a new interval")
+        precondition(state.discardActivity(expectedID:restID) && state.day.active==nil)
+        try await Task.sleep(for:.milliseconds(450))
+        precondition(!animated.isRestMark && animated.renderedIcon?.tiffRepresentation==idleIcon)
         animated.remove()
         let start=FocuselleMenuMark.focusMorph(0),inside=FocuselleMenuMark.focusMorph(0.5),end=FocuselleMenuMark.focusMorph(1)
         precondition(start.scale==1 && start.opacity==1 && start.ring==0)
@@ -158,6 +168,18 @@ import Combine
         precondition(PlannerCalendarGeometry.initialHour(selected:today,now:now,starts:[])==expected)
         let future=calendar.date(byAdding:.day,value:1,to:today)!
         precondition(PlannerCalendarGeometry.initialHour(selected:future,now:now,starts:[])==8)
+        state.screen = .home
+        state.requestNewActivity(now:now)
+        precondition(state.screen == .planner && state.plannerCreateRequested && LocalDay.string(state.plannerDate)==LocalDay.string(now))
+        precondition(state.consumePlannerCreateRequest() && !state.consumePlannerCreateRequest())
+        state.plannerDate=future
+        state.requestNewActivity(now:now)
+        precondition(state.plannerDate==future && state.consumePlannerCreateRequest())
+        state.plannerDate=calendar.date(byAdding:.day,value:-1,to:today)!
+        state.requestNewActivity(now:now)
+        precondition(LocalDay.string(state.plannerDate)==LocalDay.string(now))
+        state.screen = .home
+        precondition(!state.plannerCreateRequested && !state.consumePlannerCreateRequest(),"Leaving Calendar clears a queued editor")
         state.openPlanner();state.plannerDate=now
         state.day.activityPlans=[]
         for dark in [false,true] {

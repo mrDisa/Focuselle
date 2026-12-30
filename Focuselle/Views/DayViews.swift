@@ -43,20 +43,47 @@ extension AppState {
         day.goalAssignments = assignments
     }
 
-    func launch(_ item: Pastime, from plan: ActivityPlan? = nil, until: Int? = nil) {
-        guard !dayError, !hasOpenInterval, day.active == nil else { return }
-        var playable = pastimes.first { $0.id == item.id } ?? item
-        if let plan { playable.minutes = plan.item.minutes }
-        let now = Date()
-        if let until {
-            let agenda = DayAgenda(day, date: now, now: now)
-            guard agenda.current?.id == plan?.id, until > agenda.start else { return }
-            playable.minutes = until - agenda.start
+    private func activityLaunchDraft(_ item:Pastime,from plan:ActivityPlan?,until:Int?,now:Date)
+    -> (item:Pastime,aligned:Bool)? {
+        guard !dayError,!hasOpenInterval,day.active==nil else{return nil}
+        var playable=pastimes.first{$0.id==item.id} ?? item
+        let agenda=DayAgenda(day,date:now,now:now)
+        if let plan {
+            guard let live=agenda.pending.first(where:{$0.id==plan.id}),live==plan,
+                  playable.id==live.item.id else{return nil}
+            playable.minutes=live.item.minutes
         }
-        if day.beginTodayChoice(playable, now: now, goalID: goal(for: playable)?.id,
-                                planID: plan?.id, alignToMinute: until != nil) {
-            lastActivityResult = nil
+        var aligned=false
+        if let plan,let due=agenda.current,due.id==plan.id,let start=due.startMinute {
+            let end=min(agenda.end,start+due.item.minutes)
+            // Do not silently use the old slot if it was changed while a sheet
+            // was open. A menu action without a supplied end uses the live end.
+            guard (until==nil || until==end),end>agenda.start else{return nil}
+            playable.minutes=end-agenda.start
+            aligned=true
+        } else if until != nil {return nil}
+        guard day.canBeginTodayChoice(playable,now:now,planID:plan?.id,alignToMinute:aligned) else{return nil}
+        return (playable,aligned)
+    }
+
+    func canLaunch(_ item:Pastime,from plan:ActivityPlan?=nil,now:Date = .now)->Bool {
+        activityLaunchDraft(item,from:plan,until:nil,now:now) != nil
+    }
+
+    func launch(_ item: Pastime, from plan: ActivityPlan? = nil, until: Int? = nil) {
+        let now=Date()
+        guard let draft=activityLaunchDraft(item,from:plan,until:until,now:now) else {
+            activityLaunchNotice = .init(key:dayError ? "failed" :
+                (hasOpenInterval || day.active != nil ? "desktopTodayActivityBusy":"activityLaunchUnavailable"))
+            return
+        }
+        if beginActivity(draft.item,now:now,goalID:goal(for:draft.item)?.id,
+                         planID:plan?.id,alignToMinute:draft.aligned) {
+            activityLaunchNotice=nil
+            lastActivityResult=nil
             screen = .home
+        } else if activityLaunchNotice?.key != "failed" {
+            activityLaunchNotice = .init(key:"activityLaunchUnavailable")
         }
     }
 
@@ -533,7 +560,7 @@ struct TodayView: View {
     @DayState private var loggingUnplanned = false
     @DayState private var moving: ActivityPlan?
     @DayState private var recording: ActivityPlan?
-    @DayState private var confirmsDiscard = false
+    @DayState private var activityToDiscard:String?
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
@@ -587,10 +614,14 @@ struct TodayView: View {
         }
         .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
         .sheet(item: $recording) { PlanLogEditor(state: state, plan: $0) }
-        .alert(state.text("desktopMVPDiscardTitle"), isPresented: $confirmsDiscard) {
-            Button(state.text("desktopMVPDiscard"), role: .destructive) { state.day.active = nil }
-            Button(state.text("cancel"), role: .cancel) {}
-        } message: { Text(state.text("desktopMVPDiscardDetail")) }
+        .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
+            get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
+            Button(state.text("desktopMVPDiscard"),role:.destructive) {
+                state.discardActivity(expectedID:id)
+                activityToDiscard=nil
+            }
+            Button(state.text("cancel"),role:.cancel){activityToDiscard=nil}
+        } message:{_ in Text(state.text("desktopMVPDiscardDetail"))}
     }
 
     private func todayHeader(_ now: Date, showPlan: Bool) -> some View {
@@ -896,7 +927,7 @@ struct TodayView: View {
 
     @ViewBuilder private var activeActions: some View {
         primaryAction("activityFinishAction", symbol: "checkmark") { state.finishActivity() }
-        Button(state.text("desktopMVPDiscard")) { confirmsDiscard = true }
+        Button(state.text("desktopMVPDiscard")) { activityToDiscard = state.day.active?.id }
             .buttonStyle(WorkspaceActionStyle(palette: palette))
     }
 
@@ -1824,8 +1855,7 @@ private struct PlannerCalendarTimeline: View {
                  Button(state.text("editItem")){onOpen(plan,date)}
                  Button(state.text("desktopJourneyMove")){onMove(plan,date)}
                  if plan.day<=LocalDay.string(now){Button(state.text("desktopMVPLog")){onRecord(plan,date)}}
-                 if Calendar.current.isDate(date,inSameDayAs:now) && state.day.active==nil && !state.hasOpenInterval &&
-                     state.day.dayEnd(now).timeIntervalSince(now)>=Double(plan.item.minutes*60) {
+                 if Calendar.current.isDate(date,inSameDayAs:now) && state.canLaunch(plan.item,from:plan,now:now) {
                      Button(state.text("desktopCatalogStart")) {state.launch(plan.item,from:plan)}
                  }
                  Divider()
@@ -1980,7 +2010,6 @@ struct ActivityPlannerView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
             StorageStatusView(state: state)
             // The calendar always retains identical bounds and identity.
             // Only the shelf animates; the segmented control and grid do not
@@ -2024,6 +2053,10 @@ struct ActivityPlannerView: View {
             do {try await Task.sleep(for:.seconds(2.8))} catch{return}
             if calendarNotice?.id==notice.id {calendarNotice=nil}
         }
+        .onAppear {consumeCreateRequest()}
+        .onChange(of:state.plannerCreateRequested){_, requested in
+            if requested {consumeCreateRequest()}
+        }
         .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         .sheet(isPresented: $addingPlan) {
             ActivityPlanEditor(state: state, date: state.plannerDate, listHeight: listHeight, scheduleFirst: true)
@@ -2052,6 +2085,15 @@ struct ActivityPlannerView: View {
         } message: { plan in Text(state.title(plan.item)) }
     }
 
+    private func consumeCreateRequest() {
+        guard state.consumePlannerCreateRequest() else{return}
+        // A shortcut must never stack another editor over an open modal.
+        guard !addingPlan,draft==nil,moving==nil,recording==nil,slot==nil,
+              reviewRoute==nil,pendingRemoval==nil else{return}
+        showUnscheduled=false
+        addingPlan=true
+    }
+
     private var plannerCalendar:Calendar {
         var c=Calendar.current;c.locale=state.locale;return c
     }
@@ -2073,7 +2115,8 @@ struct ActivityPlannerView: View {
                         Image(systemName:"plus").frame(width:14)
                     }
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
-                 .accessibilityLabel(state.text("desktopPlannerAdd")).disabled(state.dayError)
+                 .accessibilityLabel(state.text("desktopPlannerAdd"))
+                 .help(state.text("desktopPlannerAdd")+" · ⌘N").disabled(state.dayError)
             }
             if !agenda.past {
                 HStack(spacing:8) {
@@ -2547,8 +2590,7 @@ struct ActivityPlannerView: View {
     private func plannerActions(_ plan: ActivityPlan, item: Pastime, active: Bool) -> some View {
         let today = Calendar.current.isDateInToday(state.plannerDate)
         let isFuture = plan.day > LocalDay.string(.now)
-        let canStart = today && !state.hasOpenInterval && state.day.active == nil &&
-            state.day.dayEnd(.now).timeIntervalSinceNow >= Double(plan.item.minutes * 60)
+        let canStart = today && state.canLaunch(item,from:plan)
         return HStack(spacing: 4) {
             if let outcome = plan.review?.outcome {
                 Button {
@@ -3502,8 +3544,7 @@ private struct TodayRecords: View {
                     Button(state.text("desktopActivityRepeat")) {
                         state.launch(item)
                     }.buttonStyle(WorkspaceActionStyle(palette: palette))
-                        .disabled(state.day.active != nil || state.hasOpenInterval ||
-                                  state.day.dayEnd(now).timeIntervalSince(now) < Double(item.minutes * 60))
+                        .disabled(!state.canLaunch(item,now:now))
                 }
             }.font(.callout).padding(.vertical, 8).padding(.leading, 8)
         } label: {
@@ -3797,12 +3838,11 @@ struct LibraryView: View {
     }
 
     private func canStart(_ item: Pastime) -> Bool {
-        state.day.active == nil && !state.hasOpenInterval &&
-            state.day.dayEnd(.now).timeIntervalSinceNow >= Double((pendingToday(item)?.item.minutes ?? item.minutes) * 60)
+        state.canLaunch(item,from:pendingToday(item))
     }
 
     private var blockedReason: String {
-        state.day.active != nil || state.hasOpenInterval ? "activityInProgress" : "activityDoesNotFit"
+        state.day.active != nil || state.hasOpenInterval ? "activityInProgress" : "activityLaunchUnavailable"
     }
 
     private var filterButton: some View {

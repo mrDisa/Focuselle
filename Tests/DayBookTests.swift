@@ -6,7 +6,10 @@ struct DayBookTests {
         let catalog = try JSONDecoder().decode(DayCatalog.self, from: Data(contentsOf: URL(fileURLWithPath: "pwa/day.json")))
         try testImport(catalog)
         testSuggestions(catalog)
-        print("PASS: plan preview, validation, conflicts, round trip, free time and low-energy suggestions")
+        testUnmarkedCapacity()
+        testLaunchSafety()
+        testSafeLocalValues()
+        print("PASS: plan preview, validation, conflicts, round trip, free time, low-energy suggestions and unmarked capacity")
     }
 
     static func expectFailure(_ action: () throws -> Void) {
@@ -71,6 +74,77 @@ struct DayBookTests {
         outbound.activityPlans = Array(repeating: first, count: SharedPlan.maxPlans + 1)
         expectFailure { _ = try SharedPlan.export(from: outbound, today: today) }
         expectFailure { _ = try SharedPlan.read(JSONEncoder().encode(SharedPlan(plans: outbound.activityPlans!))) }
+    }
+
+    static func testSafeLocalValues() {
+        var old=DayBook();old.endHour=24
+        precondition(old.hasSafeLocalValues && old.dayEndMinutes==1440)
+        old.endHour=Int.max
+        precondition(!old.hasSafeLocalValues && old.dayEndMinutes==1440)
+        old=DayBook();old.window=Int.min
+        precondition(!old.hasSafeLocalValues)
+        old=DayBook();old.energy=3
+        precondition(!old.hasSafeLocalValues)
+        let item=Pastime(id:"safe",category:"work",minutes:30,energy:1,resource:"screen",name:"Test",detail:nil)
+        let day=LocalDay.string(.now)
+        old=DayBook();old.own=[item];old.activityPlans=[ActivityPlan(item:item,day:day,startMinute:1410)]
+        precondition(old.hasSafeLocalValues)
+        old.activityPlans?[0].startMinute=Int.max
+        precondition(!old.hasSafeLocalValues)
+        old.activityPlans=nil;old.own[0].energy=Int.min
+        precondition(!old.hasSafeLocalValues)
+        old=DayBook();old.history=[DayEntry(item:item,start:.now,end:.now,loggedMinutes:Int.max)]
+        precondition(!old.hasSafeLocalValues && old.history[0].duration==0)
+        let data=try! JSONEncoder().encode(old)
+        let decoded=try! JSONDecoder().decode(DayBook.self,from:data)
+        precondition(!decoded.hasSafeLocalValues,"Syntactically valid but unsafe JSON is rejected by the workspace reader")
+    }
+
+    static func testLaunchSafety() {
+        let now=LocalDay.date("2026-12-28")!.addingTimeInterval(10*3600)
+        let key=LocalDay.string(now)
+        let task=Pastime(id:"focus",category:"work",minutes:30,energy:1,resource:"screen",name:"Work",detail:nil)
+        let appointment=ActivityPlan(item:task,day:key,startMinute:10*60+15)
+        var book=DayBook(); book.dayEndMinutes=18*60; book.activityPlans=[appointment]
+        precondition(!book.canBeginTodayChoice(task,now:now),"Free interval is only 15 minutes")
+        precondition(!book.beginTodayChoice(task,now:now) && book.active==nil)
+        precondition(!book.beginTodayChoice(task,now:now,planID:appointment.id,alignToMinute:true),"Future fixed slot is not due")
+        var short=task;short.minutes=15
+        precondition(book.canBeginTodayChoice(short,now:now))
+        precondition(!book.canBeginTodayChoice(short,now:now.addingTimeInterval(1)),"Last partial minute cannot start an overlong activity")
+        let during=now.addingTimeInterval(20*60)
+        precondition(!book.canBeginTodayChoice(short,now:during),"Don't start unrelated activity during appointment")
+        precondition(!book.beginTodayChoice(task,now:during,planID:appointment.id,alignToMinute:true),"Full stale duration exceeds appointment")
+        short.minutes=25
+        precondition(book.beginTodayChoice(short,now:during,planID:appointment.id,alignToMinute:true))
+        precondition(book.active?.end==now.addingTimeInterval(45*60))
+        let exact=book.active!.end
+        book.finish(exact)
+        precondition(book.history.count==1 && book.activityPlans?.first?.completedAt==exact)
+        precondition(!book.beginTodayChoice(short,now:exact,planID:appointment.id),"No replay of completed plan")
+    }
+
+    static func testUnmarkedCapacity() {
+        let now=LocalDay.date("2026-12-28")!.addingTimeInterval(10.5*3600)
+        let key=LocalDay.string(now)
+        let expired=Pastime(id:"elapsed",category:"work",minutes:120,energy:1,resource:"screen",name:"Already elapsed",detail:nil)
+        let future=Pastime(id:"future",category:"work",minutes:15,energy:1,resource:"screen",name:"Next",detail:nil)
+        let loose=Pastime(id:"loose",category:"learn",minutes:10,energy:1,resource:"none",name:"Flexible",detail:nil)
+        let old=ActivityPlan(item:expired,day:key,startMinute:8*60)
+        let next=ActivityPlan(item:future,day:key,startMinute:10*60+45)
+        let flexible=ActivityPlan(item:loose,day:key,startMinute:nil)
+        var book=DayBook(); book.dayEndMinutes=11*60; book.activityPlans=[old,next,flexible]
+        let agenda=DayAgenda(book,date:now,now:now)
+        precondition(agenda.capacity==30 && agenda.needed==25 && agenda.remaining==5,
+                     "The user's past unmarked work does not create fictitious remaining overload")
+        precondition(agenda.missed==[old] && agenda.pending.contains(old) && book.pendingReview(on:now,now:now)==[old])
+        precondition(book.history.isEmpty && book.activityPlans==[old,next,flexible],"Capacity has no side effects")
+        // Moving the old item to remaining time is an explicit decision; the
+        // scheduled budget then counts its newly remaining duration.
+        var shorter=old; shorter.item.minutes=10; shorter.startMinute=10*60+30
+        book.activityPlans=[shorter,next,flexible]
+        let moved=DayAgenda(book,date:now,now:now)
+        precondition(moved.needed==35 && moved.remaining == -5 && moved.missed.isEmpty)
     }
 
     static func testSuggestions(_ catalog: DayCatalog) {

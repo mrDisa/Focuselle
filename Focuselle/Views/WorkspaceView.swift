@@ -73,7 +73,6 @@ struct WorkspaceView: View {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 28) {
                                         if state.screen != .home && state.screen != .focus { header }
-                                        if state.dayError { Text(state.text("failed")).foregroundStyle(palette.error) }
                                         StorageStatusView(state: state)
                                         content(contentWidth: contentWidth, contentHeight: geometry.size.height)
                                     }
@@ -129,6 +128,27 @@ struct WorkspaceView: View {
         }
         .controlSize(.regular).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
+        .overlay(alignment:.top) {
+            if let notice=state.activityLaunchNotice {
+                Label(state.text(notice.key),systemImage:"exclamationmark.circle")
+                    .font(.system(size:12,weight:.medium))
+                    .fixedSize(horizontal:false,vertical:true)
+                    .padding(.horizontal,14).padding(.vertical,10)
+                    .foregroundStyle(palette.ink)
+                    .background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
+                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border,lineWidth:1))
+                    .padding(.top,8).padding(.horizontal,18)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with:.offset(y:reduceMotion ? 0:-6)))
+                    .accessibilityLabel(state.text(notice.key))
+            }
+        }
+        .animation(reduceMotion ? nil:.focuselle(0.18),value:state.activityLaunchNotice?.id)
+        .task(id:state.activityLaunchNotice?.id) {
+            guard let notice=state.activityLaunchNotice else{return}
+            do {try await Task.sleep(for:.seconds(4))} catch{return}
+            if state.activityLaunchNotice?.id==notice.id {state.activityLaunchNotice=nil}
+        }
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
         .sheet(item:$state.proSheet) { page in ProHubView(state:state,palette:palette,entry:page) }
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
@@ -150,8 +170,7 @@ struct WorkspaceView: View {
         .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
             get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
             Button(state.text("desktopMVPDiscard"),role:.destructive) {
-                guard state.day.active?.id==id,!state.dayError else{return}
-                state.day.active=nil
+                state.discardActivity(expectedID:id)
                 activityToDiscard=nil
             }
             Button(state.text("cancel"),role:.cancel){activityToDiscard=nil}

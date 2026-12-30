@@ -82,6 +82,12 @@ struct FocuselleApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button(state.text("desktopPlannerAdd") + "…") {
+                    state.requestNewActivity()
+                    revealMainWindow()
+                }.keyboardShortcut("n",modifiers:.command)
+                    .disabled(!state.canRequestNewActivity)
+                Divider()
                 Button(state.text("planImport") + "…") { state.transferPlan(importing: true) }
                     .disabled(state.dayError || state.showsOnboarding)
                 Button(state.text("planExport") + "…") { state.transferPlan(importing: false) }
@@ -91,7 +97,7 @@ struct FocuselleApp: App {
                 UpdateCheckButton(state: state, updates: state.updates)
             }
             CommandMenu(state.text("navigation")) {
-                if !state.showsOnboarding {
+                if !state.showsOnboarding && !state.showsInitialAccountAuth && !state.showsAccountAuth {
                     ForEach(Screen.navigation) { screen in
                         Button(state.text(screen.titleKey)) {
                             if screen == .planner { state.openPlanner() }
@@ -337,14 +343,16 @@ final class FocuselleStatusMenu: NSObject {
         let pomodoro=timer.isRunning && timer.remaining > 0
         let activityRunning = !timer.isRunning && active != nil
         let running=pomodoro || activityRunning
-        let mode:MarkMode = !running ? .idle : (pomodoro && timer.phase != .focus ? .rest:.focus)
+        let isRest = (pomodoro && timer.phase != .focus) || (activityRunning && active?.item.category == "rest")
+        let mode:MarkMode = !running ? .idle : (isRest ? .rest:.focus)
         let remaining=activityRunning ? active!.end.timeIntervalSince(now):timer.remaining
         let duration=activityRunning ? active!.duration:timer.duration
         let seconds = max(0, Int(ceil(remaining)))
         let digits = String(format: "%02d:%02d", seconds / 60, seconds % 60)
         if running {progress=max(0,min(1,1-remaining/max(1,duration)))}
         let russian=state?.language == "ru"
-        let phase=mode == .rest ? (russian ? "Отдых":"Break") : (russian ? "Фокус":"Focus")
+        let phase=mode == .rest ? (russian ? "Отдых":"Break") :
+            (activityRunning ? (russian ? "Занятие":"Activity") : (russian ? "Фокус":"Focus"))
         button.setAccessibilityLabel(running ? "Focuselle · " + phase + " · " + digits:"Focuselle")
         button.toolTip=running ? "Focuselle · " + phase + " · " + digits:"Focuselle"
         guard desiredMode != mode else {

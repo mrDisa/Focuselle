@@ -11,6 +11,14 @@ struct StorageStatusView: View {
                 Button(state.text("retryStorage")) { state.retryStorage() }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        } else if state.dayError {
+            VStack(alignment:.leading,spacing:6) {
+                Label(state.text("dayStorageUnavailableTitle"),systemImage:"exclamationmark.triangle")
+                    .font(.callout.weight(.medium))
+                Text(state.text("dayStorageUnavailableDetail")).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+                .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
         } else if state.restoredSession && state.screen == .focus {
             Label(state.text("restoredSession"), systemImage: "pause.circle")
                 .font(.callout).foregroundStyle(.secondary)

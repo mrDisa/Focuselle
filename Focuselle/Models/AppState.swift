@@ -143,7 +143,7 @@ final class AppState: ObservableObject {
             showsPlanComparison = false
             showsAccountAuth = false
             showsAccountProfile = false
-            if screen != .planner { plannerCatalogOpen = false }
+            if screen != .planner { plannerCatalogOpen = false; plannerCreateRequested=false }
         }
     }
     @Published private(set) var showsAccountAuth = false
@@ -203,6 +203,28 @@ final class AppState: ObservableObject {
 
     @Published var plannerCatalogOpen = false
     @Published private(set) var catalogFocusRequest = 0
+    @Published private(set) var plannerCreateRequested = false
+
+    var canRequestNewActivity:Bool {
+        storageReady && !dayError && !showsOnboarding && !showsAccountAuth && !showsInitialAccountAuth
+    }
+
+    /// Cmd-N has a predictable target: the selected current/future calendar
+    /// day if already on Calendar, otherwise today. Never create a past event.
+    func requestNewActivity(now:Date = .now) {
+        guard canRequestNewActivity else{return}
+        if screen != .planner || showsAccountProfile || showsPlanComparison ||
+            LocalDay.string(plannerDate)<LocalDay.string(now) {plannerDate=now}
+        openPlanner()
+        plannerCreateRequested=true
+    }
+
+    @discardableResult
+    func consumePlannerCreateRequest()->Bool {
+        guard plannerCreateRequested else{return false}
+        plannerCreateRequested=false
+        return canRequestNewActivity && screen == .planner
+    }
 
     func openPlanner(catalog: Bool = false) {
         screen = .planner
@@ -213,6 +235,8 @@ final class AppState: ObservableObject {
     @Published var plannerDate = Date()
     @Published var highlightedPlanID: String?
     @Published var highlightedGoalID: String?
+    struct ActivityLaunchNotice:Identifiable,Equatable {let id=UUID();let key:String}
+    @Published var activityLaunchNotice:ActivityLaunchNotice?
     @Published var lastActivityResult: DayEntry?
     @Published var progressSection: ProgressSection?
     @Published var timer = FocusTimer()
@@ -464,10 +488,12 @@ final class AppState: ObservableObject {
         // Validate the original key too; do not silently discard a damaged
         // local database on migration or switching identities.
         let legacy = try workspaceData(forKey: key).map { try JSONDecoder().decode(DayBook.self,from:$0) }
+        guard legacy?.hasSafeLocalValues ?? true else {throw SyncFailure.invalid}
         if let scope, let bytes = try workspaceData(forKey: dayEnvelopeKey(scope)) {
             guard bytes.count <= 16_000_000 else { throw SyncFailure.invalid }
             let value=try JSONDecoder().decode(DayCloudEnvelope.self,from:bytes)
-            guard value.scope==scope.identifier, value.base.allSatisfy({ $0.kind.isDay }) else { throw SyncFailure.invalid }
+            guard value.scope==scope.identifier,value.day.hasSafeLocalValues,
+                  value.base.allSatisfy({ $0.kind.isDay }) else { throw SyncFailure.invalid }
             return (value.day,try SyncCodec.map(value.base,remote:true))
         }
         return (legacy ?? DayBook(),[:])
@@ -513,9 +539,11 @@ final class AppState: ObservableObject {
         let decoder = JSONDecoder()
         let data = resourceBundle.url(forResource: "day", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
         let catalog = data.flatMap { try? decoder.decode(DayCatalog.self, from: $0) }
+            .flatMap { $0.items.allSatisfy(DayBook.safeItem) ? $0:nil }
         self.catalog = catalog ?? DayCatalog(labels: [:], items: [])
         let saved = defaults.object(forKey: "dayBook.v1")
         let book = (saved as? Data).flatMap { try? decoder.decode(DayBook.self, from: $0) }
+            .flatMap { $0.hasSafeLocalValues ? $0:nil }
         self.day = book ?? DayBook()
         self.dayError = catalog == nil || (saved != nil && book == nil)
         let activityURL = (storageURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Focuselle/focuselle.sqlite"))
@@ -643,6 +671,13 @@ final class AppState: ObservableObject {
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
+        if key == "dayStorageUnavailableTitle" { return language == "ru" ? "Расписание недоступно" : "Schedule unavailable" }
+        if key == "dayStorageUnavailableDetail" {
+            return language == "ru" ? "Не удалось прочитать или сохранить распорядок. Сохранённые данные не сброшены. Попробуй перезапустить Focuselle." : "Your schedule couldn't be read or saved. Existing data hasn't been reset. Try reopening Focuselle."
+        }
+        if key == "activityLaunchUnavailable" {
+            return language == "ru" ? "Занятие больше не помещается в свободное окно. Проверь календарь." : "This activity no longer fits the available time. Check your calendar."
+        }
         if key == "reviewed" { return language == "ru" ? "Отмечено" : "Reviewed" }
         if key == "dayMissed" { return language == "ru" ? "Не отмечено" : "Unmarked" }
         if catalog.labels[key] != nil { return catalog.text(key, language) }
@@ -789,28 +824,57 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Persist the complete candidate before publishing any activity change.
+    /// A failed preflight must not replace the only valid in-memory workspace.
+    /// Unlike a corrupted workspace on launch, this failure can be retried.
+    private func commitActivityChange(_ next:DayBook,checkSyncRecords:Bool) -> Bool {
+        guard !dayError else{return false}
+        do {
+            if checkSyncRecords,activeSyncScope != nil { _ = try DayCloudCodec.snapshot(next) }
+            try persistDayWorkspace(next,base:syncDayBase,scope:activeSyncScope)
+        } catch {
+            activityLaunchNotice = .init(key:"failed")
+            return false
+        }
+        day=next
+        return !dayError
+    }
+
+    @discardableResult
+    func beginActivity(_ item:Pastime,now:Date,goalID:String?,planID:String?,alignToMinute:Bool)->Bool {
+        guard !dayError,!hasOpenInterval,day.active==nil else{return false}
+        var next=day
+        guard next.beginTodayChoice(item,now:now,goalID:goalID,planID:planID,alignToMinute:alignToMinute) else{return false}
+        // Active interval is local until completed; the queue is also local.
+        return commitActivityChange(next,checkSyncRecords:false)
+    }
+
     func finishActivity() {
         guard !dayError, let entry = day.active else { return }
         var finished=day
         finished.finish(.now)
-        do {
-            if activeSyncScope != nil { _ = try DayCloudCodec.snapshot(finished) }
-            try persistDayWorkspace(finished,base:syncDayBase,scope:activeSyncScope)
-        } catch {
-            // Keep the activity and plan intact if persistence fails.
-            dayError=true
-            return
-        }
-        day=finished
+        guard commitActivityChange(finished,checkSyncRecords:true) else{return}
         lastActivityResult=finished.history.last
         if entry.goalID != nil { refreshGoalPlanAfterActivity(on: entry.start) }
     }
 
+    /// The confirmation is linked to the active ID; a newly started different
+    /// activity must never be discarded by an old dialog.
+    @discardableResult
+    func discardActivity(expectedID:String)->Bool {
+        guard !dayError,day.active?.id==expectedID else{return false}
+        var next=day;next.active=nil
+        return commitActivityChange(next,checkSyncRecords:false)
+    }
+
     @discardableResult
     func recordPlannedActivity(_ plan: ActivityPlan, minutes: Int, now: Date = .now) -> Bool {
+        guard !dayError,day.activityPlans?.contains(plan)==true else{return false}
         let goalID = day.goalAssignments?[plan.item.id]
-        guard !dayError, day.recordPlan(plan.id, minutes: minutes, goalID: goalID, now: now) else { return false }
-        lastActivityResult = day.history.last
+        var next=day
+        guard next.recordPlan(plan.id, minutes: minutes, goalID: goalID, now: now),
+              commitActivityChange(next,checkSyncRecords:true) else { return false }
+        lastActivityResult=next.history.last
         if goalID != nil, minutes > 0, let date = LocalDay.date(plan.day) {
             refreshGoalPlanAfterActivity(on: date)
         }
@@ -823,9 +887,9 @@ final class AppState: ObservableObject {
               !day.history.contains(where: { $0.id == entryID }) else { return false }
         let goalID = day.goalAssignments?[item.id]
         let entry = DayEntry(id: entryID, item: item, start: now, end: now, goalID: goalID, loggedMinutes: minutes)
-        day.history.append(entry)
-        guard !dayError else { return false }
-        lastActivityResult = entry
+        var next=day; next.history.append(entry)
+        guard commitActivityChange(next,checkSyncRecords:true) else{return false}
+        lastActivityResult=entry
         if goalID != nil { refreshGoalPlanAfterActivity(on: now) }
         return true
     }
