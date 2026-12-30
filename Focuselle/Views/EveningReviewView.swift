@@ -119,6 +119,10 @@ struct EveningReviewView: View {
         let remaining = pending.filter { !deferred.contains($0.id) }
         let later = pending.filter { deferred.contains($0.id) }
         let marked = state.day.plans(on: date).filter { $0.review != nil }
+        let reviewDays = state.day.pendingReviewDays(now: now)
+        let key = LocalDay.string(date)
+        let earlier = reviewDays.first { $0.day < key }
+        let laterDay = reviewDays.last { $0.day > key }
         VStack(alignment: .leading, spacing: 12) {
             if let preview {
                 Text(ru ? "Проверьте время перед записью" : "Check the times before saving").font(.headline)
@@ -138,8 +142,19 @@ struct EveningReviewView: View {
                     }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
                 }
             } else {
-                Text(ru ? "Не отмечено · \(pending.count)" : "Unmarked · \(pending.count)")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondary)
+                HStack {
+                    Text(ru ? "Не отмечено · \(pending.count)" : "Unmarked · \(pending.count)")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondary)
+                    Spacer(minLength: 4)
+                    // Skip dates without reviewable work; ordinary day arrows
+                    // remain available for intentional history browsing.
+                    if let earlier {
+                        pendingDayButton(earlier, previous: true)
+                    }
+                    if let laterDay {
+                        pendingDayButton(laterDay, previous: false)
+                    }
+                }
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
@@ -236,9 +251,27 @@ struct EveningReviewView: View {
         Button(ru ? "Позже" : "Later") { deferred.insert(plan.id) }
             .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
     }
+    private func pendingDayButton(_ day: PendingReviewDay, previous: Bool) -> some View {
+        let title = previous
+            ? (ru ? "Ранее не отмечено" : "Earlier unmarked")
+            : (ru ? "Позже не отмечено" : "Later unmarked")
+        let stamp = day.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
+        return Button { showDay(day.date) } label: {
+            HStack(spacing: 4) {
+                if previous { Image(systemName: "chevron.left") }
+                Text(stamp).lineLimit(1)
+                if !previous { Image(systemName: "chevron.right") }
+            }.font(.caption.weight(.medium))
+        }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 28, compact: true))
+            .accessibilityLabel(title + " · " + stamp)
+            .help(title + " · " + stamp)
+    }
+    private func showDay(_ next: Date) {
+        date = next; editing = nil; error = false
+    }
     private func shift(_ days: Int) {
         if let next = Calendar.current.date(byAdding: .day, value: days, to: date) {
-            date = next; editing = nil; error = false
+            showDay(next)
         }
     }
     private func edit(_ plan: ActivityPlan) {

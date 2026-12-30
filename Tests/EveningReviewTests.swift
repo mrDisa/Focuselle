@@ -138,6 +138,34 @@ import AppKit
                 win.orderOut(nil)
             }
         }
+        // Preserve the single-day fixture above; screenshot a returning
+        // user with gaps in isolated test data, in both themes and widths.
+        let savedBook = state.day
+        defer { state.day = savedBook }
+        if let source = savedBook.activityPlans?.first {
+            var older = source
+            older.id = UUID().uuidString
+            older.day = LocalDay.string(Calendar.current.date(byAdding: .day, value: -8, to: date)!)
+            older.completedAt = nil; older.review = nil
+            state.day.activityPlans?.append(older)
+            precondition(state.day.pendingReviewDays(now: now).count >= 2)
+            for dark in [false, true] {
+                for width: CGFloat in [360, 600] {
+                    let theme = dark ? "dark" : "light"
+                    let summary = TodaySummaryView(state: state, palette: FocusPalette(phase: .focus, dark: dark),
+                                                   now: now, agenda: DayAgenda(state.day, date: now, now: now))
+                    let summaryWindow = show(summary, width, 240, dark)
+                    try await Task.sleep(for: .milliseconds(200))
+                    try capture(summaryWindow.contentView!, folder.appendingPathComponent("backlog-summary-\(Int(width))-\(theme).png"))
+                    summaryWindow.orderOut(nil)
+                    let review = EveningReviewView(state: state, route: EveningReviewRoute(state, date: date))
+                    let reviewWindow = show(review, width, 620, dark)
+                    try await Task.sleep(for: .milliseconds(200))
+                    try capture(reviewWindow.contentView!, folder.appendingPathComponent("backlog-review-\(Int(width))-\(theme).png"))
+                    reviewWindow.orderOut(nil)
+                }
+            }
+        }
         print("PASS entry button, previews")
     }
     static func capture(_ view: NSView, _ url: URL) throws {

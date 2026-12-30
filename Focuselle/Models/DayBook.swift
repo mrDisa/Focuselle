@@ -75,15 +75,49 @@ struct ReviewChange {
     let minutes: Int?
 }
 
+struct PendingReviewDay: Equatable, Identifiable {
+    let day: String
+    let date: Date
+    let count: Int
+    var id: String { day }
+}
+
 extension DayBook {
-    func pendingReview(on date: Date, now: Date) -> [ActivityPlan] {
-        let candidates = plans(on: date).filter { $0.isOpen && $0.elapsed(at: now) && $0.id != active?.planID }
-        guard !candidates.isEmpty else { return [] }
+    private var recordedPlanIDs: Set<String> {
         var recorded = Set(history.compactMap(\.planID))
         for link in focusLinks?.values ?? [:].values {
             if let id = link.planID { recorded.insert(id) }
         }
+        return recorded
+    }
+
+    func pendingReview(on date: Date, now: Date) -> [ActivityPlan] {
+        let candidates = plans(on: date).filter { $0.isOpen && $0.elapsed(at: now) && $0.id != active?.planID }
+        guard !candidates.isEmpty else { return [] }
+        let recorded = recordedPlanIDs
         return candidates.filter { !recorded.contains($0.id) }
+    }
+
+    // Returning after a few days should not hide unmarked activities or
+    // silently classify them as skipped. Count the same eligible records
+    // as the review itself, with one scan of history, newest date first.
+    func pendingReviewDays(now: Date) -> [PendingReviewDay] {
+        let today = LocalDay.string(now)
+        let candidates = (activityPlans ?? []).filter {
+            $0.day <= today && $0.isOpen && $0.id != active?.planID &&
+                ($0.day < today || $0.elapsed(at: now))
+        }
+        guard !candidates.isEmpty else { return [] }
+        let recorded = recordedPlanIDs
+        var counts: [String:Int] = [:]
+        for plan in candidates where !recorded.contains(plan.id) {
+            counts[plan.day, default: 0] += 1
+        }
+        return counts.keys.sorted(by: >).compactMap { day in
+            guard let date = LocalDay.date(day),
+                  LocalDay.string(date) == day, let count = counts[day] else { return nil }
+            return PendingReviewDay(day: day, date: date, count: count)
+        }
     }
 
     /// Apply exactly the displayed snapshot. A concurrent edit rejects the
@@ -465,7 +499,9 @@ struct DayBook: Codable {
         guard active==nil,(1...1440).contains(item.minutes) else{return false}
         let agenda=DayAgenda(self,date:now,now:now)
         if let planID {
-            guard let plan=agenda.pending.first(where:{$0.id==planID}),plan.item.id==item.id else{return false}
+            guard let plan=agenda.pending.first(where:{$0.id==planID}),plan.item.id==item.id,
+                  !hasRecordedPlan(planID),
+                  (activityPlans ?? []).filter({ $0.id == planID }).count == 1 else{return false}
         }
         if alignToMinute {
             guard let planID,let due=agenda.current,due.id==planID,
@@ -566,12 +602,28 @@ struct DayBook: Codable {
         active = nil
     }
 
+    private func hasRecordedPlan(_ id: String) -> Bool {
+        history.contains { $0.planID == id } ||
+            (focusLinks?.values.contains { $0.planID == id } ?? false)
+    }
+
+    /// The older one-click time editor must agree with the review about
+    /// already recorded activity. A legacy/synced open flag alone is not
+    /// enough to permit adding a second completion for the same plan.
+    func canRecordPlan(_ plan: ActivityPlan, now: Date) -> Bool {
+        guard plan.isOpen, plan.day <= LocalDay.string(now),
+              let date = LocalDay.date(plan.day), LocalDay.string(date) == plan.day,
+              active?.planID != plan.id, !hasRecordedPlan(plan.id),
+              let matches = activityPlans?.filter({ $0.id == plan.id }),
+              matches == [plan] else { return false }
+        return true
+    }
+
     @discardableResult
     mutating func recordPlan(_ planID: String, minutes: Int, goalID: String?, now: Date) -> Bool {
-        guard (0...1440).contains(minutes), active?.planID != planID,
-              var plans = activityPlans,
+        guard (0...1440).contains(minutes), var plans = activityPlans,
               let index = plans.firstIndex(where: { $0.id == planID }),
-              plans[index].isOpen, plans[index].day <= LocalDay.string(now),
+              canRecordPlan(plans[index], now: now),
               let date = LocalDay.date(plans[index].day) else { return false }
         let start = Calendar.current.isDate(date, inSameDayAs: now) ? now : date
         // The sync key includes the record kind. Use one entry key per plan,

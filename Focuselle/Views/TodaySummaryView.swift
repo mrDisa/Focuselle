@@ -42,17 +42,25 @@ struct TodaySummaryView: View {
                         }
                     }.font(.caption).foregroundStyle(palette.secondary)
                 }
-                let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
-                let todayCount = state.day.pendingReview(on: now, now: now).count
-                let previousCount = state.day.pendingReview(on: yesterday, now: now).count
-                if todayCount + previousCount > 0 {
+                let reviewDays = state.day.pendingReviewDays(now: now)
+                if let latest = reviewDays.first {
                     HStack {
-                        ReviewEntryButton(state: state, date: todayCount > 0 ? now : yesterday,
+                        ReviewEntryButton(state: state, date: latest.date,
                                           palette: palette, compact: false, route: $reviewRoute)
-                        Text(todayCount > 0 ? state.text("dayMissed") + " · \(todayCount)"
-                             : (ru ? "Вчера" : "Yesterday") + " · \(previousCount)")
-                            .font(.caption).foregroundStyle(palette.secondary)
-                    }
+                        VStack(alignment: .leading, spacing: 3) {
+                            let calendar = Calendar.current
+                            let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
+                            let dayLabel = calendar.isDate(latest.date, inSameDayAs: now)
+                                ? (ru ? "Сегодня" : "Today")
+                                : yesterday.map { calendar.isDate(latest.date, inSameDayAs: $0) } == true
+                                    ? (ru ? "Вчера" : "Yesterday")
+                                    : latest.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year())
+                            Text(dayLabel + " · " + state.text("dayMissed") + " · \(latest.count)")
+                            if reviewDays.count > 1 {
+                                Text(ru ? "Ещё дней: \(reviewDays.count - 1)" : "Earlier days: \(reviewDays.count - 1)")
+                            }
+                        }.font(.caption).foregroundStyle(palette.secondary)
+                    }.accessibilityElement(children: .contain)
                 }
                 if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 107), spacing: 12, alignment: .leading)],

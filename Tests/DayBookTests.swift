@@ -7,6 +7,8 @@ struct DayBookTests {
         try testImport(catalog)
         testSuggestions(catalog)
         testUnmarkedCapacity()
+        testReviewAcrossDays()
+        testAlreadyRecordedPlan()
         testLaunchSafety()
         testInteractiveEditSnapshots()
         testSafeLocalValues()
@@ -169,6 +171,72 @@ struct DayBookTests {
         book.activityPlans=[shorter,next,flexible]
         let moved=DayAgenda(book,date:now,now:now)
         precondition(moved.needed==35 && moved.remaining == -5 && moved.missed.isEmpty)
+    }
+
+    static func testAlreadyRecordedPlan() {
+        let now = LocalDay.date("2026-12-31")!.addingTimeInterval(10*3600)
+        let item = Pastime(id: "recorded", category: "work", minutes: 25, energy: 1, resource: "none")
+        let plan = ActivityPlan(item: item, day: LocalDay.string(now), startMinute: nil)
+        var book = DayBook()
+        book.activityPlans = [plan]
+        precondition(book.canRecordPlan(plan, now: now))
+        precondition(book.canBeginTodayChoice(item, now: now, planID: plan.id))
+        book.history = [DayEntry(item: item, start: now, end: now, planID: plan.id, loggedMinutes: 10)]
+        precondition(!book.canRecordPlan(plan, now: now))
+        precondition(!book.recordPlan(plan.id, minutes: 20, goalID: nil, now: now))
+        precondition(!book.beginTodayChoice(item, now: now, planID: plan.id))
+        precondition(book.history.count == 1 && book.activityPlans == [plan] && book.active == nil)
+        book.history = []
+        book.focusLinks = ["earlier": DayFocusLink(id: "earlier", item: item, start: now,
+                                                 planID: plan.id, groupID: nil, finished: true)]
+        precondition(!book.recordPlan(plan.id, minutes: 20, goalID: nil, now: now))
+        precondition(!book.canBeginTodayChoice(item, now: now, planID: plan.id))
+        book.focusLinks = nil
+        book.activityPlans = [plan, plan]
+        precondition(!book.canRecordPlan(plan, now: now) && !book.canBeginTodayChoice(item, now: now, planID: plan.id))
+        book.activityPlans = [plan]
+        precondition(book.recordPlan(plan.id, minutes: 0, goalID: nil, now: now),
+                     "The explicit done-without-time option remains supported")
+        precondition(!book.recordPlan(plan.id, minutes: 10, goalID: nil, now: now))
+        print("PASS no duplicate completion from open legacy or synced plan")
+    }
+
+    static func testReviewAcrossDays() {
+        let now = LocalDay.date("2026-12-31")!.addingTimeInterval(12*3600)
+        let item = Pastime(id: "review", category: "work", minutes: 30, energy: 1, resource: "none")
+        func plan(_ day: String, _ minute: Int? = nil) -> ActivityPlan {
+            ActivityPlan(item: item, day: day, startMinute: minute)
+        }
+        let older = plan("2026-12-18"), older2 = plan("2026-12-18", 540)
+        let last = plan("2026-12-27", 600), today = plan("2026-12-31", 600)
+        let futureToday = plan("2026-12-31", 780), looseToday = plan("2026-12-31")
+        let manual = plan("2026-12-21"), linked = plan("2026-12-22")
+        let active = plan("2026-12-23")
+        var skipped = plan("2026-12-24"); skipped.review = .init(outcome: .skipped, entryID: nil, minutes: nil)
+        var complete = plan("2026-12-25"); complete.completedAt = now
+        var book = DayBook()
+        book.activityPlans = [older, older2, last, today, futureToday, looseToday, manual, linked,
+                              active, skipped, complete, plan("2027-01-01"), plan("2026-02-30")]
+        book.history = [DayEntry(item: item, start: now, end: now, planID: manual.id, loggedMinutes: 10)]
+        book.focusLinks = ["focus": DayFocusLink(id: "focus", item: item, start: now,
+                                                planID: linked.id, groupID: nil, finished: true)]
+        book.active = DayEntry(item: item, start: now, end: now, planID: active.id)
+        let before = try! JSONEncoder().encode(book)
+        let days = book.pendingReviewDays(now: now)
+        precondition(days.map(\.day) == ["2026-12-31", "2026-12-27", "2026-12-18"])
+        precondition(days.map(\.count) == [1, 1, 2])
+        for day in days {
+            precondition(book.pendingReview(on: day.date, now: now).count == day.count)
+        }
+        // Reading the summary neither assigns a result nor edits history.
+        precondition(try! JSONDecoder().decode(DayBook.self, from: before).activityPlans == book.activityPlans)
+        precondition(book.history.count == 1 && book.active?.planID == active.id)
+        let reviewed = book.reviewing([ReviewChange(plan: today, outcome: .done, minutes: 20)], now: now)!
+        precondition(reviewed.pendingReviewDays(now: now).map(\.day) == ["2026-12-27", "2026-12-18"])
+        let nextMorning = LocalDay.date("2027-01-01")!.addingTimeInterval(60)
+        precondition(reviewed.pendingReviewDays(now: nextMorning).first?.count == 2,
+                     "Yesterday's unmarked timed and flexible plans remain available after midnight")
+        print("PASS review backlog across dates, linked/active exclusions, explicit results and midnight")
     }
 
     static func testSuggestions(_ catalog: DayCatalog) {

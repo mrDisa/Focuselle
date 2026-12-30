@@ -824,8 +824,8 @@ struct TodayView: View {
                     }.buttonStyle(WorkspaceRowStyle(palette: palette))
                     if expanded {
                         ViewThatFits(in: .horizontal) {
-                            HStack { queueActions(plan, agenda) }.fixedSize()
-                            VStack(alignment: .leading) { queueActions(plan, agenda) }
+                            HStack { queueActions(plan) }.fixedSize()
+                            VStack(alignment: .leading) { queueActions(plan) }
                         }.padding(.bottom, 8)
                     }
                     if plan.id != plans.last?.id { Divider() }
@@ -834,8 +834,8 @@ struct TodayView: View {
         }
     }
 
-    @ViewBuilder private func queueActions(_ plan: ActivityPlan, _ agenda: DayAgenda) -> some View {
-        if state.day.active == nil && !state.hasOpenInterval && plan.item.minutes <= agenda.freeNow {
+    @ViewBuilder private func queueActions(_ plan: ActivityPlan) -> some View {
+        if state.canLaunch(plan.item, from: plan) {
             Button(state.text("desktopCatalogStart")) { state.launch(plan.item, from: plan) }
                 .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
         }
@@ -2479,6 +2479,7 @@ struct PlanLogEditor: View {
         let value = Int(minutes.trimmingCharacters(in: .whitespacesAndNewlines))
         let valid = value.map { ((plan == nil ? 1 : 0)...1440).contains($0) } ?? false
         let item = plan?.item ?? state.pastimes.first { $0.id == selectedID }
+        let recordable = plan.map { state.day.canRecordPlan($0, now: Date()) } ?? true
         VStack(alignment: .leading, spacing: 12) {
             Text(state.text(plan == nil ? "offPlanLog" : "desktopMVPLog"))
                 .font(.system(size: 22, weight: .medium)).accessibilityAddTraits(.isHeader)
@@ -2501,8 +2502,8 @@ struct PlanLogEditor: View {
             }
             Text(state.text(plan == nil ? "offPlanLogDetail" : "desktopMVPLogDetail"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if failed || openedWorkspace != state.proWorkspaceGeneration || (!minutes.isEmpty && !valid) {
-                let key = openedWorkspace != state.proWorkspaceGeneration ? "daySlotChanged" : failed ? (plan == nil ? "failed" : "desktopMVPLogFailed") :
+            if failed || !recordable || openedWorkspace != state.proWorkspaceGeneration || (!minutes.isEmpty && !valid) {
+                let key = openedWorkspace != state.proWorkspaceGeneration ? "daySlotChanged" : (failed || !recordable) ? (plan == nil ? "failed" : "desktopMVPLogFailed") :
                     (plan == nil ? "desktopGoalTimeInvalid" : "desktopMVPLogInvalid")
                 Label(state.text(key), systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(palette.isClassic ? palette.ink : palette.error)
@@ -2512,12 +2513,12 @@ struct PlanLogEditor: View {
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("saveItem")) {
-                    guard openedWorkspace==state.proWorkspaceGeneration,let value,let item else {failed=true;return}
+                    guard openedWorkspace==state.proWorkspaceGeneration,recordable,let value,let item else {failed=true;return}
                     let saved = plan.map { state.recordPlannedActivity($0, minutes: value) }
                         ?? state.recordUnplannedActivity(item, minutes: value, entryID: entryID)
                     if saved { dismiss() } else { failed = true }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!valid || item == nil || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
+                    .disabled(!valid || item == nil || !recordable || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 400, maxWidth: 400).tint(palette.accent)
             .onAppear { inputFocused = plan != nil }
