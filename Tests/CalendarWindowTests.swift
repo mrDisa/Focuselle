@@ -19,6 +19,13 @@ import Combine
         let state=AppState(defaults:defaults,storageURL:temp.appendingPathComponent("guest.sqlite"),
             resourceBundle:Bundle(url:out.appendingPathComponent("Focuselle.app"))!,accountConfiguration:nil,supabaseProject:nil)
         state.finishAccountAuth(initial:true);state.closeOnboarding();state.language="ru"
+        // A review build is never permitted to register the browser host
+        // in the actual user profile. The disabled path returns before I/O.
+        let reviewBrowser = BrowserActivity(defaults: defaults, root: temp, allowHostInstallation: false)
+        reviewBrowser.selectedID = "com.google.Chrome"
+        reviewBrowser.installConnection()
+        precondition(reviewBrowser.status == "unsupported" &&
+                     !FileManager.default.fileExists(atPath: temp.appendingPathComponent("browser-host-com.google.Chrome").path))
         // A standard AppKit titlebar must remain native: no transparent
         // overlay steals click/drag events from the toolbar or the calendar.
         let w=DragWindow(contentRect:NSRect(x:0,y:0,width:400,height:300),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)

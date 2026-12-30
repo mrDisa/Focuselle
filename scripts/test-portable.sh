@@ -41,4 +41,5 @@ done
 "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "${calendar_sources[@]}" "$model/AccountSync.swift" Tests/AccountSyncModelTests.swift -o .build/AccountSyncModelTests
 .build/AccountSyncModelTests
+python3 Tests/IsolatedReviewBuildTests.py
 node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs

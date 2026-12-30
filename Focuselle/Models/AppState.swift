@@ -104,7 +104,7 @@ enum AppLanguage: String, CaseIterable {
 final class AppState: ObservableObject {
     let activity: ActivityTracker
     let browser: BrowserActivity
-    let updates = UpdateController()
+    let updates: UpdateController
     let account: AccountController
     let catalog: DayCatalog
     let accountBrandImage: NSImage?
@@ -573,7 +573,9 @@ final class AppState: ObservableObject {
          supabaseProject: SupabaseProject? = .configured(ProcessInfo.processInfo.environment),
          cloudClient: SupabaseAuthClient? = nil, accountSessionStore: AccountSessionStore? = nil,
          accountAvatarClient: TelegramAvatarClient? = nil, accountSyncClient: AccountSyncClient? = nil,
-         proEntitlementClient: ProEntitlementClient? = nil, activityTracker: ActivityTracker? = nil) {
+         proEntitlementClient: ProEntitlementClient? = nil, activityTracker: ActivityTracker? = nil,
+         updateController: UpdateController? = nil, allowBrowserHostInstallation: Bool = true) {
+        updates = updateController ?? UpdateController(defaults: defaults)
         account = AccountController(configuration: accountConfiguration, project: supabaseProject,
                                     cloudClient: cloudClient, sessionStore: accountSessionStore, avatarClient: accountAvatarClient)
         self.resourceBundle = resourceBundle
@@ -596,7 +598,8 @@ final class AppState: ObservableObject {
         self.dayError = catalog == nil || (saved != nil && book == nil)
         let activityURL = (storageURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Focuselle/focuselle.sqlite"))
             .deletingLastPathComponent().appendingPathComponent("activity-summary.json")
-        browser = BrowserActivity(defaults: defaults, root: activityURL.deletingLastPathComponent())
+        browser = BrowserActivity(defaults: defaults, root: activityURL.deletingLastPathComponent(),
+                                  allowHostInstallation: allowBrowserHostInstallation)
         activity = activityTracker ?? ActivityTracker(defaults: defaults, url: activityURL)
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
         systemTransitionSounds = defaults.object(forKey:"systemTransitionSounds") as? Bool ?? true

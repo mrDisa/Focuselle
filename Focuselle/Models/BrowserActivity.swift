@@ -38,9 +38,11 @@ final class BrowserActivity: ObservableObject {
     @Published private(set) var setupError: String?
     private let defaults: UserDefaults
     private let root: URL
+    private let allowHostInstallation: Bool
     private var activityEnabled = false
-    init(defaults: UserDefaults = .standard, root: URL? = nil) {
+    init(defaults: UserDefaults = .standard, root: URL? = nil, allowHostInstallation: Bool = true) {
         self.defaults = defaults
+        self.allowHostInstallation = allowHostInstallation
         self.root = root ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Focuselle")
         enabled = defaults.bool(forKey: "siteTrackingEnabled")
         selectedID = defaults.string(forKey: "siteTrackingBrowser")
@@ -87,7 +89,9 @@ final class BrowserActivity: ObservableObject {
 
     func installConnection() {
         setupError = nil
-        guard let browser, let folder = extensionFolder else { status = "unsupported"; return }
+        // An isolated UI review must never replace a real browser's native
+        // host registration, even if someone clicks the install button.
+        guard allowHostInstallation, let browser, let folder = extensionFolder else { status = "unsupported"; return }
         do {
             let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("manifest.json"))) as! [String: Any]
             guard let key = manifest["key"] as? String, let data = Data(base64Encoded: key) else { throw CocoaError(.fileReadCorruptFile) }
@@ -113,7 +117,7 @@ final class BrowserActivity: ObservableObject {
     }
     func showExtensionFiles() { if let folder = extensionFolder { NSWorkspace.shared.activateFileViewerSelecting([folder]) } }
     func openExtensions() {
-        guard let browser, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.id), let url = URL(string: browser.extensionsURL) else { return }
+        guard allowHostInstallation, let browser, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.id), let url = URL(string: browser.extensionsURL) else { return }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 }
