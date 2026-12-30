@@ -50,6 +50,10 @@ xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
     Tests/ReportRangeTests.swift -o .build/ReportRangeTests
 .build/ReportRangeTests
+
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift Tests/LocalDayTests.swift -o .build/LocalDayTests
+.build/LocalDayTests
 xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
     Focuselle/Models/SessionController.swift Focuselle/Storage/Database.swift \

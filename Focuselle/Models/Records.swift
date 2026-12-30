@@ -69,12 +69,32 @@ enum LocalDay {
         formatter(timeZone).date(from: day)
     }
 
+    // Calendar and history views format many dates while a timer is running.
+    // Avoid repeatedly building expensive ICU formatters. One bounded cache
+    // per thread keeps decoding/background work independent, and the actual
+    // zone identifier (not a single global "current" zone) handles travel/DST.
+    private final class FormatterCache:NSObject {
+        var values:[String:DateFormatter]=[:]
+    }
+    private static let formatterCacheKey="Focuselle.LocalDay.POSIXGregorian.v1"
     private static func formatter(_ timeZone: TimeZone) -> DateFormatter {
+        let dictionary=Thread.current.threadDictionary
+        let cache:FormatterCache
+        if let existing=dictionary[formatterCacheKey] as? FormatterCache {cache=existing}
+        else {cache=FormatterCache();dictionary[formatterCacheKey]=cache}
+        let zone = timeZone == .autoupdatingCurrent ? TimeZone.current : timeZone
+        // Fixed zones can share a rounded identifier despite different second
+        // offsets. Include a stable reference offset and preserve the object.
+        let key=zone.identifier+"/"+String(zone.secondsFromGMT(for:Date(timeIntervalSince1970:0)))
+        if let existing=cache.values[key] {return existing}
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
+        formatter.timeZone = zone
         formatter.dateFormat = "yyyy-MM-dd"
+        // Bound memory even if imported records refer to many different zones.
+        if cache.values.count>=8 {cache.values.removeAll(keepingCapacity:true)}
+        cache.values[key]=formatter
         return formatter
     }
 }
