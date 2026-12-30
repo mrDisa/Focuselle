@@ -386,6 +386,7 @@ final class AppState: ObservableObject {
         let cache: ProfileCache
     }
     @Published private var loadedProfile: ProfileSnapshot?
+    @Published private(set) var profileCacheIssue=false
     private var profileTask: Task<Void,Never>?
     private var profileGeneration = UUID()
     private var profileScope: SyncScope? {
@@ -418,13 +419,26 @@ final class AppState: ObservableObject {
         // the same scope instead of decoding/re-publishing it on every refresh.
         cancelProfileSync()
         if let scope=profileScope,loadedProfile?.scope==scope {return}
-        guard let scope = profileScope, let cache = ProfileCache.load(defaults,scope:scope) else {
-            profilePhoto = nil
+        guard let scope=profileScope else {
+            profilePhoto=nil
             if loadedProfile != nil {loadedProfile=nil}
+            if profileCacheIssue {profileCacheIssue=false}
             return
         }
+        guard let cache=ProfileCache.load(defaults,scope:scope) else {
+            profilePhoto=nil
+            if loadedProfile != nil {loadedProfile=nil}
+            if !profileCacheIssue {profileCacheIssue=true}
+            return
+        }
+        if profileCacheIssue {profileCacheIssue=false}
         profilePhoto = cache.local.value.image
         loadedProfile = ProfileSnapshot(scope:scope,cache:cache)
+    }
+    func retryProfileCache() {
+        guard profileCacheIssue else{return}
+        loadProfile()
+        if !profileCacheIssue {syncProfile()}
     }
     private func persistProfile(_ cache: ProfileCache, scope: SyncScope) -> Bool {
         guard scope == profileScope, (try? cache.save(defaults,scope:scope)) != nil else { return false }
@@ -711,6 +725,7 @@ final class AppState: ObservableObject {
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
+        if key == "profileCacheUnavailable" {return language == "ru" ? "Не удалось прочитать настройки профиля. Данные не сброшены." : "Profile settings couldn't be read. Existing data hasn't been reset."}
         if key == "editSnapshotChanged" { return language == "ru" ? "Данные изменились. Закройте и откройте редактирование заново." : "This data changed. Reopen the editor before saving." }
         if key == "dayStorageUnavailableTitle" { return language == "ru" ? "Расписание недоступно" : "Schedule unavailable" }
         if key == "dayStorageUnavailableDetail" {

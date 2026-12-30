@@ -449,6 +449,15 @@ struct AccountProfilePage: View {
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 0) {
                     identity
+                    if state.profileCacheIssue {
+                        HStack(alignment:.top,spacing:8) {
+                            Image(systemName:"exclamationmark.circle").accessibilityHidden(true)
+                            Text(state.text("profileCacheUnavailable")).fixedSize(horizontal:false,vertical:true)
+                            Spacer(minLength:0)
+                            Button(state.text("retryStorage")){state.retryProfileCache()}
+                                .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                        }.font(.caption).foregroundStyle(palette.secondary).padding(.top,8)
+                    }
                     Divider().padding(.vertical, 12)
                     ProfilePlanRow(state: state, palette: palette)
                     if account.isCloud && account.session != nil {

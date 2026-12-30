@@ -94,6 +94,14 @@ final class ProfileRPCMock: URLProtocol {
         let key="profile.v1."+first.scope.identifier
         broken.set("not a profile",forKey:key)
         precondition(ProfileCache.load(broken,scope:first.scope)==nil && broken.string(forKey:key)=="not a profile")
+        let invalidMemory=MemoryAccountSessionStore();invalidMemory.value=a.account.session
+        let invalidState=AppState(defaults:broken,storageURL:temp.appendingPathComponent("broken/guest.sqlite"),resourceBundle:bundle,
+            accountConfiguration:nil,supabaseProject:project,cloudClient:cloud,accountSessionStore:invalidMemory,accountSyncClient:api)
+        await invalidState.account.restore()
+        try await AccountSyncTests.wait {invalidState.profileCacheIssue}
+        precondition(invalidState.profileSnapshot==nil)
+        invalidState.retryProfileCache()
+        precondition(invalidState.profileCacheIssue && broken.string(forKey:key)=="not a profile")
         var invalid=ProfileCache();invalid.local.revision=Int.max
         precondition((try? invalid.save(broken,scope:first.scope))==nil && broken.string(forKey:key)=="not a profile")
         broken.set(Data(count:256_001),forKey:key)
