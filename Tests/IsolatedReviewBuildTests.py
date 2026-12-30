@@ -35,6 +35,8 @@ class IsolatedReviewTests(unittest.TestCase):
         self.assertEqual(isolated['CFBundleIdentifier'], identity)
         self.assertNotIn('SUFeedURL', isolated)
         self.assertNotIn('CFBundleURLTypes', isolated)
+        for key in ('FocuselleSupabaseURL', 'FocuselleSupabasePublishableKey', 'FocuselleTelegramEnabled', 'FocuselleTelegramBotEnabled'):
+            self.assertNotIn(key, isolated)
         for key in ('SUEnableAutomaticChecks', 'SUAutomaticallyUpdate', 'SUAllowsAutomaticUpdates'):
             self.assertFalse(isolated[key])
         self.assertNotEqual(production['CFBundleIdentifier'], identity)

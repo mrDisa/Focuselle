@@ -66,8 +66,13 @@ def isolated_info(base: dict, identity: str) -> dict:
     info.update(CFBundleIdentifier=identity, CFBundleName='Focuselle Review', CFBundleDisplayName='Focuselle Review',
                 SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False, SUAllowsAutomaticUpdates=False)
     info.pop('SUFeedURL', None)
-    # The review bundle must not claim production login callbacks.
+    # The review bundle must not claim production login callbacks or contain
+    # a default production service configuration. Dependencies are also
+    # explicitly disabled in the generated entry point.
     info.pop('CFBundleURLTypes', None)
+    for key in ('FocuselleSupabaseURL', 'FocuselleSupabasePublishableKey',
+                'FocuselleTelegramEnabled', 'FocuselleTelegramBotEnabled'):
+        info.pop(key, None)
     return info
 
 
