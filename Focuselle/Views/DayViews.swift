@@ -569,8 +569,10 @@ struct TodayView: View {
             let now = Date()
             let agenda = DayAgenda(state.day, date: now, now: now)
             let busy = state.day.active != nil || state.hasOpenInterval
-            let records = state.day.history.filter { Calendar.current.isDate($0.start, inSameDayAs: now) }
-            let focus = state.focusTimelineSessions.filter { $0.localDay == LocalDay.string(now) }.reduce(0.0) { $0 + $1.focusSeconds }
+            let calendar = Calendar.current
+            let today = LocalDay.string(now)
+            let records = state.day.history.filter { calendar.isDate($0.start, inSameDayAs: now) }
+            let focus = state.focusTimelineSessions.reduce(0.0) { $0 + ($1.localDay == today ? $1.focusSeconds : 0) }
             let choice = busy ? nil : agenda.suggested
             let later = agenda.flexible.filter { $0.id != choice?.id }
             let timed = agenda.pending.filter { $0.startMinute != nil && $0.id != choice?.id }
@@ -1494,7 +1496,8 @@ private struct PlannerCalendarTimeline: View {
     }
 
     private var highlightedStart:Int? {
-        guard let id=state.highlightedPlanID,let plan=(state.day.activityPlans ?? []).first(where:{$0.id==id && $0.day==LocalDay.string(selected)}) else{return nil}
+        let day = LocalDay.string(selected)
+        guard let id=state.highlightedPlanID,let plan=(state.day.activityPlans ?? []).first(where:{$0.id==id && $0.day==day}) else{return nil}
         return plan.startMinute
     }
     private var scrollRequest:String {
@@ -3819,7 +3822,9 @@ struct DayHistory: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let records = state.day.history.filter { state.reportRange.contains(day: LocalDay.string($0.start)) }
+        let range = state.reportRange
+        let interval = range.interval
+        let records = state.day.history.filter { $0.start >= interval.start && $0.start < interval.end }
         let planned = records.filter { $0.planID != nil }
         let groups = Dictionary(grouping: records, by: { $0.item.category })
             .mapValues { $0.reduce(0.0) { $0 + $1.duration } }
@@ -3831,7 +3836,7 @@ struct DayHistory: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.text("history")).font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
             if records.isEmpty {
-                let todayIncluded = state.reportRange.contains(day: LocalDay.string(Date()))
+                let todayIncluded = range.contains(day: LocalDay.string(Date(), timeZone: range.calendar.timeZone))
                 WorkspaceEmptyState(title: state.text("emptyHistoryTitle"), detail: state.text(todayIncluded ? "emptyHistoryDetail" : "emptyHistoryPeriod"),
                                     symbol: "clock.arrow.circlepath", palette: palette) {
                     if todayIncluded {
@@ -3877,8 +3882,8 @@ struct DayHistory: View {
             }
         }
         .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
-        .onChange(of: state.reportRange.start) { _, _ in category = nil }
-        .onChange(of: state.reportRange.end) { _, _ in category = nil }
+        .onChange(of: range.start) { _, _ in category = nil }
+        .onChange(of: range.end) { _, _ in category = nil }
     }
 
     private func originRow(_ key: String, count: Int, seconds: Double, palette: FocusPalette) -> some View {

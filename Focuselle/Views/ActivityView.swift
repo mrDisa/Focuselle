@@ -20,7 +20,8 @@ struct ActivityView: View {
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
     var body: some View {
-        let week = tracker.ledger.summary(dates: state.reportRange.days)
+        let range = state.reportRange
+        let week = tracker.ledger.summary(dates: range.days, calendar: range.calendar)
         let summary = week.total
         let total = summary.applications.values.reduce(0, +)
         let recorded = week.entries.contains { $0.day != nil }
@@ -39,7 +40,7 @@ struct ActivityView: View {
             AppRestrictionsView(state: state, tracker: tracker)
             if recorded {
                 summaryCard(summary, total: total)
-                if state.reportRange.count > 1 { weeklyBreakdown(week.entries) }
+                if range.count > 1 { weeklyBreakdown(week.entries) }
                 if week.entries.contains(where: { $0.day == nil }) { Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(.secondary) }
                 appsCard(summary, total: total)
             }

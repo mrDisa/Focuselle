@@ -746,9 +746,18 @@ final class AppState: ObservableObject {
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
     var reportRange: ReportRange { ReportRange.make(period: reportPeriod, now: Date(), customStart: customStart, customEnd: customEnd) }
-    var periodTasks: [FocusTask] { tasks.filter { reportRange.contains(day: $0.plannedDay) } }
-    var periodSessions: [FocusSession] { sessions.filter { !$0.isManualGoalTime && reportRange.contains(day: $0.localDay) } }
-    var reportInsights: FocusInsights { FocusInsights(sessions: sessions.filter { !$0.isManualGoalTime }, endingAt: reportRange.end, count: reportRange.count) }
+    var periodTasks: [FocusTask] {
+        let keys = reportRange.dayKeys
+        return tasks.filter { keys.contains($0.plannedDay) }
+    }
+    var periodSessions: [FocusSession] {
+        let keys = reportRange.dayKeys
+        return sessions.filter { !$0.isManualGoalTime && keys.contains($0.localDay) }
+    }
+    func reportInsights(in range: ReportRange) -> FocusInsights {
+        FocusInsights(sessions: sessions.filter { !$0.isManualGoalTime }, endingAt: range.end,
+                      count: range.count, calendar: range.calendar)
+    }
     func selectReportPeriod(_ period: ReportPeriod) {
         reportPeriod = period
         selectedDate = reportRange.end

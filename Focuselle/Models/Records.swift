@@ -167,11 +167,12 @@ struct FocusInsights {
     init(sessions: [FocusSession], endingAt date: Date, count: Int, calendar: Calendar = .current) {
         let end = calendar.startOfDay(for: date)
         let dates = (0..<max(1, count)).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: end) }
-        let keys = Set(dates.map { LocalDay.string($0, timeZone: calendar.timeZone) })
+        let datedKeys = dates.map { (date: $0, key: LocalDay.string($0, timeZone: calendar.timeZone)) }
+        let keys = Set(datedKeys.map(\.key))
         self.sessions = sessions.filter { keys.contains($0.localDay) }
         let grouped = Dictionary(grouping: self.sessions, by: \.localDay)
-        days = dates.map { date in
-            let key = LocalDay.string(date, timeZone: calendar.timeZone)
+        days = datedKeys.map { pair in
+            let date = pair.date, key = pair.key
             let entries = grouped[key] ?? []
             return FocusDayMetric(date: date, day: key,
                                   completedSeconds: entries.filter { $0.status == "completed" }.reduce(0) { $0 + $1.focusSeconds },
@@ -307,9 +308,19 @@ struct ReportRange: Equatable {
     }
     var count: Int { (calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0) + 1 }
     var days: [Date] { (0..<max(0, count)).compactMap { calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: start)) } }
-    func contains(day: String) -> Bool {
-        day >= LocalDay.string(start, timeZone: calendar.timeZone) && day <= LocalDay.string(end, timeZone: calendar.timeZone)
+    struct DayKeys: Equatable {
+        let first: String
+        let last: String
+        func contains(_ day: String) -> Bool { day >= first && day <= last }
     }
+    // A snapshot of the local dates is enough to filter thousands of history
+    // records. Capture it once rather than formatting the two ends per row
+    // or deriving a new "today" in the middle of a midnight redraw.
+    var dayKeys: DayKeys {
+        .init(first: LocalDay.string(start, timeZone: calendar.timeZone),
+              last: LocalDay.string(end, timeZone: calendar.timeZone))
+    }
+    func contains(day: String) -> Bool { dayKeys.contains(day) }
     static func make(period: ReportPeriod, now: Date, customStart: Date, customEnd: Date, calendar: Calendar = .current) -> ReportRange {
         let today = calendar.startOfDay(for: now)
         switch period {

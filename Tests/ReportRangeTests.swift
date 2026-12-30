@@ -13,6 +13,21 @@ struct ReportRangeTests {
         let week = range(.sevenDays)
         precondition(week.days.count == 7 && week.contains(day: "2026-10-27") && !week.contains(day: "2026-10-26"))
         precondition(week.interval.duration == 7 * 86400 + 3600, "Day ranges must respect the DST transition")
+        let keys = week.dayKeys
+        precondition(keys.first == "2026-10-27" && keys.last == "2026-11-02")
+        // The native history can now use a half-open date interval for actual
+        // timestamps, and a captured string range for date-only records.
+        // Match both at every boundary, including the 25-hour DST day.
+        let bounds = week.interval
+        for offset in stride(from: -3600.0, through: bounds.duration + 3600, by: 300) {
+            let stamp = bounds.start.addingTimeInterval(offset)
+            let key = LocalDay.string(stamp, timeZone: calendar.timeZone)
+            precondition(keys.contains(key) == week.contains(day: key))
+            precondition(keys.contains(key) == (stamp >= bounds.start && stamp < bounds.end))
+        }
+        let empty = ReportRange(start: week.end, end: week.start, calendar: calendar).dayKeys
+        precondition(!empty.contains("2026-10-31"), "Reversed raw ranges cannot trap")
+
         let first = calendar.date(byAdding: .day, value: -2, to: t)!
         let custom = ReportRange.make(period: .custom, now: t, customStart: first, customEnd: t, calendar: calendar)
         precondition(custom.count == 3 && custom.days.count == 3 && custom.contains(day: "2026-10-31"))

@@ -80,15 +80,19 @@ struct TaskRows: View {
     }
 
     private var tasks: [FocusTask] {
-        if let day { return state.tasks.filter { $0.plannedDay == LocalDay.string(day) } }
+        if let day {
+            let key = LocalDay.string(day)
+            return state.tasks.filter { $0.plannedDay == key }
+        }
         return state.periodTasks
     }
 
     var body: some View {
-        let open = tasks.filter { !$0.isCompleted }
-        let completed = tasks.filter(\.isCompleted)
+        let visibleTasks = tasks
+        let open = visibleTasks.filter { !$0.isCompleted }
+        let completed = visibleTasks.filter(\.isCompleted)
         VStack(alignment: .leading, spacing: 16) {
-            if tasks.isEmpty {
+            if visibleTasks.isEmpty {
                 WorkspaceEmptyState(title: state.text(day != nil ? "taskNoneToday" : "taskNonePeriod"),
                                     detail: state.text("emptyTasksDetail"), symbol: "checklist", palette: palette, compact: true) {
                     Button { state.newTask(on: day) } label: {
@@ -381,8 +385,11 @@ struct StatisticsView: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
-    private var insights: FocusInsights { state.reportInsights }
     var body: some View {
+        let range = state.reportRange
+        let insights = state.reportInsights(in: range)
+        let total = insights.totalSeconds
+        let taskMetrics = insights.tasks
         VStack(alignment: .leading, spacing: 24) {
             if insights.sessions.isEmpty {
                 let first = !state.sessions.contains { !$0.isManualGoalTime }
@@ -395,9 +402,9 @@ struct StatisticsView: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    metric(title: "focusTime", value: duration(insights.totalSeconds))
+                    metric(title: "focusTime", value: duration(total))
                     metric(title: "completedSessions", value: "\(insights.completedCount)")
-                    metric(title: "activeDays", value: "\(insights.activeDays) / \(state.reportRange.count)")
+                    metric(title: "activeDays", value: "\(insights.activeDays) / \(range.count)")
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     Text(state.text("focusByDay")).font(.system(size: 17, weight: .semibold))
@@ -412,7 +419,7 @@ struct StatisticsView: View {
                     .chartForegroundStyleScale([state.text("completedSessions"): palette.accent,
                                                 state.text("interruptedSessions"): palette.accent.opacity(0.30)])
                     .chartXAxis {
-                        AxisMarks(values: .stride(by: .day, count: state.reportRange.count <= 7 ? 1 : max(1, state.reportRange.count / 6))) {
+                        AxisMarks(values: .stride(by: .day, count: range.count <= 7 ? 1 : max(1, range.count / 6))) {
                             AxisValueLabel(format: .dateTime.locale(state.locale).day().month(.abbreviated))
                         }
                     }
@@ -422,10 +429,10 @@ struct StatisticsView: View {
                     Text(state.text("insightsMethod")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }.padding(20).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
                     .overlay(RoundedRectangle(cornerRadius: palette.radius(20)).strokeBorder(palette.border))
-                if !insights.tasks.isEmpty {
+                if !taskMetrics.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(state.text("desktopPlannerFocusBreakdown")).font(.system(size: 17, weight: .semibold))
-                        ForEach(Array(insights.tasks.prefix(5))) { task in
+                        ForEach(Array(taskMetrics.prefix(5))) { task in
                             VStack(spacing: 8) {
                                 HStack {
                                     Text(task.title ?? state.text("workspaceFreeFocus")).lineLimit(1)
@@ -435,13 +442,13 @@ struct StatisticsView: View {
                                 GeometryReader { geometry in
                                     Capsule().fill(palette.accent.opacity(0.08))
                                     Capsule().fill(palette.accent.opacity(0.7))
-                                        .frame(width: geometry.size.width * (insights.totalSeconds > 0 ? task.seconds / insights.totalSeconds : 0))
+                                        .frame(width: geometry.size.width * (total > 0 ? task.seconds / total : 0))
                                 }.frame(height: 5)
                             }
                         }
                     }.padding(20).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
                 }
-                SessionHistoryView(state: state)
+                SessionHistoryView(state: state, sessions: Array(insights.sessions.reversed()))
             }
         }
     }
@@ -461,9 +468,9 @@ struct StatisticsView: View {
 
 struct SessionHistoryView: View {
     @ObservedObject var state: AppState
-    private var sessions: [FocusSession] { state.periodSessions.reversed() }
+    let sessions: [FocusSession]
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        LazyVStack(alignment: .leading, spacing: 20) {
             Text(state.text("sessionHistory")).font(.title2)
             if sessions.isEmpty { Text(state.text("noSessions")).foregroundStyle(.secondary) }
             ForEach(sessions) { session in
@@ -1237,7 +1244,10 @@ struct TaskTimeEditor: View {
 struct FocusTodaySummary: View {
     @ObservedObject var state: AppState
     @PlannerState<Bool> private var expanded = false
-    private var sessions: [FocusSession] { state.focusTimelineSessions.filter { $0.localDay == LocalDay.string(Date()) } }
+    private var sessions: [FocusSession] {
+        let today = LocalDay.string(Date())
+        return state.focusTimelineSessions.filter { $0.localDay == today }
+    }
     var body: some View {
         let entries = sessions
         VStack(alignment: .leading, spacing: 14) {
