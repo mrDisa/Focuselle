@@ -253,6 +253,7 @@ struct WorkspaceView: View {
                         .background(palette.accent, in: palette.actionShape)
                 }.buttonStyle(.plain).disabled(!state.storageReady)
                     .help(state.text(state.transportTitle)).accessibilityLabel(state.text(state.transportTitle))
+                    .disabled(!state.canToggleTimer)
             } else {
                 Button(state.text("openFocusSession")) { state.screen = .focus }
                     .buttonStyle(WorkspaceActionStyle(palette: palette))

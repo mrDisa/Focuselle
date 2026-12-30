@@ -122,6 +122,9 @@ import Combine
         let activity=Pastime(id:"menu-motion-test",category:"work",minutes:1,energy:1,resource:"",name:"Test",detail:nil)
         let activeStart=Date().addingTimeInterval(-15)
         state.day.active=DayEntry(item:activity,start:activeStart,end:activeStart.addingTimeInterval(60))
+        precondition(!state.canToggleTimer,"A calendar activity disables the idle Pomodoro transport")
+        state.toggleTimer()
+        precondition(!state.timer.isRunning)
         try await Task.sleep(for:.milliseconds(450))
         precondition(animated.isFocusMark && animated.focusFraction>0.25,"Timed activities use the same live icon")
         state.day.active=nil

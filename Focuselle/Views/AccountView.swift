@@ -1237,6 +1237,13 @@ struct ProfileMenuContent: View {
         .onTapGesture {} // clicks on identity/header stay inside the card
         .shadow(color: .black.opacity(palette.dark ? 0.30 : 0.12), radius: 12, x: 0, y: 4)
         .onAppear { focusedEntry = .profile }
+        .onMoveCommand { direction in
+            switch direction {
+            case .up, .down:
+                focusedEntry = focusedEntry == .profile ? .general : .profile
+            default: break
+            }
+        }
         .accessibilityElement(children: .contain)
     }
 }

@@ -3,11 +3,16 @@ import UniformTypeIdentifiers
 
 extension AppState {
     func transferPlan(importing: Bool) {
+        guard canTransferPlan else{return}
+        let workspace=proWorkspaceGeneration
         let panel = importing ? NSOpenPanel() : NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.message = text("planScope")
         if !importing { panel.nameFieldStringValue = "Focuselle-plan.json" }
-        guard panel.runModal() == .OK, let url = panel.url, !dayError else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard canContinuePlanTransfer(workspace:workspace) else {
+            activityLaunchNotice = .init(key:"daySlotChanged");return
+        }
         do {
             if importing {
                 let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -16,7 +21,7 @@ extension AppState {
                     throw CocoaError(.fileReadTooLarge)
                 }
                 let transfer = try SharedPlan.read(Data(contentsOf: url))
-                try confirmImport(transfer)
+                try confirmImport(transfer,workspace:workspace)
             } else {
                 let data = try SharedPlan.export(from: day, today: LocalDay.string(.now))
                 try data.write(to: url, options: .atomic)
@@ -36,11 +41,15 @@ extension AppState {
         }
     }
 
-    private func confirmImport(_ transfer: SharedPlan) throws {
+    private func confirmImport(_ transfer: SharedPlan,workspace:UUID) throws {
+        guard canContinuePlanTransfer(workspace:workspace) else{return}
         var preview = try transfer.preview(for: day, catalog: catalog, today: LocalDay.string(.now))
-        while !dayError {
+        while canContinuePlanTransfer(workspace:workspace) {
             let alert = planImportAlert(preview)
-            guard alert.runModal() == .alertFirstButtonReturn, !preview.additions.isEmpty, !dayError else { return }
+            guard alert.runModal() == .alertFirstButtonReturn, !preview.additions.isEmpty else { return }
+            guard canContinuePlanTransfer(workspace:workspace) else {
+                activityLaunchNotice = .init(key:"daySlotChanged");return
+            }
             // The modal event loop allows a timer to finish or the local day to change.
             // Reconfirm a changed selection and always keep the latest history and active session.
             let latest = try transfer.preview(for: day, catalog: catalog, today: LocalDay.string(.now))
@@ -48,8 +57,9 @@ extension AppState {
                 preview = latest
                 continue
             }
-            day = latest.applying(to: day)
-            if dayError { throw CocoaError(.fileWriteUnknown) }
+            guard commitCalendarEdit(latest.applying(to:day),workspace:workspace) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
             return
         }
     }

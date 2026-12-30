@@ -47,12 +47,15 @@ struct FirstLaunchTests {
             let state = launch()
             await state.account.restore()
             precondition(state.showsInitialAccountAuth && state.showsOnboarding && !state.dayError)
+            precondition(!state.canNavigateWorkspace && !state.canTransferPlan && !state.canRequestNewActivity)
+            precondition(!state.canContinuePlanTransfer(workspace:state.proWorkspaceGeneration))
         }
         do {
             let state = launch()
             precondition(state.showsInitialAccountAuth)
             state.finishAccountAuth(initial: true)
             precondition(!state.showsInitialAccountAuth && state.showsOnboarding)
+            precondition(!state.canNavigateWorkspace && !state.canTransferPlan)
         }
         let goalID: String
         let legacyItem: Pastime
@@ -74,6 +77,12 @@ struct FirstLaunchTests {
             draft.advance()
             precondition(state.finishOnboarding(draft, now: now))
             precondition(!state.showsOnboarding && state.goals.map(\.id) == [goalID])
+            precondition(state.canNavigateWorkspace && state.canTransferPlan && state.canRequestNewActivity)
+            precondition(state.canContinuePlanTransfer(workspace:state.proWorkspaceGeneration))
+            precondition(!state.canContinuePlanTransfer(workspace:UUID()))
+            state.openAccountAuth()
+            precondition(!state.canNavigateWorkspace && !state.canTransferPlan && !state.canRequestNewActivity)
+            state.finishAccountAuth(initial:false)
             let plans = state.day.plans(on: now)
             precondition(plans.count == 1 && state.recordPlannedActivity(plans[0], minutes: 12, now: now))
         }

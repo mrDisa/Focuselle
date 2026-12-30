@@ -205,8 +205,14 @@ final class AppState: ObservableObject {
     @Published private(set) var catalogFocusRequest = 0
     @Published private(set) var plannerCreateRequested = false
 
-    var canRequestNewActivity:Bool {
-        storageReady && !dayError && !showsOnboarding && !showsAccountAuth && !showsInitialAccountAuth
+    var canNavigateWorkspace:Bool {
+        !showsOnboarding && !showsAccountAuth && !showsInitialAccountAuth
+    }
+    var canTransferPlan:Bool {canNavigateWorkspace && !dayError}
+    var canRequestNewActivity:Bool {storageReady && canTransferPlan}
+
+    func canContinuePlanTransfer(workspace:UUID)->Bool {
+        canTransferPlan && workspace==proWorkspaceGeneration
     }
 
     /// Cmd-N has a predictable target: the selected current/future calendar
@@ -706,8 +712,16 @@ final class AppState: ObservableObject {
     var dayTasks: [FocusTask] { tasks.filter { $0.plannedDay == selectedDay } }
     var storageReady: Bool { controller != nil && storageError == nil }
 
+    /// All timer transports, including the native menu command, share the
+    /// same eligibility. A running/paused session can still be controlled
+    /// during account UI, but a new session cannot bypass onboarding or an activity.
+    var canToggleTimer:Bool {
+        storageReady && (hasOpenInterval || (day.active==nil && canNavigateWorkspace)) &&
+            (timer.remaining>0 || (autoAdvance && hasOpenInterval))
+    }
+
     func toggleTimer() {
-        guard storageReady, day.active == nil || hasOpenInterval else { return }
+        guard canToggleTimer else { return }
         perform {
             lastFinishedFocus = nil
             let previousPhase = controller?.timer.phase

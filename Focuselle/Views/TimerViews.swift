@@ -424,7 +424,7 @@ struct TimerTransport: View {
             Button { state.toggleTimer() } label: {
                 actionLabel(state.text(state.transportTitle), icon: state.timer.isRunning ? "pause.fill" : "play.fill")
             }.buttonStyle(transportStyle(emphasized: true))
-                .disabled(!state.storageReady)
+                .disabled(!state.canToggleTimer)
         }
         if state.hasOpenInterval {
             Button { state.finishInterval() } label: {
@@ -443,8 +443,9 @@ struct MenuTimerView: View {
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     var body: some View {
         VStack(spacing: 9) {
-            if let active=state.day.active {
-                Text(state.title(active.item)).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+            if !state.hasOpenInterval,let active=state.day.active {
+                Text(state.title(active.item)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .lineLimit(2).multilineTextAlignment(.center).help(state.title(active.item))
                 TimelineView(.periodic(from:.now,by:1)) {tick in
                     let countdown=ActivityCountdown(end:active.end,now:tick.date)
                     Text(countdown.digits).font(.system(size:32,weight:.medium)).monospacedDigit()
@@ -452,6 +453,7 @@ struct MenuTimerView: View {
                 }
                 Button {state.finishActivity()} label:{Label(state.text("activityFinishAction"),systemImage:"checkmark")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+                    .disabled(state.dayError)
             } else {
             Text(state.text(state.timer.remaining == 0 ? "completed" : (state.hasOpenInterval ? state.intervalStatus : state.phaseTitle)))
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)

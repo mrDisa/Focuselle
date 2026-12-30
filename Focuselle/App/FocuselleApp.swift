@@ -89,15 +89,15 @@ struct FocuselleApp: App {
                     .disabled(!state.canRequestNewActivity)
                 Divider()
                 Button(state.text("planImport") + "…") { state.transferPlan(importing: true) }
-                    .disabled(state.dayError || state.showsOnboarding)
+                    .disabled(!state.canTransferPlan)
                 Button(state.text("planExport") + "…") { state.transferPlan(importing: false) }
-                    .disabled(state.dayError || state.showsOnboarding)
+                    .disabled(!state.canTransferPlan)
             }
             CommandGroup(after: .appInfo) {
                 UpdateCheckButton(state: state, updates: state.updates)
             }
             CommandMenu(state.text("navigation")) {
-                if !state.showsOnboarding && !state.showsInitialAccountAuth && !state.showsAccountAuth {
+                if state.canNavigateWorkspace {
                     ForEach(Screen.navigation) { screen in
                         Button(state.text(screen.titleKey)) {
                             if screen == .planner { state.openPlanner() }
@@ -113,6 +113,7 @@ struct FocuselleApp: App {
                         .keyboardShortcut("p", modifiers: [.command, .shift])
                     Button(state.text(state.transportTitle)) { state.toggleTimer() }
                         .keyboardShortcut("s", modifiers: [.command, .shift])
+                        .disabled(!state.canToggleTimer)
                 }
             }
             CommandGroup(replacing: .appSettings) {
@@ -120,7 +121,7 @@ struct FocuselleApp: App {
                     state.openSettings()
                     revealMainWindow()
                 }.keyboardShortcut(KeyEquivalent(Screen.settings.shortcutKey), modifiers: .command)
-                    .disabled(state.showsOnboarding)
+                    .disabled(!state.canNavigateWorkspace)
             }
         }
 
