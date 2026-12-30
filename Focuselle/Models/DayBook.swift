@@ -47,6 +47,7 @@ struct ActivityPlan: Codable, Identifiable, Equatable {
     // contributes a completed plan to statistics.
     var review: PlanReview? = nil
     var isOpen: Bool { completedAt == nil && review == nil }
+    var isDone: Bool { review.map { $0.outcome == .done } ?? (completedAt != nil) }
 
     func elapsed(at now: Date) -> Bool {
         let today = LocalDay.string(now)
@@ -727,5 +728,64 @@ struct SharedPlan: Codable {
 
     private static func validID(_ value: String) -> Bool {
         value.utf8.count <= 128 && value.wholeMatch(of: #/[a-zA-Z0-9_-]+/#) != nil
+    }
+}
+
+/// Elapsed time is the union of recorded intervals. Duration-only records
+/// have no reliable position on the timeline and are shown separately.
+struct TodayTimeSummary {
+    let measured: TimeInterval
+    let manual: TimeInterval
+    let legacy: TimeInterval
+    let overlap: TimeInterval
+    let planned: Int
+    let completed: Int
+    let count: Int
+    let partial: Int
+    let skipped: Int
+
+    init(book: DayBook, sessions: [FocusSession], activity: [GoalActivitySegment],
+         now: Date, calendar: Calendar = .current) {
+        let start = calendar.startOfDay(for: now)
+        let range = DateInterval(start: start, end: now)
+        let key = LocalDay.string(now, timeZone: calendar.timeZone)
+        let plans = (book.activityPlans ?? []).filter { $0.day == key }
+        planned = plans.reduce(0) { $0 + ((1...1440).contains($1.item.minutes) ? $1.item.minutes : 0) }
+        // Explicit reviews are authoritative. Legacy completions have only
+        // completedAt. A skipped/partial review never counts as done.
+        completed = plans.filter(\.isDone).count
+        partial = plans.filter { $0.review?.outcome == .partial }.count
+        skipped = plans.filter { $0.review?.outcome == .skipped }.count
+        count = plans.count
+        var spans = [FocusSpan]()
+        var logged = 0.0, historical = 0.0
+        var entries = Set<String>(), seen = Set<String>()
+        func add(_ from: Date, _ to: Date) {
+            guard from < now, to > start, to > from else { return }
+            spans.append(FocusSpan(start: max(from, start), end: min(to, now)))
+        }
+        for entry in book.history where entries.insert(entry.id).inserted {
+            if entry.loggedMinutes != nil {
+                if entry.start >= start && entry.start <= now { logged += entry.duration }
+            } else { add(entry.start, entry.end) }
+        }
+        if let active = book.active, !entries.contains(active.id) { add(active.start, active.end) }
+        for session in sessions where seen.insert(session.id).inserted {
+            // goalProgressSessions can contain synthetic mirrors of DayEntry.
+            if session.isRecordedActivityTime || session.id.hasPrefix("activity-") { continue }
+            if session.isManual {
+                if session.localDay == key { logged += session.focusSeconds }
+                continue
+            }
+            if let exact = session.focusSpans {
+                for span in exact { add(span.start, span.end) }
+                if session.localDay == key { historical += session.legacyFocusSeconds ?? 0 }
+            } else if session.localDay == key { historical += session.focusSeconds }
+        }
+        for segment in activity { add(segment.start, segment.end) }
+        measured = FocusSpan.unionSeconds(spans, within: range)
+        overlap = max(0, spans.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) } - measured)
+        manual = logged
+        legacy = historical
     }
 }

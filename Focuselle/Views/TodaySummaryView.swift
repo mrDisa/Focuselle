@@ -1,58 +1,5 @@
 import SwiftUI
 
-/// Elapsed time is the union of recorded intervals. Duration-only records
-/// have no reliable position on the timeline and are shown separately.
-struct TodayTimeSummary {
-    let measured: TimeInterval
-    let manual: TimeInterval
-    let legacy: TimeInterval
-    let overlap: TimeInterval
-    let planned: Int
-    let completed: Int
-    let count: Int
-
-    init(book: DayBook, sessions: [FocusSession], activity: [GoalActivitySegment],
-         now: Date, calendar: Calendar = .current) {
-        let start = calendar.startOfDay(for: now)
-        let range = DateInterval(start: start, end: now)
-        let key = LocalDay.string(now, timeZone: calendar.timeZone)
-        let plans = (book.activityPlans ?? []).filter { $0.day == key }
-        planned = plans.reduce(0) { $0 + $1.item.minutes }
-        completed = plans.filter { $0.completedAt != nil }.count
-        count = plans.count
-        var spans = [FocusSpan]()
-        var logged = 0.0, historical = 0.0
-        var entries = Set<String>(), seen = Set<String>()
-        func add(_ from: Date, _ to: Date) {
-            guard from < now, to > start, to > from else { return }
-            spans.append(FocusSpan(start: max(from, start), end: min(to, now)))
-        }
-        for entry in book.history where entries.insert(entry.id).inserted {
-            if entry.loggedMinutes != nil {
-                if entry.start >= start && entry.start <= now { logged += entry.duration }
-            } else { add(entry.start, entry.end) }
-        }
-        if let active = book.active, !entries.contains(active.id) { add(active.start, active.end) }
-        for session in sessions where seen.insert(session.id).inserted {
-            // goalProgressSessions can contain synthetic mirrors of DayEntry.
-            if session.isRecordedActivityTime || session.id.hasPrefix("activity-") { continue }
-            if session.isManual {
-                if session.localDay == key { logged += session.focusSeconds }
-                continue
-            }
-            if let exact = session.focusSpans {
-                for span in exact { add(span.start, span.end) }
-                if session.localDay == key { historical += session.legacyFocusSeconds ?? 0 }
-            } else if session.localDay == key { historical += session.focusSeconds }
-        }
-        for segment in activity { add(segment.start, segment.end) }
-        measured = FocusSpan.unionSeconds(spans, within: range)
-        overlap = max(0, spans.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) } - measured)
-        manual = logged
-        legacy = historical
-    }
-}
-
 private typealias SummaryReviewState<T> = SwiftUI.State<T>
 struct TodaySummaryView: View {
     @SummaryReviewState private var reviewRoute: EveningReviewRoute?
@@ -84,6 +31,16 @@ struct TodaySummaryView: View {
                         Text(ru ? "Готово \(time.completed) из \(time.count)" : "\(time.completed) of \(time.count) done")
                             .font(.subheadline).foregroundStyle(palette.secondary)
                     }
+                }
+                if time.partial > 0 || time.skipped > 0 {
+                    HStack(spacing: 12) {
+                        if time.partial > 0 {
+                            Label(ru ? "Частично · \(time.partial)" : "Partial · \(time.partial)", systemImage: "circle.lefthalf.filled")
+                        }
+                        if time.skipped > 0 {
+                            Label(ru ? "Пропущено · \(time.skipped)" : "Skipped · \(time.skipped)", systemImage: "minus.circle")
+                        }
+                    }.font(.caption).foregroundStyle(palette.secondary)
                 }
                 let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
                 let todayCount = state.day.pendingReview(on: now, now: now).count

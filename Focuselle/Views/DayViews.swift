@@ -847,7 +847,7 @@ struct TodayView: View {
 
     private func dayIndicator(_ agenda: DayAgenda, now: Date) -> some View {
         let count = agenda.plans.count
-        let done = agenda.plans.filter { $0.completedAt != nil }.count
+        let done = agenda.plans.filter(\.isDone).count
         let minute = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
         return TodayIndicator(palette: palette,
                               label: state.text(count == 0 ? "now" : "dayDone"),
@@ -857,7 +857,6 @@ struct TodayView: View {
     }
 
     private func summaryLine(_ agenda: DayAgenda, records: [DayEntry], focus: Double, now: Date) -> some View {
-        let actual = records.reduce(0.0) { $0 + $1.duration }
         let items = Group {
             if !wide && !agenda.plans.isEmpty {
                 HStack(spacing: 8) {
@@ -868,7 +867,7 @@ struct TodayView: View {
             if !records.isEmpty {
                 Button { showingRecords.toggle() } label: {
                     HStack(spacing: 6) {
-                        Text(state.text("library") + " · " + state.actualActivityTime(actual))
+                        Text((state.language == "ru" ? "Записи" : "Records") + " · \(records.count)")
                         Image(systemName: showingRecords ? "chevron.up" : "chevron.down").font(.caption)
                     }
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))

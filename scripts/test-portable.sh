@@ -17,4 +17,21 @@ if [[ "$(uname -s)" == Darwin ]]; then compiler=(xcrun swiftc); else compiler=("
     Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
     Tests/ReportRangeTests.swift -o .build/ReportRangeTests
 .build/ReportRangeTests
+# Calendar/history and Pro engines also compile without SwiftUI or AppKit.
+model=Focuselle/Models
+calendar_sources=("$model/FocusTimer.swift" "$model/Records.swift" "$model/DayBook.swift" "$model/ProTemplates.swift")
+for suite in DayBookTests TodayTimeSummaryModelTests ProTemplatesTests; do
+    "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+        "${calendar_sources[@]}" "Tests/$suite.swift" -o ".build/$suite"
+    ".build/$suite"
+done
+"${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    "${calendar_sources[@]}" "$model/ProAnalytics.swift" Tests/ProAnalyticsTests.swift -o .build/ProAnalyticsTests
+.build/ProAnalyticsTests
+"${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    "$model/ProPlanner.swift" Tests/ProPlannerTests.swift -o .build/ProPlannerTests
+.build/ProPlannerTests Tests/ProPlannerFixtures.json
+"${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    "$model/DistractionAdvisor.swift" "$model/ActivityLedger.swift" "$model/ProProtection.swift" Tests/ProProtectionTests.swift -o .build/ProProtectionTests
+.build/ProProtectionTests
 node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs

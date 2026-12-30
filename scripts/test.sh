@@ -24,6 +24,10 @@ xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift Focuselle/Models/DayBook.swift Focuselle/Models/ProTemplates.swift \
     Tests/DayBookTests.swift -o .build/DayBookTests
 .build/DayBookTests
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift Focuselle/Models/DayBook.swift Focuselle/Models/ProTemplates.swift \
+    Tests/TodayTimeSummaryModelTests.swift -o .build/TodayTimeSummaryModelTests
+.build/TodayTimeSummaryModelTests
 xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Focuselle/Models/Records.swift \
     Focuselle/Models/SessionController.swift Focuselle/Storage/Database.swift \
