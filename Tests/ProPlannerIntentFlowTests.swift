@@ -115,6 +115,35 @@ import SwiftUI
             precondition(blue<8,"System blue leaked into expanded Pro settings: \(blue)")
             expandedWindow.orderOut(nil)
         }
+        // A user sees a real daily proposal without opening the Pro panel.
+        state.proSheet=nil
+        state.screen = .home
+        var daily=state.day
+        daily.dayEndMinutes=18*60
+        let habit=Pastime(id:"fixture-daily-habit",category:"learn",minutes:20,energy:0,resource:"paper",name:"Чтение")
+        daily.own.append(habit);daily.setHabit(habit.id,enabled:true)
+        precondition(state.commitCalendarEdit(daily,workspace:state.proWorkspaceGeneration))
+        let before=state.day.plans(on:today)
+        let dailyDraft=try state.buildProPlan(date:today,budget:nil,energy:nil,adaptive:false,now:now)
+        precondition(dailyDraft.proposal.blocks.contains{$0.candidateID=="0-habit-"+habit.id})
+        for dark in [false,true] {
+            let palette=FocusPalette(phase:.focus,dark:dark)
+            let size=CGSize(width:520,height:340)
+            let view=ProDailyAssistant(state:state,palette:palette,now:now).padding(16).background(palette.background)
+            let host=NSHostingView(rootView:view.environment(\.colorScheme,dark ? .dark : .light).frame(width:size.width,height:size.height))
+            let window=NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+            window.contentView=host
+            window.setFrameOrigin(NSPoint(x:-10000,y:-10000))
+            window.orderFront(nil)
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for:.milliseconds(500))
+            guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else {throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:image)
+            try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("daily-assistant-\(dark ? "dark":"light").png"))
+            precondition(state.day.plans(on:today)==before,"Daily proposal must not write calendar")
+            window.orderOut(nil)
+        }
         print("PASS native intent: goal already met, explicit unmarked transfer and flexible activities, overload, deferred work retained, fixed appointments preserved, stale plan rejected, SwiftUI rendered")
     }
 }

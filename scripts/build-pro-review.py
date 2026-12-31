@@ -89,10 +89,12 @@ private final class ProReviewRejectNetwork: URLProtocol {
         let montage=Pastime(id:"review-montage",category:"work",minutes:60,energy:1,resource:"screen",name:"Монтаж ролика")
         let study=Pastime(id:"review-english",category:"learn",minutes:45,energy:1,resource:"screen",name:"Разобрать английский")
         let meeting=Pastime(id:"review-meeting",category:"social",minutes:60,energy:1,resource:"none",name:"Встреча")
+        let bible=Pastime(id:"review-reading",category:"learn",minutes:20,energy:0,resource:"paper",name:"Чтение книги")
         var book=state.day
-        book.own=[montage,study,meeting]
+        book.own=[montage,study,meeting,bible]
+        book.setHabit(bible.id,enabled:true)
         book.dayEndMinutes=18*60
-        book.goalAssignments=[montage.id:edit.id,study.id:english.id]
+        book.goalAssignments=[montage.id:edit.id,study.id:english.id,bible.id:reading.id]
         book.activityPlans=[ActivityPlan(item:meeting,day:deadline,startMinute:11*60),
                             ActivityPlan(item:montage,day:deadline),ActivityPlan(item:study,day:deadline)]
         for offset in 1...4 {
@@ -102,9 +104,8 @@ private final class ProReviewRejectNetwork: URLProtocol {
         }
         guard state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration) else{return}
     }
-    state.openPlanner()
-    state.plannerDate=target
-    state.openPro(.plan)
+    state.screen = .home
+    state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data("PRO_REVIEW_READY".utf8).write(to:ready,options:.atomic)
 }

@@ -648,6 +648,9 @@ struct TodayView: View {
                     if wide { dayIndicator(agenda, now: now) }
                 }.padding(wide ? 24 : 16).workspacePanel(palette, radius: 20)
                 if let entry = state.lastActivityResult, !busy { activityReceipt(entry) }
+                if state.hasPro && !busy {
+                    ProDailyAssistant(state:state,palette:palette,now:now)
+                }
                 if (!wide && !agenda.plans.isEmpty) || agenda.remaining < 0 || focus > 0 || !records.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         summaryLine(agenda, records: records, focus: focus, now: now)

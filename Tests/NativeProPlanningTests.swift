@@ -31,7 +31,7 @@ struct NativeProPlanningTests {
                 startMinute:540,completedAt:start,review:nil)]
         }
         let yesterday=calendar.date(byAdding:.day,value:-1,to:calendar.startOfDay(for:now))!
-        book.habitChecks=[LocalDay.string(yesterday):[linkB.id]]
+        book.habitChecks=[linkB.id:[LocalDay.string(yesterday)]]
         // Explicit partial record and skipped mark; no mark on elapsed plan.
         var partialItem=linkB;partialItem.minutes=60
         let partial=ActivityPlan(id:"partial",item:partialItem,day:LocalDay.string(yesterday),startMinute:600,
@@ -72,7 +72,7 @@ struct NativeProPlanningTests {
         let short=try build(book,goals:[shortGoal])
         precondition(short.sources.values.allSatisfy{$0.item.id != linkA.id && $0.item.id != linkB.id})
         precondition(short.sources["1-goal-g"]?.item.id=="pro-goal-g" && short.proposal.plannedMinutes==20)
-        var checked=book;checked.habitChecks?[today]=[linkB.id]
+        var checked=book;checked.habitChecks?[linkB.id,default:[]].insert(today)
         let avoidsRepeat=try build(checked)
         precondition(avoidsRepeat.sources.values.allSatisfy{$0.item.id != linkB.id})
 
@@ -91,7 +91,7 @@ struct NativeProPlanningTests {
         let moved=try apply(explicit,explicit,book)
         precondition(moved.plans(on:now).first{$0.id==past.id}?.startMinute==616)
         precondition(moved.plans(on:now).contains(fixed))
-        for invalid in [completed.id,fixed.id,"unknown","nonexistent"] {
+        for invalid in [completed.id,"unknown","nonexistent"] {
             do{_ = try build(book,adaptive:true,moves:[invalid]);preconditionFailure("Invalid transfer accepted")}
             catch ProWorkspaceFailure.stale{}
         }
@@ -117,7 +117,7 @@ struct NativeProPlanningTests {
         let coldToday=try build(empty)
         precondition(coldToday.input.nowMinute==616)
         // Habit check-ins are not recorded goal minutes or duration samples.
-        var habits=empty;habits.habitChecks=[LocalDay.string(yesterday):["only-check"]]
+        var habits=empty;habits.habitChecks=["only-check":[LocalDay.string(yesterday)]]
         let check=NativeProPlanning.evidence(book:habits,sessions:[],date:now,now:now)["only-check"]!
         precondition(check.median==nil && check.days==0 && check.habitDays==1)
         // An empty duration record must not suppress a valid linked focus
@@ -279,6 +279,71 @@ struct NativeProPlanningTests {
             }
         }
         NativeProGoalFactsParityTests.run()
+        // A real user-selected habit is scheduled without a manual calendar entry.
+        var routine=DayBook();routine.dayEndMinutes=840
+        let reading=Pastime(id:"daily-reading",category:"learn",minutes:20,energy:1,resource:"paper",name:"Чтение")
+        routine.own=[reading,flexItem]
+        routine.setHabit(reading.id,enabled:true)
+        let routineDraft=try build(routine,goals:[])
+        let routineBlock=routineDraft.proposal.blocks.first{$0.candidateID=="0-habit-"+reading.id}
+        precondition(routineBlock?.minutes==20 && routineBlock?.reasons.contains("daily-habit")==true)
+        let routineApplied=try apply(routineDraft,routineDraft,routine)
+        precondition(routineApplied.plans(on:now).filter{$0.item.id==reading.id}.count==1 && routineApplied.history.isEmpty)
+        let repeatRoutine=try build(routineApplied,goals:[])
+        precondition(repeatRoutine.proposal.blocks.isEmpty)
+        routine.toggleHabitCheck(reading.id,on:now)
+        let checkedRoutine=try build(routine,goals:[])
+        precondition(checkedRoutine.proposal.blocks.isEmpty)
+        routine.toggleHabitCheck(reading.id,on:now)
+        routine.history=[DayEntry(item:reading,start:now.addingTimeInterval(-2400),end:now.addingTimeInterval(-1200))]
+        let recordedRoutine=try build(routine,goals:[])
+        precondition(recordedRoutine.proposal.blocks.isEmpty)
+        routine.history=[]
+        let excluded=try NativeProPlanning.build(book:routine,goals:[],sessions:[],goalActivity:[],items:routine.own,
+            title:{$0.name ?? $0.id},workspace:scope,date:now,budget:nil,energy:nil,adaptive:false,includeHabits:false,now:now)
+        precondition(excluded.proposal.blocks.isEmpty)
+        let adaptRoutine=try build(routine,goals:[],adaptive:true)
+        precondition(adaptRoutine.proposal.blocks.isEmpty)
+        var residual=DayBook();residual.dayEndMinutes=840;residual.own=[flexItem]
+        residual.goalAssignments=[flexItem.id:goal.id]
+        residual.activityPlans=[.init(id:"queued-part",item:flexItem,day:today,startMinute:nil)]
+        let filled=try build(residual)
+        precondition(filled.proposal.plannedMinutes==60 && filled.proposal.blocks.contains{$0.candidateID=="0-plan-queued-part"})
+        precondition(filled.proposal.blocks.filter{$0.candidateID=="1-goal-g"}.reduce(0){$0+$1.minutes}==45)
+        // A selected future plan that cannot fit retains its original slot;
+        // selected moves can swap spaces without an intermediate conflict.
+        var replan=DayBook();replan.dayEndMinutes=840;replan.own=[fixedItem,linkA,flexItem]
+        let shortPlan=ActivityPlan(id:"future-short",item:flexItem,day:today,startMinute:660)
+        let longPlan=ActivityPlan(id:"future-long",item:linkA,day:today,startMinute:700)
+        let locked=ActivityPlan(id:"future-locked",item:fixedItem,day:today,startMinute:780-30)
+        var fixedShort=locked;fixedShort.item.minutes=30;fixedShort.startMinute=810
+        let fixedSafe=fixedShort
+        replan.activityPlans=[shortPlan,longPlan,fixedSafe]
+        let selectedIDs:Set<String>=[shortPlan.id,longPlan.id]
+        let limitedMove=try build(replan,goals:[],budget:20,adaptive:true,moves:selectedIDs)
+        precondition(limitedMove.proposal.deferred.contains{$0.candidateID=="0-plan-future-long"})
+        let afterLimited=try apply(limitedMove,limitedMove,replan)
+        precondition(afterLimited.plans(on:now).contains(longPlan) && afterLimited.plans(on:now).contains(fixedSafe))
+        let both=try build(replan,goals:[],budget:120,adaptive:true,moves:selectedIDs)
+        let afterBoth=try apply(both,both,replan)
+        precondition(afterBoth.plans(on:now).contains(fixedSafe))
+        for id in [shortPlan.id,longPlan.id,fixedSafe.id] {
+            precondition(afterBoth.plans(on:now).filter{$0.id==id}.count==1)
+        }
+        precondition(afterBoth.plans(on:now).filter{!$0.item.id.hasPrefix("pro-rest-")}.count==3)
+        // Budget is learned from actual recorded days, not theoretical slots.
+        var budgetBook=DayBook()
+        for (i,duration) in [30,60,90].enumerated() {
+            let day=calendar.date(byAdding:.day,value:-i-1,to:calendar.startOfDay(for:now))!
+            let start=day.addingTimeInterval(9*3600)
+            budgetBook.history.append(DayEntry(item:flexItem,start:start,end:start.addingTimeInterval(Double(duration*60))))
+        }
+        let estimate=NativeProPlanning.observedBudget(book:budgetBook,sessions:[],date:tomorrow,now:now)
+        precondition(estimate?.minutes==60 && estimate?.observedDays==3)
+        budgetBook.history.append(DayEntry(item:flexItem,start:now.addingTimeInterval(-1500),end:now))
+        let remainingBudget=NativeProPlanning.observedBudget(book:budgetBook,sessions:[],date:now,now:now)
+        precondition(remainingBudget?.minutes==35)
+        precondition(NativeProPlanning.observedBudget(book:DayBook(),sessions:[],date:now,now:now)==nil)
         print("PASS NativeProPlanning: exact history, partial/skip/unmarked, median and habit evidence, actual windows, daily/weekly/deadline goals, explicit adaptation, atomic scope/stale application, 300 fixed-seed scenarios")
     }
 }

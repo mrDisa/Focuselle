@@ -285,7 +285,7 @@ enum ProPlanner {
             c.completionRate = c.completionRate.map { clamp($0, 0, 100) }
             c.status = c.status?.isEmpty == false ? c.status : "pending"
             c.splittable = c.splittable == true
-            c.intent = ["planned", "missed", "reschedule"].contains(c.intent ?? "") ? c.intent : nil
+            c.intent = ["planned", "missed", "reschedule", "habit"].contains(c.intent ?? "") ? c.intent : nil
             c.goalAction = c.goalAction == true && c.goalID != nil ? true:nil
             candidates.append(c)
         }
@@ -393,7 +393,7 @@ enum ProPlanner {
         }
         // Honor the user’s existing commitments before invented optional work,
         // but do not override the much stronger imminent-deadline score.
-        let intent = ["missed", "reschedule"].contains(c.candidate.intent ?? "") ? 750 : c.candidate.intent == "planned" ? 500 : 0
+        let intent = ["missed", "reschedule"].contains(c.candidate.intent ?? "") ? 750 : c.candidate.intent == "planned" ? 500 : c.candidate.intent == "habit" ? 350 : 0
         return due + p * 300 + behind + history + energyFit + intent + (c.candidate.goalAction == true ? 150:0)
     }
 
@@ -406,6 +406,7 @@ enum ProPlanner {
                                     isSplit: Bool) -> [String] {
         var reasons: [String] = []
         if c.candidate.intent == "planned" { reasons.append("user-planned") }
+        if c.candidate.intent == "habit" { reasons.append("daily-habit") }
         if c.candidate.intent == "missed" { reasons.append("missed-activity") }
         if c.candidate.intent == "reschedule" { reasons.append("selected-reschedule") }
         if (g?.deficit ?? 0) > 0 { reasons.append("goal-behind") }

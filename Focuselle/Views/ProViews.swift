@@ -284,7 +284,7 @@ struct ProHubView: View {
                             if page == .overview || !state.hasPro {overview}
                             else {
                                 switch page {
-                                case .report: ProAnalyticsPanel(state:state,palette:palette)
+                                case .report: ProAnalyticsPanel(state:state,palette:palette,onPlan:{withAnimation(reduceMotion ? nil:.focuselle(0.20)){page = .plan}})
                                 case .protect: ProProtectionView(state:state,tracker:state.activity,palette:palette)
                                 case .templates: ProTemplatesPanel(state:state,palette:palette)
                                 default: overview
@@ -413,6 +413,8 @@ private struct ProPlannerPanel: View {
     var expandControls: Bool = false
     @ProViewState<Int> private var budget = 120
     @ProViewState<Bool> private var limitBudget = false
+    @ProViewState<Bool> private var includeHabits = true
+    @ProViewState<NativeProPlanning.BudgetSuggestion?> private var habitBudgetSuggestion = nil
     @ProViewState<Bool> private var customStart = false
     @ProViewState<Int> private var startMinute = 540
     @ProViewState<Bool> private var requiresStart = false
@@ -434,7 +436,8 @@ private struct ProPlannerPanel: View {
     private func time(_ n:Int)->String{String(format:"%02d:%02d",(n%1440)/60,n%60)}
     private func reason(_ code:String)->String{
         switch code {
-        case "user-planned":return text("Уже в твоём плане","Already on your plan")
+        case "user-planned":return text("Из списка без времени","From unscheduled list")
+        case "daily-habit":return text("Ежедневная привычка","Daily habit")
         case "missed-activity", "selected-reschedule":return text("Выбранный перенос","Selected reschedule")
         case "goal-behind":return text("Вклад в цель","Goal progress")
         case "concrete-goal-action":return text("Связанное занятие","Linked activity")
@@ -451,8 +454,8 @@ private struct ProPlannerPanel: View {
     private var requestedBudget:Int? {limitBudget ? budget:nil}
     private var requestedStart:Int? {customStart ? startMinute:nil}
     private var moveOptions:[ActivityPlan] {
-        guard adaptive,Calendar.current.isDateInToday(date) else{return []}
-        return state.day.pendingReview(on:date,now:Date()).filter{!$0.item.id.hasPrefix("pro-rest-")}
+        guard adaptive else{return []}
+        return NativeProPlanning.movablePlans(book:state.day,date:date,now:Date())
     }
     private func calculate(){
         calculationTask?.cancel();calculationTask=nil;calculating=false
@@ -468,7 +471,7 @@ private struct ProPlannerPanel: View {
         do {
             let previous=draft?.proposal
             let next=try state.buildProPlan(date:date,budget:requestedBudget,energy:energy<0 ? nil:energy,
-                adaptive:adaptive,moveIDs:moves,earliest:requestedStart)
+                adaptive:adaptive,includeHabits:includeHabits,moveIDs:moves,earliest:requestedStart)
             unchanged=previous?.blocks == next.proposal.blocks && previous?.deferred == next.proposal.deferred &&
                 previous?.goalProgress == next.proposal.goalProgress
             draft=next
@@ -484,7 +487,7 @@ private struct ProPlannerPanel: View {
     private func calculateIfChanged() {
         guard let draft else{calculate();return}
         if draft.date != date || draft.requestedBudget != requestedBudget ||
-            draft.requestedStart != requestedStart || draft.energy != (energy<0 ? nil:energy) || draft.moveIDs != moves {calculate()}
+            draft.requestedStart != requestedStart || draft.energy != (energy<0 ? nil:energy) || draft.moveIDs != moves || draft.includeHabits != includeHabits {calculate()}
     }
     private func scheduleCalculation() {
         calculationTask?.cancel()
@@ -554,15 +557,19 @@ private struct ProPlannerPanel: View {
             if workspace==nil {
                 workspace=state.proWorkspaceGeneration
                 date=max(state.plannerDate,Calendar.current.startOfDay(for:Date()))
+                habitBudgetSuggestion=NativeProPlanning.observedBudget(book:state.day,sessions:state.sessions,date:date,now:Date())
                 calculate()
             }
         }
         .onChange(of:date){_,_ in
-            moves=[];customStart=false;requiresStart=false;calculateIfChanged()
+            moves=[];customStart=false;requiresStart=false
+            habitBudgetSuggestion=NativeProPlanning.observedBudget(book:state.day,sessions:state.sessions,date:date,now:Date())
+            calculateIfChanged()
         }
         .onChange(of:energy){_,_ in calculateIfChanged()}
         .onChange(of:budget){_,_ in scheduleCalculation()}
         .onChange(of:limitBudget){_,_ in calculateIfChanged()}
+        .onChange(of:includeHabits){_,_ in calculateIfChanged()}
         .onChange(of:customStart){_,_ in calculateIfChanged()}
         .onChange(of:startMinute){_,_ in if !requiresStart {scheduleCalculation()}}
         .onChange(of:moves){_,_ in
@@ -596,16 +603,16 @@ private struct ProPlannerPanel: View {
             }
             if adaptive && !options.isEmpty {
                 VStack(alignment:.leading,spacing:9) {
-                    Text(text("Перенести неотмеченные занятия","Move unmarked activities")).font(.system(size:13,weight:.semibold))
-                    Text(text("Если занятие было выполнено, отметь его в обзоре. Без выбора оно останется на месте.",
-                              "If completed, mark it in the review. Unselected activities stay in place."))
+                    Text(text("Что можно перенести?","What can move?")).font(.system(size:13,weight:.semibold))
+                    Text(text("Выбери только незавершённые или будущие занятия. Остальные останутся на месте. Если новое время не найдётся, старое сохранится.",
+                              "Select only unfinished or upcoming activities. All other times stay fixed. If no new slot fits, the original is kept."))
                         .font(.caption).foregroundStyle(palette.secondary)
                     ForEach(options) {plan in
                         Toggle(isOn:moveBinding(plan.id)) {
                             VStack(alignment:.leading,spacing:3) {
                                 Text(state.title(plan.item)).font(.callout)
                                 if let start=plan.startMinute {
-                                    Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+text("Не отмечено","Unmarked"))
+                                    Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+(plan.elapsed(at:Date()) ? text("Не отмечено","Unmarked"):text("Запланировано","Scheduled")))
                                         .font(.caption).foregroundStyle(palette.secondary)
                                 }
                             }
@@ -628,6 +635,29 @@ private struct ProPlannerPanel: View {
             } else {
                 Text(text("Используем доступные окна, но не заполняем день без необходимости.","Use free windows without filling the day unnecessarily."))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            if let suggestion=habitBudgetSuggestion, (!limitBudget || budget != suggestion.minutes) {
+                Button {
+                    budget=suggestion.minutes;limitBudget=true
+                    calculate()
+                } label: {
+                    HStack(spacing:8) {
+                        Image(systemName:"clock.arrow.circlepath").font(.system(size:14)).foregroundStyle(palette.secondary)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(text("По истории · ","From history · ")+state.actualActivityTime(Double(suggestion.minutes*60)))
+                                .font(.system(size:13,weight:.medium))
+                            Text(text("Ориентир по ","Based on ")+String(suggestion.observedDays)+text(" дням с записями за 14 дней"," logged days in the last 14"))
+                                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
+                        Spacer(minLength:4)
+                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(palette.secondary)
+                    }.padding(8).contentShape(Rectangle())
+                }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                .accessibilityIdentifier("pro.smartPlan.historyBudget")
+            }
+            if !adaptive && !(state.day.habitIDs ?? []).isEmpty {
+                Toggle(text("Добавить ежедневные привычки","Include daily habits"),isOn:$includeHabits)
+                    .toggleStyle(ProToggleStyle(palette:palette))
             }
             Divider()
             ProDisclosure(title:text("Параметры дня","Day preferences"),palette:palette,initiallyExpanded:expandControls) {
@@ -729,7 +759,7 @@ private struct ProPlannerPanel: View {
     private var applicable:Bool {
         guard let draft else{return false}
         return !calculating && state.hasPro && draft.requestedBudget == requestedBudget && draft.requestedStart == requestedStart &&
-            draft.moveIDs == moves && workspace == state.proWorkspaceGeneration && draft.date == date &&
+            draft.moveIDs == moves && draft.includeHabits == includeHabits && workspace == state.proWorkspaceGeneration && draft.date == date &&
             draft.energy == (energy<0 ? nil:energy) && !draft.proposal.blocks.isEmpty && draft.proposal.errors.isEmpty
     }
     private var plannerFooter:some View {
@@ -915,7 +945,7 @@ private struct ProPlannerPanel: View {
             VStack(alignment:.leading,spacing:4) {
                 Text(blockTitle(block,draft:draft)).font(.system(size:14,weight:.semibold))
                 if let id = block.candidateID, let prior = draft.sources[id]?.previousStart {
-                    Text(text("Перенос с ", "Moved from ") + time(prior) + " → " + time(block.startMinute))
+                    Text(prior == block.startMinute ? text("Прежнее время сохранится","Original time stays") : text("Перенос с ", "Moved from ") + time(prior) + " → " + time(block.startMinute))
                         .font(.caption).monospacedDigit()
                 }
                 Text(block.reasons.filter{$0 != "window-fit"}.map(reason).prefix(2).joined(separator:" · "))
@@ -977,6 +1007,7 @@ private struct ProPlannerPanel: View {
 private struct ProAnalyticsPanel:View{
     @ObservedObject var state:AppState
     let palette:FocusPalette
+    let onPlan: () -> Void
     private var ru:Bool{state.language=="ru"}
     private func text(_ r:String,_ e:String)->String{ru ? r:e}
     private func localDate(_ day: String) -> String {
@@ -1001,6 +1032,7 @@ private struct ProAnalyticsPanel:View{
                     Text(text("Запланировано · ","Planned · ")+minutes(report.current.plannedMinutes)).font(.callout).foregroundStyle(palette.secondary)
                     if let delta=report.changePercent{Text(String(format:"%+.0f%%",delta)+" "+text("к предыдущей неделе","vs previous week")).font(.caption)}
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(18).workspacePanel(palette,radius:16)
+                weeklyNextStep(report)
                 let maxValue=max(1,report.days.map{max($0.actualMinutes,$0.plannedMinutes)}.max() ?? 1)
                 HStack(alignment:.bottom,spacing:12){
                     ForEach(report.days){d in
@@ -1048,6 +1080,27 @@ private struct ProAnalyticsPanel:View{
             }
         }
     }
+    @ViewBuilder private func weeklyNextStep(_ report:ProAnalyticsReport)->some View {
+        let ordered=report.goals.filter{$0.targetMinutes>$0.actualMinutes}.sorted{
+            ($0.targetMinutes-$0.actualMinutes)>($1.targetMinutes-$1.actualMinutes)
+        }
+        if let goal=ordered.first,report.current.activeDays>=3 {
+            VStack(alignment:.leading,spacing:10) {
+                Label(text("Следующий шаг","Next step"),systemImage:"target")
+                    .font(.system(size:13,weight:.medium)).foregroundStyle(palette.secondary)
+                Text(text("Выделить время на «","Make time for “")+goal.title+text("»","”"))
+                    .font(.system(size:18,weight:.medium))
+                Text(text("За этот период учтено ","Logged this period: ")+minutes(goal.actualMinutes) +
+                    text(" из цели "," of ")+minutes(goal.targetMinutes)+text(". Можно начать с ближайшего свободного окна."," . Start with the next free window."))
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                Button(text("Составить план","Plan my day")){
+                    state.plannerDate = .now
+                    onPlan()
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(16).workspacePanel(palette,radius:16)
+        }
+    }
+
     private func observationText(_ o:ProAnalyticsObservation)->String? {
         switch o.code {
         case "reviewSkipped":return text("Пропущено по отметке · ","Marked skipped · ")+String(o.count)
