@@ -172,11 +172,63 @@ import SwiftUI
         try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
         precondition(AccountSyncMock.rows.values.flatMap{$0.values}.filter{$0.kind == .plan}.count == 1)
         precondition(state.day.plans(on:day) == [plan])
+        try await verifyCalendarProtection(state,tracker:tracker,plan:plan,date:day)
         await state.account.logout()
         try await PlanNavigationTests.wait { !state.accountSyncEnabled }
-        precondition(state.day.plans(on:day).isEmpty)
+        precondition(state.day.scheduledPlans.isEmpty && state.day.history.isEmpty && !state.hasPro)
         print("PASS mock network outage, local edit, reconnect, single remote plan, guest isolation")
     }
+    /// One plan, three consumers: Today, scheduled protection and the
+    /// persisted time report. No real foreground app or browser is sampled.
+    static func verifyCalendarProtection(_ state:AppState,tracker:ActivityTracker,plan:ActivityPlan,date:Date) async throws {
+        let calendar=Calendar.current
+        let tomorrow=calendar.date(byAdding:.day,value:1,to:date)!
+        func moment(_ day:Date,_ hour:Int)->Date {
+            calendar.date(bySettingHour:hour,minute:5,second:0,of:day)!
+        }
+        let oldStart=moment(date,10),newStart=moment(tomorrow,10)
+        let workspace=state.proWorkspaceGeneration
+        precondition(!state.hasPro && state.scheduledProtectionWindows(on:date).isEmpty)
+        PlanMock.status = .active
+        defer {PlanMock.status = .free}
+        await state.refreshProEntitlement(force:true)
+        precondition(state.hasPro && tracker.updateProProtection(accountID:SupabaseAuthMock.id) {
+            $0.work.setActivation(.calendar)
+            $0.work.applications=["dev.focuselle.fixture.Distraction"]
+        })
+        precondition(tracker.calendarWindows(at:oldStart).isEmpty)
+        tracker.trackingChanged=nil
+        tracker.browserSnapshot=nil
+        tracker.start()
+        defer {tracker.pause()}
+        func ids(_ now:Date)->[String] {tracker.calendarWindows(at:now).map(\.planID)}
+        precondition(ids(oldStart)==[plan.id] && ids(newStart).isEmpty)
+        var moved=plan
+        moved.day=LocalDay.string(tomorrow)
+        precondition(state.saveCalendarPlan(moved,replacing:plan,dayLimit:1440,workspace:workspace,now:moment(date,9)))
+        precondition(ids(oldStart).isEmpty && ids(newStart)==[plan.id])
+        precondition(!state.setTodaySkipped(moved,skipped:true,workspace:workspace,now:newStart))
+        let after=moment(tomorrow,11)
+        precondition(state.setTodaySkipped(moved,skipped:true,workspace:workspace,now:after))
+        precondition(ids(newStart).isEmpty)
+        let skipped=state.day.plans(on:tomorrow).first!
+        precondition(skipped.review?.outcome == .skipped && state.day.history.isEmpty)
+        precondition(!state.setTodaySkipped(skipped,skipped:false,workspace:UUID(),now:after))
+        precondition(state.setTodaySkipped(skipped,skipped:false,workspace:workspace,now:after))
+        precondition(ids(newStart)==[plan.id] && ids(after).isEmpty)
+        precondition(!state.setTodaySkipped(skipped,skipped:false,workspace:workspace,now:after))
+        let result=ProAnalytics.report(dayBook:state.day,goals:[],sessions:state.sessions,endingAt:tomorrow,
+                                       dayCount:2,currentDate:after)
+        precondition(result.current.plannedMinutes==25 && result.current.actualMinutes==0 && result.current.totalPlans==1)
+        PlanMock.status = .revoked
+        await state.refreshProEntitlement(force:true)
+        precondition(!state.hasPro && ids(newStart).isEmpty && state.day.plans(on:tomorrow)==[moved])
+        state.syncAccountNow()
+        try await PlanNavigationTests.wait {state.accountSyncStatus == .synced}
+        precondition(AccountSyncMock.rows.values.flatMap{$0.values}.filter{$0.kind == .plan}.count == 1)
+        print("PASS calendar move, skip and undo invalidate protection windows, no artificial fact, revocation keeps plan")
+    }
+
     static func render(_ state:AppState,_ output:URL,_ now:Date) async throws {
         for dark in [false,true] {
             let theme = dark ? "dark":"light"
