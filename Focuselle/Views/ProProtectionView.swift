@@ -77,20 +77,10 @@ struct ProProtectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 22, weight: .medium))
-                    .frame(width: 42, height: 42)
-                    .background(palette.selected, in: RoundedRectangle(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(text("Профили защиты", "Focus protection")).font(.system(size: 18, weight: .semibold))
-                    Text(text("Ограничения включаются только во время выбранного занятия или фокус-сессии.", "Restrictions apply only during an active activity or a running focus session."))
-                        .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 4)
-                Text("PRO").font(.system(size: 10, weight: .bold)).kerning(1.0)
-                    .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(palette.accent, in: Capsule()).foregroundStyle(palette.buttonInk)
+            VStack(alignment:.leading,spacing:6) {
+                Text(text("Защита фокуса","Focus protection")).font(.system(size:28,weight:.medium))
+                Text(text("Ограничения включаются только во время выбранного занятия или фокус-сессии.","Restrictions apply only during an active activity or a running focus session."))
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
             HStack(spacing: 7) {
                 if let active = tracker.proProtectionActiveMode {
@@ -179,7 +169,7 @@ struct ProProtectionView: View {
                 HStack(spacing: 8) {
                     TextField("com.example.app", text: $appID).textFieldStyle(.roundedBorder).accessibilityLabel(text("ID приложения", "Application ID"))
                         .onSubmit { addApp(appID) }
-                    Button(text("Добавить ID", "Add ID")) { addApp(appID) }.disabled(appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(text("Добавить ID", "Add ID")) { addApp(appID) }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30)).disabled(appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 Divider()
                 HStack {
@@ -202,7 +192,7 @@ struct ProProtectionView: View {
                 HStack(spacing: 8) {
                     TextField("youtube.com", text: $domain).textFieldStyle(.roundedBorder).accessibilityLabel(text("Домен сайта", "Website domain"))
                         .onSubmit(addWebsite)
-                    Button(text("Добавить", "Add"), action: addWebsite).disabled(domain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(text("Добавить", "Add"), action: addWebsite).buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30)).disabled(domain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if !issue.isEmpty { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true) }
             }.disabled(!editable)
