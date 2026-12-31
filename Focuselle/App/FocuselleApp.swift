@@ -487,9 +487,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var appearanceObservation: NSKeyValueObservation?
     private var dockIcons: [String: NSImage] = [:]
     private var notificationAction: ((String, String?) -> Void)?
-    private var calendarNotificationAction: ((String, CalendarReminderRoute) -> Void)?
+    private var calendarNotificationAction: ((String, CalendarReminderRoute) async -> Void)?
     private var calendarNotificationCurrent: ((CalendarReminderRoute) -> Bool)?
     private var reminderWakeObservers: [NSObjectProtocol] = []
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Notification actions can cold-launch the app; install the delegate
+        // before any windows appear, not only after the first view is shown.
+        if Bundle.main.bundleIdentifier == "dev.focuselle.local" { UNUserNotificationCenter.current().delegate = self }
+    }
     func configureNotifications(state: AppState, open: @escaping () -> Void) {
         state.activity.showLimitShield = { [weak self, weak state] id in
             guard let self, let state else { return }
@@ -538,7 +543,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         calendarNotificationCurrent = { [weak state] route in state?.calendarReminders.accepts(route) ?? false }
         calendarNotificationAction = { [weak state] action, route in
             guard let state, state.calendarReminders.accepts(route) else { return }
-            if action == CalendarReminderPlanner.snooze { state.calendarReminders.snooze(route) }
+            if action == CalendarReminderPlanner.snooze {
+                state.calendarReminders.snooze(route)
+                await state.calendarReminders.settle()
+            }
             else if action == UNNotificationDefaultActionIdentifier, let plan = state.day.scheduledPlans.first(where: { $0.id == route.planID }),
                     let date = LocalDay.date(plan.day) {
                 state.openPlanner(); state.plannerDate = date; state.highlightedPlanID = plan.id; open()
@@ -575,10 +583,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let content = response.notification.request.content
         if content.categoryIdentifier == CalendarReminderPlanner.category {
             let action = response.actionIdentifier
-            if let route = CalendarReminderRoute(content.userInfo) {
-                Task { @MainActor [weak self] in self?.calendarNotificationAction?(action, route) }
+            guard let route = CalendarReminderRoute(content.userInfo) else { completionHandler(); return }
+            Task { @MainActor [weak self] in
+                // A cold launch may still be restoring the account-local calendar.
+                // Never route using an unrelated workspace during that brief load.
+                for _ in 0..<24 {
+                    if self?.calendarNotificationCurrent?(route) == true, let handler = self?.calendarNotificationAction {
+                        await handler(action, route); break
+                    }
+                    if self == nil { break }
+                    try? await Task.sleep(nanoseconds: 125_000_000)
+                }
+                completionHandler()
             }
-            completionHandler(); return
+            return
         }
         guard [ActivityNotification.category, ActivityNotification.limitCategory, ActivityNotification.testCategory].contains(content.categoryIdentifier) else {
             completionHandler(); return

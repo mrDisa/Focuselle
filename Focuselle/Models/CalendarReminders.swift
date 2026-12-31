@@ -202,6 +202,7 @@ final class CalendarReminderController: ObservableObject {
     private var revision = 0
     private var worker: Task<Void, Never>?
     private var asksPermission = false
+    private var clearDeliveredNames = false
     private let now: () -> Date
     private let calendar: () -> Calendar
     private var preferenceKey: String { "calendarReminders.v1." + scope }
@@ -242,7 +243,11 @@ final class CalendarReminderController: ObservableObject {
         asksPermission = true; refresh()
     }
     func chooseNameVisibility(_ reveal: Bool) {
-        preferences.revealNames = reveal; persist(); refresh()
+        preferences.revealNames = reveal
+        // When the user hides activity names, clear calendar banners already
+        // delivered to Notification Center as well as replacing pending ones.
+        if !reveal { clearDeliveredNames = true }
+        persist(); refresh()
     }
     func override(for id: String) -> CalendarReminderLead? { preferences.overrides[id] }
     func setOverride(_ lead: CalendarReminderLead?, for id: String) {
@@ -305,7 +310,8 @@ final class CalendarReminderController: ObservableObject {
             let desired = CalendarReminderPlanner.pending(all, now: now()).filter { !delivered.contains($0.id) }
             let desiredIDs = Set(desired.map(\.id))
             client.removePending(Array(existing.keys.filter { !desiredIDs.contains($0) }))
-            client.removeDelivered(Array(delivered.subtracting(validIDs)))
+            client.removeDelivered(Array(clearDeliveredNames ? delivered : delivered.subtracting(validIDs)))
+            clearDeliveredNames = false
             var count = 0, failed = false
             for spec in desired {
                 guard token == revision else { break }
