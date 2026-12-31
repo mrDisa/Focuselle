@@ -731,7 +731,7 @@ struct TodayView: View {
                 if wide {
                     Label(state.language=="ru" ? "Итоги дня":"Day summary",systemImage:"chart.bar.xaxis")
                 } else {Image(systemName:"chart.bar.xaxis").font(.system(size:16))}
-            }.buttonStyle(WorkspaceActionStyle(palette:palette))
+            }.buttonStyle(WorkspaceActionStyle(palette: palette, compact: !wide))
              .accessibilityLabel(state.language=="ru" ? "Итоги дня":"Day summary")
              .help(state.language=="ru" ? "Итоги дня":"Day summary")
              .disabled(state.dayError || !state.storageReady)
@@ -741,7 +741,7 @@ struct TodayView: View {
                 } else {
                     Image(systemName: "square.and.pencil").font(.system(size: 16))
                 }
-            }.buttonStyle(WorkspaceActionStyle(palette: palette))
+            }.buttonStyle(WorkspaceActionStyle(palette: palette, compact: !wide))
                 .accessibilityLabel(state.text("offPlanLog")).help(state.text("offPlanLog"))
                 .disabled(state.dayError)
             if showPlan {
@@ -750,7 +750,7 @@ struct TodayView: View {
                         Label(state.text("desktopTodayEditPlan"), systemImage: "calendar").fixedSize()
                         Image(systemName: "calendar").font(.system(size: 16))
                     }
-                }.buttonStyle(WorkspaceActionStyle(palette: palette))
+                }.buttonStyle(WorkspaceActionStyle(palette: palette, compact: !wide))
                     .accessibilityLabel(state.text("desktopTodayEditPlan")).help(state.text("desktopTodayEditPlan"))
             }
         }
