@@ -7,7 +7,10 @@ struct FocusTimer: Equatable {
         var transitionCueName:String { self == .focus ? "Focuselle-Return":"Focuselle-Rest" }
         // Existing macOS alert effects, played from the operating system,
         // never copied into or distributed with the application.
-        var systemTransitionCueName:String { self == .focus ? "Hero":"Glass" }
+        // The native signals are deliberately the same glass strike, with
+        // a slightly quicker return cue. The system audio stays on the Mac.
+        var systemTransitionCueName:String { "Glass" }
+        var systemTransitionCueRate:Float { self == .focus ? 1.12 : 1.0 }
     }
     static let maximumDuration:TimeInterval=24*60*60
     static func displaySeconds(_ remaining:TimeInterval)->Int {

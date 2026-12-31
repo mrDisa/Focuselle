@@ -69,7 +69,7 @@ struct FocusPalette {
         case .classic:
             return Color(hex: dark ? 0x101112 : 0xF5F6F3)
         case .midnight:
-            return Color(hex: dark ? 0x0D1117 : 0xF6F8FA)
+            return Color(hex: dark ? 0x010409 : 0xF6F8FA)
         }
     }
 
@@ -80,14 +80,15 @@ struct FocusPalette {
         case .classic:
             return Color(hex: dark ? 0x191B1C : 0xEEF0EB)
         case .midnight:
-            return Color(hex: dark ? 0x161B22 : 0xFFFFFF)
+            return Color(hex: dark ? 0x0D1117 : 0xFFFFFF)
         }
     }
 
     var navigationBackground: Color {
         switch style {
         case .focuselle: return Color(hex: dark ? 0x090909 : 0xEBEBEB)
-        case .classic, .midnight: return background
+        case .classic: return background
+        case .midnight: return Color(hex: dark ? 0x0D1117 : 0xF6F8FA)
         }
     }
 
@@ -112,15 +113,17 @@ struct FocusPalette {
     }
 
     var secondary: Color {
-        isClassic ? Color(hex: dark ? 0xB5B5B5 : 0x525252) : Color(hex: dark ? 0xB7BAB8 : 0x545956)
+        if style == .midnight { return Color(hex: dark ? 0x9CA7B3 : 0x57606A) }
+        return isClassic ? Color(hex: dark ? 0xB5B5B5 : 0x525252) : Color(hex: dark ? 0xB7BAB8 : 0x545956)
     }
     var muted: Color {
-        isClassic ? Color(hex: dark ? 0x999999 : 0x606060) : Color(hex: dark ? 0xA1A6A3 : 0x646964)
+        if style == .midnight { return Color(hex: dark ? 0x84909D : 0x59636E) }
+        return isClassic ? Color(hex: dark ? 0x999999 : 0x606060) : Color(hex: dark ? 0xA1A6A3 : 0x646964)
     }
-    var elevated: Color { ink.opacity(0.06) }
-    var selected: Color { accent.opacity(0.12) }
-    var hover: Color { ink.opacity(0.05) }
-    var success: Color { accent }
+    var elevated: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.06) }
+    var selected: Color { style == .midnight && dark ? Color(hex:0x21262D) : accent.opacity(0.12) }
+    var hover: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.05) }
+    var success: Color { style == .midnight ? Color(hex:dark ? 0x3FB950 : 0x1A7F37) : accent }
     var warning: Color { Color(hex: dark ? 0xF2C680 : 0x895617) }
     var error: Color { Color(hex: dark ? 0xFFABA7 : 0xAE3530) }
     func radius(_ original: CGFloat) -> CGFloat { isClassic ? original : min(original, 12) }

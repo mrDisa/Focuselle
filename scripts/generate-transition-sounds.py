@@ -59,5 +59,6 @@ def cue(name, frequency, duration, body_decay, peak, seed):
     print(f"{name}: {n/RATE:.2f} s, peak {20*math.log10(peak):.1f} dBFS, RMS {20*math.log10(rms):.1f} dBFS")
 
 OUT.mkdir(parents=True, exist_ok=True)
-cue("Focuselle-Return", frequency=610, duration=1.38, body_decay=0.36, peak=0.24, seed=172)
+# Return is the same bell and decay as Rest, raised slightly (two semitones).
+cue("Focuselle-Return", frequency=493.88, duration=1.50, body_decay=0.41, peak=0.23, seed=291)
 cue("Focuselle-Rest", frequency=440, duration=1.50, body_decay=0.41, peak=0.23, seed=291)

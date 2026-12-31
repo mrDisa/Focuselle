@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import Combine
 
@@ -290,6 +291,7 @@ final class AppState: ObservableObject {
     private var modifierMonitor: Any?
     private var resignObserver: NSObjectProtocol?
     private var transitionSound: NSSound?
+    private var nativeTransitionPlayer:AVAudioPlayer?
     private var automaticGoalSelection = true
 
     @Published private(set) var proEntitlement: ProEntitlement?
@@ -994,11 +996,20 @@ final class AppState: ObservableObject {
     }
 
     func previewTransitionSound(for phase: FocusTimer.Phase) {
-        transitionSound?.stop()
+        transitionSound?.stop();transitionSound=nil
+        nativeTransitionPlayer?.stop();nativeTransitionPlayer=nil
+        if systemTransitionSounds {
+            let nativeURL=URL(fileURLWithPath:"/System/Library/Sounds").appendingPathComponent(phase.systemTransitionCueName+".aiff")
+            if let player=try? AVAudioPlayer(contentsOf:nativeURL) {
+                player.enableRate=true
+                player.rate=phase.systemTransitionCueRate
+                nativeTransitionPlayer=player
+                if player.play(){return}
+                nativeTransitionPlayer=nil
+            }
+        }
         let url=resourceBundle.url(forResource:phase.transitionCueName,withExtension:"wav",subdirectory:"Sounds")
-        let custom=url.flatMap { NSSound(contentsOf:$0,byReference:false) }
-        let nativeURL=URL(fileURLWithPath:"/System/Library/Sounds").appendingPathComponent(phase.systemTransitionCueName+".aiff")
-        transitionSound=systemTransitionSounds ? (NSSound(contentsOf:nativeURL,byReference:true) ?? custom):custom
+        transitionSound=url.flatMap{NSSound(contentsOf:$0,byReference:false)}
         transitionSound?.play()
     }
 

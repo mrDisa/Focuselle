@@ -44,6 +44,12 @@ struct AppearanceTests {
                     precondition(contrast(colors.buttonInk, colors.accent) >= 4.5)
                     precondition(contrast(colors.secondary, colors.background) >= 4.5)
                     precondition(contrast(colors.muted, colors.background) >= 4.5)
+                    if style == .midnight && dark {
+                        precondition(matches(colors.background,0x010409) && matches(colors.panel,0x0D1117))
+                        precondition(matches(colors.navigationBackground,0x0D1117) && matches(colors.elevated,0x161B22))
+                        precondition(contrast(colors.secondary,colors.panel)>=4.5 && contrast(colors.muted,colors.panel)>=4.5)
+                        precondition(contrast(colors.buttonInk,colors.accent)>=4.5)
+                    }
                 }
             }
             let reference = FocusPalette(phase: .focus, dark: dark, style: .classic)
@@ -166,7 +172,7 @@ struct AppearanceTests {
         precondition(reopened.day.interests == ["fun"] && reopened.day.resources == ["screen"])
         precondition(reopened.day.window == 360)
         precondition(reopened.visualStyle == .midnight && reopened.timerFace == .minimal, "Retain Midnight and independent timer face")
-        precondition(matches(FocusPalette(phase: .focus, dark: true, style: .midnight).background, 0x0D1117))
+        precondition(matches(FocusPalette(phase: .focus, dark: true, style: .midnight).background, 0x010409))
         state.saveCustomPreset(work: 42, rest: 7)
         let custom = state.presets.first { $0.focusMinutes == 42 && $0.shortBreakMinutes == 7 }!
         state.saveCustomPreset(work: 43, rest: 8, editingID: custom.id)
