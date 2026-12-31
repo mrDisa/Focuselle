@@ -67,6 +67,25 @@ import SwiftUI
         state.progressSection = .activities
         state.selectReportPeriod(.sevenDays)
         try await renderProgress(state,output)
+        // The export uses the exact selected report and protects spreadsheet
+        // formulas in names; it never includes raw app identifiers or account IDs.
+        let range=state.reportRange
+        let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,
+            endingAt:range.end,dayCount:range.count,calendar:range.calendar)
+        let allocation=ProAnalytics.activityAllocation(dayBook:state.day,goals:state.goals,sessions:state.sessions,
+            endingAt:range.end,dayCount:range.count,calendar:range.calendar)
+        let snapshot=ProgressInsight(report:report,pending:[:],allocation:allocation)
+        let exported=ProPeriodCSV.make(insight:snapshot,byGoal:false,russian:true){_ in "=1+1"}
+        precondition(exported.prefix(3)==Data([0xEF,0xBB,0xBF]))
+        let exportedText=String(decoding:exported,as:UTF8.self)
+        precondition(exportedText.contains("'=1+1") && exportedText.contains("Учтено, мин")
+            && exportedText.contains(report.startDay) && !exportedText.contains("focuselle-test@example.invalid"))
+        let goalsCSV=ProPeriodCSV.make(insight:snapshot,byGoal:true,russian:true){_ in "unused"}
+        let goalsText=String(decoding:goalsCSV,as:UTF8.self)
+        precondition(goalsText.contains("Английский") && goalsText.contains("не складывать с занятиями")
+            && !goalsText.contains("unused"))
+        try exported.write(to:output.appendingPathComponent("export-fixture.csv"),options:.atomic)
+        print("PASS local allocation CSV: UTF-8, range, formula-safe names, separate goal rows")
         try await renderContext(state,output,goal:goal,item:item)
         let estimate=AdvancedPlanningInsights.make(book:state.day,sessions:state.sessions,goals:state.goals,
             activity:state.goalActivity,now:Date()).estimate!

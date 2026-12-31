@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 private typealias InsightState<T> = SwiftUI.State<T>
 
@@ -238,6 +240,7 @@ struct ProPeriodAllocationCard:View {
     let palette:FocusPalette
     let insight:ProgressInsight
     @InsightState private var byGoal=false
+    @InsightState private var exportFailed=false
     private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
     private func time(_ value:Double)->String {state.actualActivityTime(max(0,value)*60)}
     private var scale:Double {
@@ -248,7 +251,17 @@ struct ProPeriodAllocationCard:View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
                 Text(t("Куда ушло время","Where your time went")).font(.headline)
-                Spacer();ProBadge(palette:palette)
+                Spacer()
+                ProBadge(palette:palette)
+                Button(action:export) {
+                    Image(systemName:"square.and.arrow.down").font(.system(size:15,weight:.medium))
+                        .frame(width:30,height:30)
+                        .background(palette.elevated,in:RoundedRectangle(cornerRadius:8))
+                }.buttonStyle(.plain)
+                 .help(t("Сохранить отчёт CSV","Save CSV report"))
+                 .accessibilityLabel(t("Сохранить отчёт CSV","Save CSV report"))
+                 .accessibilityIdentifier("progress.pro.export")
+                 .disabled(!state.hasPro || (byGoal ? insight.report.goals.isEmpty : insight.allocation?.rows.isEmpty != false))
             }
             HStack(spacing:6) {
                 segment(t("Занятия","Activities"),false)
@@ -280,6 +293,27 @@ struct ProPeriodAllocationCard:View {
             if insight.report.includesPartialDay {Text(t("Текущий день ещё не завершён.","Today is not complete yet.")).font(.caption).foregroundStyle(palette.secondary)}
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
           .accessibilityIdentifier("progress.pro.allocation")
+          .alert(t("Не удалось сохранить отчёт","Could not save report"),isPresented:$exportFailed) {
+              Button("OK",role:.cancel){}
+          }
+    }
+
+    private func export() {
+        guard state.hasPro else{return}
+        let generation=state.proWorkspaceGeneration
+        // Capture the exact report being read, not current live state after
+        // the user has spent time in a file picker.
+        let russian=state.language=="ru"
+        let snapshot=ProPeriodCSV.make(insight:insight,byGoal:byGoal,russian:russian) { row in
+            row.item.map{state.title($0)} ?? row.title ?? t("Фокус без занятия","Unassigned focus")
+        }
+        let panel=NSSavePanel()
+        panel.allowedContentTypes=[.commaSeparatedText]
+        panel.nameFieldStringValue="Focuselle-"+(byGoal ? "goals-":"activities-")+insight.report.startDay+"-"+insight.report.endDay+".csv"
+        guard panel.runModal() == .OK,let url=panel.url,
+              state.hasPro,state.proWorkspaceGeneration==generation else{return}
+        do {try snapshot.write(to:url,options:.atomic)}
+        catch {exportFailed=true}
     }
     private func segment(_ title:String,_ goal:Bool)->some View {
         Button {withAnimation(.focuselle(0.16)){byGoal=goal}} label:{
@@ -324,5 +358,56 @@ struct ProPeriodAllocationCard:View {
             }.font(.caption).foregroundStyle(palette.secondary)
             if let detail {Text(detail).font(.caption).foregroundStyle(palette.secondary)}
         }.padding(.vertical,4)
+    }
+}
+
+
+/// A local report of precisely the selected analytics table. Goals and
+/// activities are exported separately because goal totals can overlap activity
+/// data and include passive app accrual. Never export account IDs or raw apps.
+enum ProPeriodCSV {
+    static func make(insight:ProgressInsight,byGoal:Bool,russian:Bool,title:(ProActivityAllocation.Row)->String)->Data {
+        let report=insight.report
+        func tr(_ ru:String,_ en:String)->String{russian ? ru:en}
+        func minutes(_ n:Double)->String{String(format:"%.2f",locale:Locale(identifier:"en_US_POSIX"),max(0,n))}
+        var lines:[[String]]=[
+            [tr("Начало","Start"),tr("Конец","End"),tr("День ещё идёт","Partial day"),tr("Занятие или цель","Activity or goal"),
+             byGoal ? tr("Текущая норма, мин","Current target (min)"):tr("План, мин","Planned (min)"),
+             tr("Учтено, мин","Recorded (min)"),tr("Предыдущий период, мин","Previous period (min)"),
+             tr("Из них автоучёт, мин","Automatic (min)"),tr("Примечание","Note")]
+        ]
+        let partial=report.includesPartialDay ? tr("Да","Yes"):tr("Нет","No")
+        let prefix=[report.startDay,report.endDay,partial]
+        func prior(_ value:Double)->String{report.includesPartialDay || value<=0 ? "":minutes(value)}
+        if byGoal {
+            for goal in report.goals.sorted(by:{$0.actualMinutes>$1.actualMinutes}) where goal.actualMinutes>0 || goal.targetMinutes>0 {
+                lines.append(prefix+[goal.title,minutes(goal.targetMinutes),minutes(goal.actualMinutes),prior(goal.previousActualMinutes),
+                    minutes(goal.automaticMinutes),tr("Цели включают автоучёт; не складывать с занятиями","Goals include automatic time; do not sum with activities")])
+            }
+        } else if let allocation=insight.allocation {
+            for row in allocation.rows {
+                lines.append(prefix+[title(row),minutes(row.plannedMinutes),minutes(row.actualMinutes),prior(row.previousMinutes),"",""])
+            }
+            // Explicitly show unclear attribution, not imaginary activities.
+            if allocation.ambiguousMinutes>0 {
+                lines.append(prefix+[tr("Не распределено","Unassigned"),"",minutes(allocation.ambiguousMinutes),"","",
+                    tr("Пересечение разных занятий","Overlapping activity attribution")])
+            }
+            if allocation.unplacedMinutes>0 {
+                lines.append(prefix+[tr("Без точного интервала","Without exact interval"),"","","","",
+                    minutes(allocation.unplacedMinutes)+tr(" мин уже входит в учтённое время; не складывать повторно"," min already included in recorded time; do not sum again")])
+            }
+        }
+        let csv=lines.map{$0.map(quoted).joined(separator:",")}.joined(separator:"\r\n")+"\r\n"
+        return Data([0xEF,0xBB,0xBF])+Data(csv.utf8)
+    }
+
+    private static func quoted(_ original:String)->String {
+        // User-editable names may start with spreadsheet formula operators.
+        let first=original.trimmingCharacters(in:.whitespacesAndNewlines).first
+        let suspicious=first.map{"=+-@".contains($0)} ?? false
+        let leadingControl=original.unicodeScalars.first.map{CharacterSet.controlCharacters.contains($0)} ?? false
+        let value=(suspicious || leadingControl ? "'":"")+original
+        return "\""+value.replacingOccurrences(of:"\"",with:"\"\"")+"\""
     }
 }
