@@ -561,6 +561,12 @@ protocol AccountSessionStore {
 
 struct KeychainAccountSessionStore: AccountSessionStore {
     let namespace: String
+    // Display label only. The project-scoped service and account still select
+    // the same protected Keychain item; no logout or change of permissions.
+    static var displayLabel: String {
+        Locale.preferredLanguages.first?.hasPrefix("ru") == true
+            ? "Focuselle — вход в аккаунт" : "Focuselle — account sign-in"
+    }
 
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -589,10 +595,11 @@ struct KeychainAccountSessionStore: AccountSessionStore {
         var params = query
         let context = LAContext(); context.interactionNotAllowed = true
         params[kSecUseAuthenticationContext as String] = context
-        let attributes = [kSecValueData as String: bytes]
+        let attributes: [String: Any] = [kSecValueData as String: bytes,
+                                         kSecAttrLabel as String: Self.displayLabel]
         var status = SecItemUpdate(params as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
-            params[kSecValueData as String] = bytes
+            params.merge(attributes) { _, value in value }
             status = SecItemAdd(params as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw AccountFailure.secureStore }
