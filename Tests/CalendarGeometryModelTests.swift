@@ -30,6 +30,29 @@ import Foundation
         precondition(PlannerCalendarGeometry.moved(one,in:book,to:yesterday,minute:720,now:now)==nil)
         precondition(PlannerCalendarGeometry.moved(one,in:book,to:today,minute:600,now:now)==nil)
         precondition(PlannerCalendarGeometry.moved(one,in:book,to:today,minute:700,now:now)==nil)
+        // The authoritative editor (including Today and file import) must
+        // reject stale local-time destinations, not only drag/drop.
+        let elapsed = ActivityPlan(item:item("elapsed",15),day:key,startMinute:612)
+        let valid = ActivityPlan(item:item("valid",15),day:key,startMinute:613)
+        let pastLoose = ActivityPlan(item:item("past-loose",15),day:LocalDay.string(yesterday))
+        precondition(book.editingFuturePlan(elapsed,replacing:nil,dayLimit:1440,now:now)==nil)
+        precondition(book.editingFuturePlan(pastLoose,replacing:nil,dayLimit:1440,now:now)==nil)
+        precondition(book.editingFuturePlan(valid,replacing:nil,dayLimit:1440,now:now) != nil)
+        // The same old preview must fail once its first minute is in the past.
+        precondition(book.editingFuturePlan(valid,replacing:nil,dayLimit:1440,now:now.addingTimeInterval(31))==nil)
+        var legacy = book
+        var recorded = one; recorded.completedAt = now
+        legacy.activityPlans = [recorded,three]
+        let overlaps = ActivityPlan(item:item("overlap-recorded",15),day:key,startMinute:645)
+        precondition(legacy.editingFuturePlan(overlaps,replacing:nil,dayLimit:1440,now:now)==nil)
+        legacy.activityPlans = [one,three]
+        legacy.history = [DayEntry(item:one.item,start:now,end:now,planID:one.id,loggedMinutes:10)]
+        var movedRecorded = one; movedRecorded.startMinute=720
+        precondition(legacy.editingFuturePlan(movedRecorded,replacing:one,dayLimit:1440,now:now)==nil)
+        let futureLoose=ActivityPlan(item:item("future-loose",15),day:next)
+        precondition(book.editingFuturePlan(futureLoose,replacing:nil,dayLimit:1440,now:now) != nil)
+        precondition(book.activityPlans==[one,three], "Rejected edits and previews do not mutate original data")
+
         let moved=PlannerCalendarGeometry.moved(one,in:book,to:tomorrow,minute:720,now:now)!
         precondition(moved.day==next && moved.startMinute==720)
         let reversal=CalendarMoveUndo(original:one,moved:moved)

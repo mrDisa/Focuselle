@@ -926,9 +926,9 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func saveCalendarPlan(_ proposed:ActivityPlan,replacing expected:ActivityPlan?=nil,
-                          dayLimit:Int?=nil,workspace:UUID)->Bool {
+                          dayLimit:Int?=nil,workspace:UUID,now:Date = .now)->Bool {
         guard workspace==proWorkspaceGeneration,!dayError,
-              let next=day.editingPlan(proposed,replacing:expected,dayLimit:dayLimit) else{return false}
+              let next=day.editingFuturePlan(proposed,replacing:expected,dayLimit:dayLimit,now:now) else{return false}
         return commitCalendarEdit(next,workspace:workspace)
     }
 

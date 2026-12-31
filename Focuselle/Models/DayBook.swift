@@ -366,7 +366,8 @@ struct DayBook: Codable {
     /// permission to overwrite or recreate that plan.
     func canEditPlan(_ proposed:ActivityPlan,replacing expected:ActivityPlan?,dayLimit:Int?=nil)->Bool {
         let existing=(activityPlans ?? []).filter{$0.id==proposed.id}
-        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id else{return false}
+        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id,
+              !hasRecordedPlan(proposed.id) else{return false}
         if let expected {
             guard expected.id==proposed.id,expected.isOpen,existing==[expected] else{return false}
         } else {guard existing.isEmpty else{return false}}
@@ -377,6 +378,27 @@ struct DayBook: Codable {
         guard canEditPlan(proposed,replacing:expected,dayLimit:dayLimit) else{return nil}
         var copy=self
         return copy.savePlan(proposed,dayLimit:dayLimit) ? copy:nil
+    }
+
+    /// Interactive scheduling is different from restoring historical synced
+    /// data. Every editor, including Today and a stale modal, must reject a
+    /// destination that already elapsed or overlaps a recorded/active slot.
+    func canEditFuturePlan(_ proposed: ActivityPlan, replacing expected: ActivityPlan?,
+                           dayLimit: Int? = nil, now: Date) -> Bool {
+        guard let date = LocalDay.date(proposed.day), LocalDay.string(date) == proposed.day,
+              PlannerCalendarGeometry.earliestManualMinute(date: date, now: now) != nil,
+              canEditPlan(proposed, replacing: expected, dayLimit: dayLimit) else { return false }
+        if proposed.startMinute != nil {
+            return PlannerCalendarGeometry.slotAvailable(proposed, in: self, date: date, now: now)
+        }
+        // An undated time on today's day does not claim an elapsed slot.
+        return true
+    }
+
+    func editingFuturePlan(_ proposed: ActivityPlan, replacing expected: ActivityPlan?,
+                           dayLimit: Int? = nil, now: Date) -> DayBook? {
+        guard canEditFuturePlan(proposed, replacing: expected, dayLimit: dayLimit, now: now) else { return nil }
+        return editingPlan(proposed, replacing: expected, dayLimit: dayLimit)
     }
 
     func removingPlan(_ expected: ActivityPlan)->DayBook? {
@@ -510,7 +532,17 @@ struct DayBook: Codable {
                   let day=Calendar.current.dateInterval(of:.day,for:now),
                   let minute=Calendar.current.dateInterval(of:.minute,for:now)?.start
             else{return false}
-            return minute.addingTimeInterval(Double(item.minutes*60))<=day.end
+            let plannedEnd = agenda.start + item.minutes
+            // Two independently synced fixed events can overlap. A timer
+            // for the selected event may never consume a different event's
+            // time, even while the selected event itself still has time left.
+            let conflict = agenda.plans.contains { other in
+                guard other.id != due.id, other.isOpen, let otherStart = other.startMinute else { return false }
+                guard (0..<1440).contains(otherStart), Self.safeItem(other.item),
+                      other.item.minutes <= 1440 - otherStart else { return true }
+                return agenda.start < otherStart + other.item.minutes && otherStart < plannedEnd
+            }
+            return !conflict && minute.addingTimeInterval(Double(item.minutes*60))<=day.end
         }
         return item.minutes<=agenda.freeNow
     }
@@ -773,7 +805,15 @@ struct SharedPlan: Codable {
         }
     }
 
-    func preview(for book: DayBook, catalog: DayCatalog, today: String) throws -> Preview {
+    // A real import captures both the calendar day and the earliest available
+    // minute; the date-only overload is kept for historical fixture replay.
+    func preview(for book: DayBook, catalog: DayCatalog, now: Date) throws -> Preview {
+        let today = LocalDay.string(now)
+        let earliest = PlannerCalendarGeometry.earliestManualMinute(date: now, now: now)
+        return try preview(for: book, catalog: catalog, today: today, earliestTodayMinute: earliest)
+    }
+
+    func preview(for book: DayBook, catalog: DayCatalog, today: String, earliestTodayMinute: Int? = nil) throws -> Preview {
         guard format == "focuselle-plan-1", plans.count <= Self.maxPlans else { throw CocoaError(.fileReadCorruptFile) }
         var preview = Preview()
         var schedule = book
@@ -796,7 +836,8 @@ struct SharedPlan: Codable {
                   categories.contains(item.category), resources.contains(item.resource),
                   item.name.map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? builtIns.contains(item.id)
             else { throw CocoaError(.fileReadCorruptFile) }
-            if !plan.isOpen || plan.day < today {
+            let elapsedToday = plan.day == today && plan.startMinute.map { $0 < (earliestTodayMinute ?? 0) } == true
+            if !plan.isOpen || plan.day < today || elapsedToday {
                 preview.inactive += 1
             } else if ids.contains(plan.id) {
                 preview.duplicates += 1
@@ -1019,7 +1060,7 @@ enum PlannerCalendarGeometry {
               live==original,live.isOpen,book.active?.planID != live.id,
               (0..<1440).contains(minute),live.item.minutes<=1440-minute else {return nil}
         var result=live;result.day=LocalDay.string(date);result.startMinute=minute
-        guard slotAvailable(result,in:book,date:date,now:now) else{return nil}
+        guard book.canEditFuturePlan(result,replacing:live,dayLimit:1440,now:now) else{return nil}
         return result
     }
 }
@@ -1142,8 +1183,7 @@ enum CalendarQuickPlan {
             .sorted{$0.id<$1.id}.first
         var plan=original ?? ActivityPlan(item:item,day:LocalDay.string(date))
         plan.item.minutes=duration;plan.startMinute=start
-        guard PlannerCalendarGeometry.slotAvailable(plan,in:book,date:date,now:now),
-              book.canEditPlan(plan,replacing:original,dayLimit:1440) else{return nil}
+        guard book.canEditFuturePlan(plan,replacing:original,dayLimit:1440,now:now) else{return nil}
         return .init(plan:plan,original:original,newItem:match==nil ? item:nil)
     }
 }

@@ -51,6 +51,18 @@ struct DayBookTests {
         precondition(again.additions.isEmpty && again.newItems.isEmpty)
         let tomorrow = try file.preview(for: book, catalog: catalog, today: "2026-12-29")
         precondition(tomorrow.additions == [flexible])
+        // Real import previews must not resurrect today's elapsed calendar
+        // slots, even if the transfer dialog remains open past a minute.
+        let currentDate = LocalDay.date(today)!
+        let now = Calendar.current.date(bySettingHour:0,minute:0,second:30,of:currentDate)!
+        let livePreview = try file.preview(for: book, catalog: catalog, now: now)
+        precondition(!livePreview.additions.contains(first) && livePreview.additions.contains(second))
+        precondition(livePreview.inactive == 4)
+        let after = Calendar.current.date(bySettingHour:0,minute:25,second:1,of:currentDate)!
+        let laterPreview = try file.preview(for: book, catalog: catalog, now: after)
+        precondition(!laterPreview.additions.contains(second) && laterPreview.additions.contains(flexible))
+        precondition(laterPreview.inactive > livePreview.inactive)
+
         var outbound = merged
         outbound.activityPlans?.append(contentsOf: file.plans.suffix(2))
         let encoded = try SharedPlan.export(from: outbound, today: today)
@@ -149,6 +161,25 @@ struct DayBookTests {
         book.finish(exact)
         precondition(book.history.count==1 && book.activityPlans?.first?.completedAt==exact)
         precondition(!book.beginTodayChoice(short,now:exact,planID:appointment.id),"No replay of completed plan")
+        // The cloud merge deliberately preserves independently scheduled
+        // overlaps, but launching one appointment must not overrun another.
+        let long = Pastime(id:"long",category:"work",minutes:60,energy:1,resource:"none",name:"Long")
+        let current = ActivityPlan(item:long,day:key,startMinute:600)
+        let next = ActivityPlan(item:task,day:key,startMinute:630)
+        var overlap = DayBook(); overlap.activityPlans = [current,next]; overlap.dayEndMinutes = 1080
+        let tenPast = now.addingTimeInterval(10*60)
+        var remaining = long; remaining.minutes = 50
+        precondition(!overlap.canBeginTodayChoice(remaining,now:tenPast,planID:current.id,alignToMinute:true))
+        precondition(!overlap.beginTodayChoice(remaining,now:tenPast,planID:current.id,alignToMinute:true))
+        var fits = long; fits.minutes = 20
+        precondition(overlap.canBeginTodayChoice(fits,now:tenPast,planID:current.id,alignToMinute:true),
+                     "The same appointment may only use time before the next fixed block")
+        let bothDue = now.addingTimeInterval(35*60)
+        var nextRemaining = task; nextRemaining.minutes = 25
+        precondition(!overlap.canBeginTodayChoice(nextRemaining,now:bothDue,planID:next.id,alignToMinute:true),
+                     "An overlapping due event cannot silently displace an existing due event")
+        precondition(overlap.activityPlans == [current,next] && overlap.active == nil)
+
     }
 
     static func testUnmarkedCapacity() {

@@ -488,7 +488,7 @@ private struct TodayGoalsAndHabits: View {
                 let duration = end.map { $0 - agenda.start } ?? plan?.item.minutes ?? item.minutes
                 Button(state.text("activityStartAction") + " · " + state.minutes(duration)) {
                     state.launch(item, from: plan, until: end)
-                }.disabled(state.day.active != nil || state.hasOpenInterval || (current == nil && duration > agenda.freeNow))
+                }.disabled(duration <= 0 || !state.canLaunch(item, from: plan))
                 Button(state.text("desktopHabitRemove")) { state.day.setHabit(item.id, enabled: false) }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 24, height: 28)
@@ -694,9 +694,14 @@ struct TodayView: View {
                         .foregroundStyle(palette.secondary)
                     Text(state.title(due.item)).font(.system(size: 28, weight: .semibold))
                     if let goal = state.goal(for: due.item) { Text(goal.title).foregroundStyle(palette.secondary) }
+                    let canStart = state.canLaunch(due.item, from: due)
+                    if !canStart && !state.dayError {
+                        Text(state.text("activityLaunchUnavailable")).font(.callout)
+                            .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     ViewThatFits(in: .horizontal) {
-                        HStack { dueActions(due, end: end, start: agenda.start) }.fixedSize()
-                        VStack(alignment: .leading) { dueActions(due, end: end, start: agenda.start) }
+                        HStack { dueActions(due, end: end, start: agenda.start, canStart: canStart) }.fixedSize()
+                        VStack(alignment: .leading) { dueActions(due, end: end, start: agenda.start, canStart: canStart) }
                     }
                 } else {
                     let next = agenda.upcoming.first
@@ -740,6 +745,7 @@ struct TodayView: View {
     @ViewBuilder private func freeActions(_ agenda: DayAgenda, _ choice: ActivityPlan?) -> some View {
         if let choice {
             primaryAction("activityStartAction", symbol: "play.fill") { state.launch(choice.item, from: choice) }
+                .disabled(!state.canLaunch(choice.item, from: choice))
             Button(state.text("desktopMVPLog")) { recording = choice }.buttonStyle(WorkspaceActionStyle(palette: palette))
         } else if agenda.plans.isEmpty {
             primaryAction("desktopTodayMakePlan", symbol: "calendar") { state.openTodayPlan() }.disabled(state.dayError)
@@ -754,13 +760,14 @@ struct TodayView: View {
         }
     }
 
-    @ViewBuilder private func dueActions(_ plan: ActivityPlan, end: Int, start: Int) -> some View {
+    @ViewBuilder private func dueActions(_ plan: ActivityPlan, end: Int, start: Int, canStart: Bool) -> some View {
         if end > start {
             Button {
                 state.launch(plan.item, from: plan, until: end)
             } label: {
                 Label(state.text("dayStartUntil") + " " + plannedTime(end), systemImage: "play.fill")
             }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, minimumHeight: 40))
+                .disabled(!canStart).help(canStart ? "" : state.text("activityLaunchUnavailable"))
         }
         Button(state.text("desktopMVPLog")) { recording = plan }.buttonStyle(WorkspaceActionStyle(palette: palette))
         Button(state.text("desktopJourneyMove")) { moving = plan }.buttonStyle(WorkspaceActionStyle(palette: palette))
@@ -2609,7 +2616,7 @@ struct ActivityPlanEditor: View {
             if showsCalendar {
                 VStack(alignment:.leading,spacing:16) {
                     heading(state.text("desktopPlannerDate"))
-                    PlannerCalendar(state: state, selected: date, palette: palette) { day in
+                    PlannerCalendar(state: state, selected: date, palette: palette, earliestDate: Date()) { day in
                         date = day;showsCalendar=false
                     }
                     Button(state.text("back")) { showsCalendar = false }.keyboardShortcut(.cancelAction)
@@ -2639,14 +2646,16 @@ struct ActivityPlanEditor: View {
 
     // The main planner + starts with the time and date, not the catalogue.
     private var chooseSchedule: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let earliest = PlannerCalendarGeometry.earliestManualMinute(date: date, now: Date())
+        let minute = planMinute(time)
+        let past = earliest == nil || (hasTime && (minute ?? 0) < (earliest ?? 1440))
+        return VStack(alignment: .leading, spacing: 14) {
             heading(state.text("desktopPlannerWhen"))
             dateField
             startField
             if hasTime && planMinute(time) == nil {
                 Text(state.text("desktopTimeInvalid")).font(.callout).foregroundStyle(palette.error)
-            } else if manualCalendar && (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) == nil ||
-                (hasTime && (planMinute(time) ?? 0)<(PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) ?? 1440))) {
+            } else if past {
                 Text(state.text("plannerCalendarPastTime")).font(.callout).foregroundStyle(palette.error)
             }
             Divider()
@@ -2661,9 +2670,7 @@ struct ActivityPlanEditor: View {
                     }.fixedSize()
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
                     .keyboardShortcut(.defaultAction)
-                    .disabled(state.dayError || (hasTime && planMinute(time) == nil) || (manualCalendar &&
-                        (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) == nil ||
-                         (hasTime && (planMinute(time) ?? 0)<(PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) ?? 1440)))))
+                    .disabled(state.dayError || (hasTime && minute == nil) || past)
             }
         }
     }
@@ -2770,9 +2777,10 @@ struct ActivityPlanEditor: View {
         let plan = makePlan(item)
         let validMinutes = (1...1440).contains(plan.item.minutes)
         let validTime = !hasTime || plan.startMinute != nil
-        let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date())
-        let pastTime=manualCalendar && (earliest==nil || (hasTime && (plan.startMinute ?? 1440)<(earliest ?? 1440)))
-        let conflicts = pastTime || !state.day.canSchedule(plan,dayLimit:manualCalendar ? 1440:nil) || (manualCalendar && hasTime && !PlannerCalendarGeometry.slotAvailable(plan,in:state.day,date:date,now:Date()))
+        let now = Date()
+        let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:now)
+        let pastTime=earliest==nil || (hasTime && (plan.startMinute ?? 1440)<(earliest ?? 1440))
+        let conflicts = pastTime || !state.day.canEditFuturePlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,now:now)
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.text(moving && existing?.startMinute != nil ? "desktopJourneyMoveTitle" : existing == nil || moving ? "desktopPlannerWhen" : "desktopPlannerEdit"))
@@ -2849,9 +2857,9 @@ struct ActivityPlanEditor: View {
                 .buttonStyle(WorkspaceActionStyle(palette: palette))
         }
         Button(state.text(moving && existing?.startMinute != nil ? "desktopJourneyMove" : existing == nil ? "desktopPlannerConfirmAdd" : "saveItem")) {
-            guard !manualCalendar || (PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) != nil &&
-                (!hasTime || PlannerCalendarGeometry.slotAvailable(plan,in:state.day,date:date,now:Date()))) else{return}
-            if state.saveCalendarPlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,workspace:openedWorkspace) {
+            let now = Date()
+            guard state.day.canEditFuturePlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,now:now) else {commitFailed=true;return}
+            if state.saveCalendarPlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,workspace:openedWorkspace,now:now) {
                 state.plannerDate = date
                 state.highlightedPlanID = plan.id
                 dismiss()

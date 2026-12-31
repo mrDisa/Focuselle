@@ -2308,55 +2308,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Прошедшие дни или выполненные занятия"
+            "value": "Прошедшее время или закрытые занятия"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Past days or completed activities"
+            "value": "Elapsed time or closed activities"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "過去の日付または完了済み"
+            "value": "過ぎた時間または終了したアクティビティ"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "日期已过或已完成"
+            "value": "时间已过或活动已结束"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지난 날짜 또는 완료된 활동"
+            "value": "지난 시간 또는 종료된 활동"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vergangene Tage oder erledigte Aktivitäten"
+            "value": "Vergangene Zeiten oder abgeschlossene Aktivitäten"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jours passés ou activités terminées"
+            "value": "Horaires passés ou activités clôturées"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Días anteriores o actividades completadas"
+            "value": "Horas pasadas o actividades cerradas"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dias anteriores ou atividades concluídas"
+            "value": "Horários passados ou atividades encerradas"
           }
         }
       }

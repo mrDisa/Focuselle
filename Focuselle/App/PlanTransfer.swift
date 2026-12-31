@@ -43,7 +43,7 @@ extension AppState {
 
     private func confirmImport(_ transfer: SharedPlan,workspace:UUID) throws {
         guard canContinuePlanTransfer(workspace:workspace) else{return}
-        var preview = try transfer.preview(for: day, catalog: catalog, today: LocalDay.string(.now))
+        var preview = try transfer.preview(for: day, catalog: catalog, now: .now)
         while canContinuePlanTransfer(workspace:workspace) {
             let alert = planImportAlert(preview)
             guard alert.runModal() == .alertFirstButtonReturn, !preview.additions.isEmpty else { return }
@@ -52,7 +52,7 @@ extension AppState {
             }
             // The modal event loop allows a timer to finish or the local day to change.
             // Reconfirm a changed selection and always keep the latest history and active session.
-            let latest = try transfer.preview(for: day, catalog: catalog, today: LocalDay.string(.now))
+            let latest = try transfer.preview(for: day, catalog: catalog, now: .now)
             if latest != preview {
                 preview = latest
                 continue
