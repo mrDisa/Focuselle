@@ -124,9 +124,14 @@ struct FocusPalette {
     var selected: Color { style == .midnight && dark ? Color(hex:0x21262D) : accent.opacity(0.12) }
     var hover: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.05) }
     var success: Color { style == .midnight ? Color(hex:dark ? 0x3FB950 : 0x1A7F37) : accent }
-    // Discrete semantic intensity, confined to Midnight's contribution charts.
+    // Graph marks use the chosen theme, while text keeps its readable ink.
+    var chartInk: Color { isClassic ? ink : accent }
+    var chartSecondary: Color { isClassic ? secondary : chartInk.opacity(0.55) }
+    // Blue contribution ramp follows Midnight's GitHub-inspired surfaces.
     func midnightContribution(_ level:Int)->Color {
-        let shades:[UInt32]=[0x161B22,0x0E4429,0x006D32,0x26A641,0x39D353]
+        let shades:[UInt32] = dark
+            ? [0x161B22,0x0C2D6B,0x1158A7,0x1F6FEB,0x388BFD]
+            : [0xEAEFF5,0xC8E1FF,0x80B6F4,0x3577C8,0x0969DA]
         return Color(hex:shades[min(shades.count-1,max(0,level))])
     }
     var warning: Color { Color(hex: dark ? 0xF2C680 : 0x895617) }

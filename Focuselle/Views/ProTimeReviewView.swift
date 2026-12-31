@@ -236,7 +236,7 @@ struct ProTimeReviewCard: View {
                     let to=max(x,min(size.width,size.width*b.timeIntervalSince(start)/duration))
                     if to>x {context.fill(Path(CGRect(x:x,y:0,width:to-x,height:size.height)),with:.color(color))}
                 }
-                for row in review.timeline {draw(row.start,row.end,color:palette.secondary.opacity(0.45))}
+                for row in review.timeline {draw(row.start,row.end,color:(palette.isClassic ? palette.secondary.opacity(0.45) : palette.chartSecondary.opacity(0.82)))}
                 for row in open {draw(row.start,row.end,color:palette.accent)}
                 if let selected=inspectedTime,selected>=start,selected<end {
                     let x=max(0,min(size.width-1,size.width*selected.timeIntervalSince(start)/duration))
@@ -269,8 +269,8 @@ struct ProTimeReviewCard: View {
                 .accessibilityIdentifier("progress.apps.timelineDetail")
             }
             ViewThatFits(in:.horizontal) {
-                HStack(spacing:12){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
-                VStack(alignment:.leading,spacing:5){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
+                HStack(spacing:12){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend((palette.isClassic ? palette.secondary.opacity(0.45) : palette.chartSecondary.opacity(0.82)),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
+                VStack(alignment:.leading,spacing:5){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend((palette.isClassic ? palette.secondary.opacity(0.45) : palette.chartSecondary.opacity(0.82)),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
             }
         }
     }
@@ -368,8 +368,8 @@ struct ProAttentionCard: View {
                     GeometryReader {proxy in
                         ZStack(alignment:.leading) {
                             Capsule().fill(palette.elevated)
-                            Capsule().fill(palette.secondary.opacity(0.35)).frame(width:proxy.size.width*min(1,insight.observedSeconds/max(1,insight.focusSeconds)))
-                            Capsule().fill(palette.ink).frame(width:proxy.size.width*min(1,insight.distractingSeconds/max(1,insight.focusSeconds)))
+                            Capsule().fill((palette.isClassic ? palette.secondary.opacity(0.35) : palette.chartSecondary.opacity(0.65))).frame(width:proxy.size.width*min(1,insight.observedSeconds/max(1,insight.focusSeconds)))
+                            Capsule().fill(palette.chartInk).frame(width:proxy.size.width*min(1,insight.distractingSeconds/max(1,insight.focusSeconds)))
                         }
                     }.frame(height:6)
                     ForEach(Array(insight.rows.prefix(4))) {row in

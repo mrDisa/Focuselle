@@ -4286,8 +4286,8 @@ struct DayHistory: View {
                     if total>0 {
                         GeometryReader {proxy in
                             ZStack(alignment:.leading) {
-                                Capsule().fill(palette.ink.opacity(0.24))
-                                Capsule().fill(palette.ink.opacity(0.92)).frame(width:proxy.size.width*plannedTime/total)
+                                Capsule().fill(palette.chartInk.opacity(0.24))
+                                Capsule().fill(palette.chartInk.opacity(0.92)).frame(width:proxy.size.width*plannedTime/total)
                             }
                         }.frame(height:12).accessibilityHidden(true)
                     }
@@ -4329,7 +4329,7 @@ struct DayHistory: View {
     private func originMetric(_ key:String,count:Int,seconds:Double,palette:FocusPalette,strong:Bool)->some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:6) {
-                Circle().fill(palette.ink.opacity(strong ? 0.92:0.24)).frame(width:8,height:8)
+                Circle().fill(palette.chartInk.opacity(strong ? 0.92:0.24)).frame(width:8,height:8)
                 Text(state.text(key)).foregroundStyle(palette.secondary)
                 Text(String(count)).foregroundStyle(palette.muted).monospacedDigit()
             }.font(.caption)
@@ -4385,7 +4385,7 @@ private struct DurationBar: View {
         GeometryReader { proxy in
             ZStack(alignment:.leading) {
                 Capsule().fill(palette.elevated)
-                Capsule().fill(palette.ink.opacity(0.86)).frame(width:proxy.size.width*min(1,max(0,share)))
+                Capsule().fill(palette.chartInk.opacity(0.86)).frame(width:proxy.size.width*min(1,max(0,share)))
             }
         }.frame(height:9).accessibilityHidden(true)
     }

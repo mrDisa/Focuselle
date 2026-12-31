@@ -45,6 +45,8 @@ struct AppearanceTests {
                     precondition(contrast(colors.secondary, colors.background) >= 4.5)
                     precondition(contrast(colors.muted, colors.background) >= 4.5)
                     if style == .midnight && dark {
+                        precondition(matches(colors.midnightContribution(0),0x161B22) && matches(colors.midnightContribution(1),0x0C2D6B) && matches(colors.midnightContribution(4),0x388BFD))
+                        precondition(matches(colors.chartInk,0x58A6FF))
                         precondition(matches(colors.background,0x010409) && matches(colors.panel,0x0D1117))
                         precondition(matches(colors.navigationBackground,0x010409) && matches(colors.elevated,0x161B22) && matches(colors.border,0x21262D))
                         precondition(contrast(colors.secondary,colors.panel)>=4.5 && contrast(colors.muted,colors.panel)>=4.5)
@@ -60,6 +62,7 @@ struct AppearanceTests {
             for phase in [FocusTimer.Phase.focus, .shortBreak, .longBreak] {
                 let paper = FocusPalette(phase: phase, dark: dark, style: .focuselle)
                 precondition(matches(paper.accent, dark ? 0xFFFFFF : 0x111111))
+                precondition(matches(paper.chartInk, dark ? 0xFAFAFA : 0x111111))
                 precondition(matches(paper.panel, dark ? 0x161616 : 0xFFFFFF))
                 precondition(contrast(paper.secondary, paper.panel) >= 4.5)
                 precondition(contrast(paper.muted, paper.panel) >= 4.5)

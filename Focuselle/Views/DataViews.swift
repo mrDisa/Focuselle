@@ -514,7 +514,7 @@ struct StatisticsView: View {
                     ZStack {
                         Circle().strokeBorder(palette.elevated,lineWidth:7)
                         Circle().trim(from:0,to:CGFloat(Double(completed)/Double(total)))
-                            .stroke(palette.ink,style:StrokeStyle(lineWidth:7,lineCap:.round)).rotationEffect(.degrees(-90)).padding(3.5)
+                            .stroke(palette.chartInk,style:StrokeStyle(lineWidth:7,lineCap:.round)).rotationEffect(.degrees(-90)).padding(3.5)
                         Text(String(completed)+"/"+String(total)).font(.system(size:17,weight:.semibold)).monospacedDigit()
                     }.frame(width:76,height:76)
                     VStack(alignment:.leading,spacing:4) {
@@ -807,14 +807,14 @@ private struct GoalWeekView: View {
     }
     private func legend(_ label:String,_ seconds:Double,planned:Bool)->some View {
         HStack(spacing:6) {
-            RoundedRectangle(cornerRadius:2).fill(palette.ink.opacity(planned ? 0.30:0.92)).frame(width:9,height:9)
+            RoundedRectangle(cornerRadius:2).fill(palette.chartInk.opacity(planned ? 0.30:0.92)).frame(width:9,height:9)
             Text(label).foregroundStyle(palette.secondary)
             Spacer(minLength:4)
             Text(state.actualActivityTime(seconds)).fontWeight(.medium).monospacedDigit()
         }.font(.caption)
     }
     private func bar(_ seconds:Double,planned:Bool)->some View {
-        RoundedRectangle(cornerRadius:3).fill(palette.ink.opacity(planned ? 0.30:0.92))
+        RoundedRectangle(cornerRadius:3).fill(palette.chartInk.opacity(planned ? 0.30:0.92))
             .frame(width:11,height:seconds>0 ? max(4,76*seconds/week.peak):2)
     }
     private func description(_ day:GoalWeek.Day)->String {
@@ -845,7 +845,7 @@ private struct GoalActualMeter:View {
                     let scale=max(1,target,actual)
                     ZStack(alignment:.leading) {
                         Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.ink.opacity(0.85)).frame(width:proxy.size.width*actual/scale)
+                        Capsule().fill(palette.chartInk.opacity(0.85)).frame(width:proxy.size.width*actual/scale)
                         Rectangle().fill(palette.secondary).frame(width:1,height:14)
                             .offset(x:max(0,min(proxy.size.width-1,proxy.size.width*target/scale)))
                     }
@@ -1604,7 +1604,7 @@ private struct GoalPlanHistory: View {
 
     private func fill(_ score: Double?) -> Color {
         guard let score else { return palette.ink.opacity(0.025) }
-        if palette.style == .midnight && palette.dark {
+        if palette.style == .midnight {
             return palette.midnightContribution(Int(ceil(min(1,max(0,score))*4)))
         }
         return palette.accent.opacity(score == 0 ? 0.09 : 0.24 + 0.76 * score)
@@ -1767,8 +1767,8 @@ private struct RecordedTimeCard: View {
             if day.actualMinutes>0 {
                 GeometryReader {geo in
                     HStack(spacing:0) {
-                        Rectangle().fill(palette.ink).frame(width:geo.size.width*focus/max(0.000001,day.actualMinutes))
-                        Rectangle().fill(palette.ink.opacity(0.30)).frame(width:geo.size.width*other/max(0.000001,day.actualMinutes))
+                        Rectangle().fill(palette.chartInk).frame(width:geo.size.width*focus/max(0.000001,day.actualMinutes))
+                        Rectangle().fill(palette.chartInk.opacity(0.30)).frame(width:geo.size.width*other/max(0.000001,day.actualMinutes))
                     }.clipShape(Capsule())
                 }.frame(height:10)
             }
@@ -1822,10 +1822,10 @@ private struct RecordedTimeCard: View {
                     let planned=max(0,totals.plannedActualMinutes)
                     let scale=max(1,totals.plannedMinutes,totals.actualMinutes,planned+max(0,totals.unplannedMinutes))
                     VStack(alignment:.leading,spacing:4) {
-                        Capsule().fill(palette.ink.opacity(0.28)).frame(width:proxy.size.width*totals.plannedMinutes/scale,height:7)
+                        Capsule().fill(palette.chartInk.opacity(0.28)).frame(width:proxy.size.width*totals.plannedMinutes/scale,height:7)
                         HStack(spacing:0) {
-                            Capsule().fill(palette.ink.opacity(0.9)).frame(width:proxy.size.width*planned/scale,height:9)
-                            if totals.unplannedMinutes>0 {Capsule().fill(palette.ink.opacity(0.43)).frame(width:proxy.size.width*totals.unplannedMinutes/scale,height:9)}
+                            Capsule().fill(palette.chartInk.opacity(0.9)).frame(width:proxy.size.width*planned/scale,height:9)
+                            if totals.unplannedMinutes>0 {Capsule().fill(palette.chartInk.opacity(0.43)).frame(width:proxy.size.width*totals.unplannedMinutes/scale,height:9)}
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }.frame(height:20)
@@ -1849,7 +1849,7 @@ private struct RecordedTimeCard: View {
             }
         } label:{
             VStack(spacing:6) {
-                RoundedRectangle(cornerRadius:4).fill(selectedDay == nil || selectedDay == day.day ? palette.ink : palette.secondary)
+                RoundedRectangle(cornerRadius:4).fill(selectedDay == nil || selectedDay == day.day ? palette.chartInk : palette.chartSecondary)
                     .frame(width:dense ? 12 : 24,height:day.actualMinutes>0 ? max(4,92*day.actualMinutes/peak):2)
                     .opacity(day.actualMinutes>0 ? 1:0.24)
                     .frame(height:92,alignment:.bottom)

@@ -13,7 +13,7 @@ OUT = ROOT / "Focuselle" / "Resources" / "Sounds"
 RATE = 44100
 TAU = 2 * math.pi
 
-def cue(name, frequency, duration, body_decay, peak, seed):
+def cue(name, frequency, duration, body_decay, peak, seed, softness=1.0):
     rng = random.Random(seed)
     n = round(duration * RATE)
     samples = []
@@ -33,11 +33,11 @@ def cue(name, frequency, duration, body_decay, peak, seed):
     dry = []
     for i in range(n):
         t = i / RATE
-        attack = (1 - math.exp(-t / 0.0045)) ** 2
+        attack = (1 - math.exp(-t / (0.0045 / softness))) ** 2
         noise = 0.88 * noise + 0.12 * rng.uniform(-1, 1)
-        impulse = 0.043 * noise * math.exp(-t / 0.018)
+        impulse = 0.043 * softness * noise * math.exp(-t / 0.018)
         value = sum(
-            amplitude * math.exp(-t / decay) * math.sin(TAU * frequency * ratio * t + phase)
+            amplitude * (softness if ratio > 2 else 1.0) * math.exp(-t / decay) * math.sin(TAU * frequency * ratio * t + phase)
             for ratio, amplitude, decay, phase in modes
         )
         dry.append(attack * (value + impulse))
@@ -59,6 +59,6 @@ def cue(name, frequency, duration, body_decay, peak, seed):
     print(f"{name}: {n/RATE:.2f} s, peak {20*math.log10(peak):.1f} dBFS, RMS {20*math.log10(rms):.1f} dBFS")
 
 OUT.mkdir(parents=True, exist_ok=True)
-# Return is the same bell and decay as Rest, raised slightly (two semitones).
+# Both are the same modal bell, with a gentler and longer rest cue.
 cue("Focuselle-Return", frequency=493.88, duration=1.50, body_decay=0.41, peak=0.23, seed=291)
-cue("Focuselle-Rest", frequency=440, duration=1.50, body_decay=0.41, peak=0.23, seed=291)
+cue("Focuselle-Rest", frequency=440, duration=1.65, body_decay=0.48, peak=0.18, seed=291, softness=0.76)

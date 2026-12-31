@@ -280,8 +280,8 @@ struct ProPeriodAllocationCard:View {
                 }
             } else if let allocation=insight.allocation {
                 HStack(spacing:12) {
-                    Label(t("Факт","Actual"),systemImage:"minus").foregroundStyle(palette.ink)
-                    Label(t("План","Plan"),systemImage:"minus").foregroundStyle(palette.secondary)
+                    Label(t("Факт","Actual"),systemImage:"minus").foregroundStyle(palette.chartInk)
+                    Label(t("План","Plan"),systemImage:"minus").foregroundStyle(palette.chartSecondary)
                 }.font(.caption)
                 if allocation.rows.isEmpty {Text(t("Пока нет записей по занятиям.","No activity records yet.")).font(.callout).foregroundStyle(palette.secondary)}
                 ForEach(Array(allocation.rows.prefix(5))) {row in activityRow(row)}
@@ -344,11 +344,11 @@ struct ProPeriodAllocationCard:View {
                 VStack(alignment:.leading,spacing:3) {
                     ZStack(alignment:.leading) {
                         Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.ink.opacity(0.82)).frame(width:proxy.size.width*actual/scale)
+                        Capsule().fill(palette.chartInk.opacity(0.82)).frame(width:proxy.size.width*actual/scale)
                     }.frame(height:5)
                     ZStack(alignment:.leading) {
                         Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.secondary.opacity(0.55)).frame(width:proxy.size.width*planned/scale)
+                        Capsule().fill(palette.isClassic ? palette.secondary.opacity(0.55) : palette.chartSecondary.opacity(0.85)).frame(width:proxy.size.width*planned/scale)
                     }.frame(height:3)
                 }
             }.frame(height:11)

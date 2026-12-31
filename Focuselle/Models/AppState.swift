@@ -1021,6 +1021,7 @@ final class AppState: ObservableObject {
             if let player=try? AVAudioPlayer(contentsOf:nativeURL) {
                 player.enableRate=true
                 player.rate=phase.systemTransitionCueRate
+                player.volume=phase.systemTransitionCueVolume
                 nativeTransitionPlayer=player
                 if player.play(){return}
                 nativeTransitionPlayer=nil

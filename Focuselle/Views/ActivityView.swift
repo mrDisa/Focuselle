@@ -408,9 +408,9 @@ struct ActivityView: View {
     }
     private func categoryInk(_ category:ActivityCategory)->Color {
         switch category {
-        case .helpful:return palette.ink.opacity(0.92)
-        case .distracting:return palette.ink.opacity(0.52)
-        case .neutral:return palette.ink.opacity(0.28)
+        case .helpful:return palette.chartInk.opacity(0.92)
+        case .distracting:return palette.chartInk.opacity(0.52)
+        case .neutral:return palette.chartInk.opacity(0.28)
         case .unknown:return palette.border
         }
     }

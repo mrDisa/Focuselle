@@ -280,6 +280,18 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-goals.png"))
+    state.progressSection = .focus
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-focus-progress.png"))
+    state.progressSection = .activities
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-activities.png"))
+    state.progressSection = .apps
+    state.selectReportPeriod(.today)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-apps.png"))
+    if isProReview {
+        state.progressSection = .analysis
+        state.selectReportPeriod(.sevenDays)
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-analysis.png"))
+    }
     state.screen = .focus
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-focus.png"))
     var welcome=WelcomeDraft(day:state.day)

@@ -1054,8 +1054,8 @@ struct ProPlannerPanel: View {
                 ZStack(alignment:.leading) {
                     Capsule().fill(palette.ink.opacity(0.09))
                     HStack(spacing:0) {
-                        Rectangle().fill(palette.ink).frame(width:area.size.width*work)
-                        Rectangle().fill(palette.ink.opacity(0.35)).frame(width:area.size.width*rest)
+                        Rectangle().fill(palette.chartInk).frame(width:area.size.width*work)
+                        Rectangle().fill(palette.chartInk.opacity(0.35)).frame(width:area.size.width*rest)
                         Spacer(minLength:0)
                     }.clipShape(Capsule())
                 }
@@ -1086,7 +1086,7 @@ struct ProPlannerPanel: View {
     }
     private func legend(_ title:String,_ value:Int,opacity:Double)->some View {
         HStack(spacing:5) {
-            Circle().fill(palette.ink.opacity(opacity)).frame(width:7,height:7)
+            Circle().fill(palette.chartInk.opacity(opacity)).frame(width:7,height:7)
             Text(title).foregroundStyle(palette.secondary)
             Text(state.actualActivityTime(Double(value*60))).monospacedDigit().fontWeight(.medium)
         }.font(.caption).fixedSize()
@@ -1273,8 +1273,8 @@ struct ProAnalyticsPanel:View{
                     ForEach(report.days){d in
                         VStack(spacing:5){
                             HStack(alignment:.bottom,spacing:4){
-                                RoundedRectangle(cornerRadius:4).fill(palette.ink.opacity(0.2)).frame(width:12,height:d.plannedMinutes > 0 ? max(2,100*CGFloat(d.plannedMinutes/maxValue)) : 0)
-                                RoundedRectangle(cornerRadius:4).fill(palette.ink).frame(width:12,height:d.actualMinutes > 0 ? max(2,100*CGFloat(d.actualMinutes/maxValue)) : 0)
+                                RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(0.2)).frame(width:12,height:d.plannedMinutes > 0 ? max(2,100*CGFloat(d.plannedMinutes/maxValue)) : 0)
+                                RoundedRectangle(cornerRadius:4).fill(palette.chartInk).frame(width:12,height:d.actualMinutes > 0 ? max(2,100*CGFloat(d.actualMinutes/maxValue)) : 0)
                             }.frame(height:102,alignment:.bottom)
                             Text(String(d.day.suffix(2))).font(.caption2).foregroundStyle(palette.secondary)
                         }.frame(maxWidth:.infinity).accessibilityLabel(d.day+" · "+minutes(d.actualMinutes))

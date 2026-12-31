@@ -10,7 +10,8 @@ struct FocusTimer: Equatable {
         // The native signals are deliberately the same glass strike, with
         // a slightly quicker return cue. The system audio stays on the Mac.
         var systemTransitionCueName:String { "Glass" }
-        var systemTransitionCueRate:Float { self == .focus ? 1.12 : 1.0 }
+        var systemTransitionCueRate:Float { self == .focus ? 1.12 : 0.95 }
+        var systemTransitionCueVolume:Float { self == .focus ? 1 : 0.78 }
     }
     static let maximumDuration:TimeInterval=24*60*60
     static func displaySeconds(_ remaining:TimeInterval)->Int {

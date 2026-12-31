@@ -103,7 +103,7 @@ struct OnboardingView: View {
                             }
                         }.padding(4).frame(maxWidth: .infinity, alignment: .leading)
                             .frame(minHeight: wide ? max(0, area.size.height - 204) : 0, alignment: .leading)
-                    }.scrollBounceBehavior(.basedOnSize).id(step)
+                    }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).id(step)
                 }.frame(maxHeight: .infinity)
                 if failed { Text(state.text("welcomeError")).foregroundStyle(palette.error) }
                 HStack(spacing: 10) {
