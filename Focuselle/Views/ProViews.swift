@@ -1153,7 +1153,7 @@ struct ProPlannerPanel: View {
                 Text(state.actualActivityTime(Double(covered*60))+" / "+state.actualActivityTime(Double(g.targetTodayMinutes*60)))
                     .font(.caption).monospacedDigit().foregroundStyle(palette.secondary)
             }
-            ProgressView(value:Double(min(covered,g.targetTodayMinutes)),total:Double(max(1,g.targetTodayMinutes))).tint(palette.accent)
+            ThemeProgressBar(value:Double(min(covered,g.targetTodayMinutes)),total:Double(max(1,g.targetTodayMinutes)),palette:palette)
             Text(text("Уже в календаре: ","Already scheduled: ")+state.actualActivityTime(Double(g.fixedMinutes*60)) +
                  text(" · добавить: "," · proposed: ")+state.actualActivityTime(Double(g.proposedMinutes*60)) +
                  text(" · не покрыто: "," · left: ")+state.actualActivityTime(Double(g.remainingMinutes*60)))
@@ -1293,7 +1293,7 @@ struct ProAnalyticsPanel:View{
                     ForEach(report.goals){g in
                         VStack(alignment:.leading,spacing:6){
                             HStack{Text(g.title).font(.callout);Spacer();Text(minutes(g.actualMinutes)+" / "+minutes(g.targetMinutes)).font(.caption).foregroundStyle(palette.secondary)}
-                            ProgressView(value:min(100,max(0,g.progressPercent)),total:100).tint(palette.accent)
+                            ThemeProgressBar(value:min(100,max(0,g.progressPercent)),total:100,palette:palette)
                         }
                     }
                 }

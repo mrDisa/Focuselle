@@ -442,7 +442,7 @@ private struct TodayGoalsAndHabits: View {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.secondary)
                 }.frame(minHeight: 32)
                 if let score = day.score {
-                    ProgressView(value: score).progressViewStyle(.linear).tint(palette.accent)
+                    ThemeProgressBar(value:score,palette:palette)
                     HStack {
                         Text(state.text("desktopPlanGoals"))
                         Spacer()

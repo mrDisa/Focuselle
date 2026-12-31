@@ -895,6 +895,8 @@ struct AppRestrictionStatusView: View {
 struct AppRestrictionsView: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @ActivityViewState<String?> private var editing = nil
     private var ids: [String] { Set(tracker.ledger.dailyLimits.keys).union(tracker.ledger.allowedWindows.keys).sorted { ActivityView.name($0) < ActivityView.name($1) } }
     private var paused: Bool { tracker.ledger.restrictionsPausedUntil.map { $0 > Date() } == true }
@@ -918,7 +920,7 @@ struct AppRestrictionsView: View {
                     if let limit = tracker.ledger.dailyLimits[id] {
                         Text(String(format: state.text("restrictionsBudget"), locale: state.locale, used, limit, max(0, limit - used)))
                             .font(.caption).monospacedDigit()
-                        ProgressView(value: Double(min(used, limit)), total: Double(limit))
+                        ThemeProgressBar(value:Double(min(used,limit)),total:Double(limit),palette:palette)
                     }
                     if let window = tracker.ledger.allowedWindows[id] {
                         Label(state.text("restrictionsAllowed") + " " + window.label, systemImage: "clock")

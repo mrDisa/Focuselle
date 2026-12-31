@@ -159,6 +159,29 @@ struct FocusPalette {
     var actionShape: FocusControlShape { FocusControlShape(softRectangle: !isClassic) }
 }
 
+/// The native AppKit linear progress control can turn neutral gray in an
+/// inactive window. Draw the determinate bar with the selected Focuselle
+/// palette, retaining the native progress representation for accessibility.
+struct ThemeProgressBar: View {
+    let value: Double
+    var total: Double = 1
+    let palette: FocusPalette
+    var height: CGFloat = 8
+    private var fraction: Double {
+        guard value.isFinite,total.isFinite,total>0 else { return 0 }
+        return max(0,min(1,value/total))
+    }
+    var body: some View {
+        GeometryReader { geo in
+            Capsule().fill(palette.ink.opacity(0.10))
+                .overlay(alignment:.leading) {
+                    Capsule().fill(palette.chartInk).frame(width:geo.size.width*fraction)
+                }
+        }.frame(height:height)
+            .accessibilityRepresentation { ProgressView(value:fraction) }
+    }
+}
+
 struct FocusControlShape: InsettableShape {
     var softRectangle: Bool
     var insetAmount: CGFloat = 0
