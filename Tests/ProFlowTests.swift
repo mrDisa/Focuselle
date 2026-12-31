@@ -147,6 +147,7 @@ import SwiftUI
         try await synced(state)
         try await show(.report,state,output)
         try await show(.protect,state,output)
+        try await renderInlineScreens(state,output)
         let rows = AccountSyncMock.rows["Bearer test_access_token"]!
         let saved = try DayCloudCodec.snapshot(state.day)
         precondition(SyncMerge.changes(local:saved,base:rows.filter { $0.key.kind.isDay }).isEmpty)
@@ -210,9 +211,11 @@ import SwiftUI
             host.cacheDisplay(in:host.bounds,to:image)
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-entry.png"))
             let visible = Set(NSApp.windows.filter{$0.isVisible}.map{ObjectIdentifier($0)})
+            let original=state.day.plans(on:state.plannerDate)
             PlanNavigationTests.click(window, at:NSPoint(x:142,y:760-96))
             try await Task.sleep(for:.milliseconds(500))
             precondition(state.proSheet == .plan && state.screen == .planner)
+            precondition(state.day.plans(on:state.plannerDate)==original,"Preview must not write calendar data")
             precondition(window.attachedSheet == nil && NSApp.windows.filter{$0.isVisible}.allSatisfy{visible.contains(ObjectIdentifier($0))},
                          "Calendar Pro must not present a separate window")
             host.layoutSubtreeIfNeeded()
@@ -223,6 +226,29 @@ import SwiftUI
             try await Task.sleep(for:.milliseconds(200))
             precondition(state.screen == .planner)
         }
+    }
+    static func renderInlineScreens(_ state:AppState,_ output:URL) async throws {
+        for page in [Screen.activity,.focus] {
+            state.screen=page
+            if page == .activity {state.progressSection = .activities}
+            for dark in [false,true] {
+                let size=CGSize(width:1020,height:900)
+                let host=NSHostingView(rootView:WorkspaceView(state:state)
+                    .environment(\.colorScheme,dark ? .dark : .light).frame(width:size.width,height:size.height))
+                let window=NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+                window.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+                window.contentView=host
+                window.orderFront(nil)
+                defer{window.orderOut(nil)}
+                try await Task.sleep(for:.milliseconds(500))
+                host.layoutSubtreeIfNeeded()
+                precondition(window.attachedSheet==nil)
+                guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+                host.cacheDisplay(in:host.bounds,to:image)
+                try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("inline-\(page.rawValue)-\(dark ? "dark" : "light").png"))
+            }
+        }
+        print("PASS contextual Focus and Progress workspace renders")
     }
     static func show(_ page: ProPage, _ state: AppState, _ output: URL) async throws {
         state.openPro(page)

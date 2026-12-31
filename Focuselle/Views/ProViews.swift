@@ -1096,6 +1096,7 @@ struct ProAnalyticsPanel:View{
     @ObservedObject var state:AppState
     let palette:FocusPalette
     let onPlan: () -> Void
+    var range:ReportRange? = nil
     private var ru:Bool{state.language=="ru"}
     private func text(_ r:String,_ e:String)->String{ru ? r:e}
     private func localDate(_ day: String) -> String {
@@ -1107,7 +1108,8 @@ struct ProAnalyticsPanel:View{
         return state.actualActivityTime(n * 60)
     }
     var body:some View {
-        let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,tasks:state.tasks)
+        let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,tasks:state.tasks,
+            endingAt:range?.end ?? Date(),dayCount:range?.count ?? 7,calendar:range?.calendar ?? .current)
         VStack(alignment:.leading,spacing:15){
             Text(text("Недельный отчёт","Weekly report")).font(.system(size:28,weight:.medium))
             Text(localDate(report.startDay)+" – "+localDate(report.endDay)).font(.caption).foregroundStyle(palette.secondary)

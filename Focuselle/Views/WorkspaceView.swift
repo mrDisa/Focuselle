@@ -363,8 +363,10 @@ struct WorkspaceView: View {
     private func minimalFocus(size: CGSize) -> some View {
         let diameter = max(124, min(224, size.width - 44, size.height - 192))
         return ScrollView {
-            focusStage(diameter: diameter, small: true, wide: false)
-                .padding(16).frame(minHeight: size.height)
+            VStack(spacing:16) {
+                focusStage(diameter: diameter, small: true, wide: false)
+                FocusProtectionCard(state:state,tracker:state.activity,palette:palette)
+            }.padding(16).frame(minHeight:size.height)
         }.scrollBounceBehavior(.basedOnSize)
     }
 
@@ -372,15 +374,7 @@ struct WorkspaceView: View {
         switch state.screen {
         case .home: TodayView(state: state, wide: contentWidth >= 860, contentHeight: contentHeight)
         case .focus: modernFocus(contentWidth: contentWidth, contentHeight: contentHeight)
-        case .activity:
-            VStack(alignment:.leading,spacing:18){
-                ProShortcut(state:state,page:.report,palette:palette)
-                if state.hasPro && state.proSheet == .report {
-                    ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)})
-                        .focusellePanelEntrance()
-                }
-                ReviewView(state: state, contentWidth: min(1120, contentWidth))
-            }
+        case .activity: ReviewView(state: state, contentWidth: min(1120, contentWidth))
         case .settings, .planner: EmptyView()
         }
     }
@@ -391,14 +385,8 @@ struct WorkspaceView: View {
         return VStack(spacing: 32) {
             focusStage(diameter: diameter, small: false, wide: wide)
                 .padding(.top, max(0, (contentHeight - diameter - 268) / 2))
-            if state.hasPro {
-                VStack(alignment:.leading,spacing:12) {
-                    ProShortcut(state:state,page:.protect,palette:palette)
-                    if state.proSheet == .protect {
-                        ProProtectionView(state:state,tracker:state.activity,palette:palette).focusellePanelEntrance()
-                    }
-                }.frame(maxWidth:560)
-            }
+            FocusProtectionCard(state: state, tracker: state.activity, palette: palette)
+                .frame(maxWidth: 560)
             if state.focusTimelineSessions.contains(where: { $0.localDay == LocalDay.string(Date()) }) {
                 VStack(spacing: 18) {
                     Divider()

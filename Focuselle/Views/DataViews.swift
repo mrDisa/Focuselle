@@ -910,6 +910,12 @@ struct ReviewView: View {
                 if range.count == 1 || range.count == 7 {
                     ProgressInsightCard(state:state,palette:palette,range:range)
                         .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
+                    if range.count==7 {
+                        ProDisclosure(title:state.language=="ru" ? "Подробнее о неделе" : "Weekly details",palette:palette) {
+                            ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)},range:range)
+                                .padding(.top,8)
+                        }.padding(12).workspacePanel(palette,radius:14)
+                    }
                 }
             }
             switch current {
@@ -1549,12 +1555,13 @@ private struct ProgressInsightCard: View {
         .onReceive(state.$day.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$sessions.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$goals.dropFirst()) { _ in refresh += 1 }
+        .onReceive(state.$tasks.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$goalActivity.dropFirst()) { _ in refresh += 1 }
         .task(id:refresh) {
             let book = state.day, sessions = state.sessions, goals = state.goals, now = Date()
-            let range = self.range, activity = state.goalActivity
+            let range = self.range, activity = state.goalActivity, tasks=state.tasks
             let result = await Task.detached(priority:.userInitiated) {
-                let report = ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,
+                let report = ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,tasks:tasks,
                     endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now)
                 var pending:[String:Int] = [:]
                 for date in range.days {
