@@ -10,6 +10,7 @@ struct FocusPalette {
     var ink:Color {dark ? .white:.black}
     var secondary:Color {.gray}
     var accent:Color {ink}
+    var accentLabel:Color {ink}
     var elevated:Color {ink.opacity(0.08)}
     var actionShape:RoundedRectangle {RoundedRectangle(cornerRadius:10)}
 }
@@ -19,12 +20,33 @@ struct WorkspaceRowStyle:ButtonStyle {
 }
 extension Animation {static func focuselle(_ duration:Double)->Animation {.easeInOut(duration:duration)}}
 @MainActor final class AppState:ObservableObject {
-    enum Route {case daySummary,calendarImport,calendarCopy}
+    enum Route:Equatable {
+        case daySummary,calendarImport,calendarCopy,protection(ProtectionPanelRoute)
+        var requiresPro:Bool {
+            switch self {case .calendarCopy,.protection:return true;default:return false}
+        }
+    }
     @Published var workspaceModal:Route?
     @Published var hasPro=true
     @Published var proWorkspaceGeneration=UUID()
     @Published var screen=0
     var language="en"
+    let activity=FixtureActivityTracker()
+    func text(_ key:String)->String {key}
+}
+struct ProtectionPanelRoute:Equatable {let workspace:UUID}
+struct FixtureProtectionSettings {}
+final class FixtureActivityTracker {
+    var proProtectionSettings:FixtureProtectionSettings? = .init()
+}
+struct WorkspaceProtectionPanel:View {
+    let state:AppState
+    let tracker:FixtureActivityTracker
+    let palette:FocusPalette
+    let route:ProtectionPanelRoute
+    let settings:FixtureProtectionSettings
+    let close:()->Void
+    var body:some View {EmptyView()}
 }
 struct TodaySummarySheet:View {let state:AppState;let palette:FocusPalette;let close:()->Void;var body:some View {EmptyView()}}
 struct CalendarImportPanel:View {let state:AppState;let palette:FocusPalette;let close:()->Void;var body:some View {EmptyView()}}
