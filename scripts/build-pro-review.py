@@ -286,6 +286,29 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.selectReportPeriod(.sevenDays)
     // Capture real native views of only this synthetic review account.
     let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
+    // Today review captures just the new workflow. Skip unrelated legacy
+    // modal probes that can wait for an offscreen native sheet.
+    if REVIEW_TODAY {
+        state.visualStyle = .classic
+        if let account=state.activity.proProtectionSettings?.accountID {
+            _=state.activity.updateProProtection(accountID:account){
+                $0.timerMode = .work
+                $0.work.setActivation(.timer)
+                $0.work.applications=["com.valvesoftware.steam"]
+                $0.work.websites=["tiktok.com"]
+                $0.study.setActivation(.calendar)
+                $0.study.applications=["com.valvesoftware.steam"]
+                $0.study.websites=["tiktok.com"]
+            }
+            state.activity.start()
+        }
+        state.screen = .focus
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1080),to:output.appendingPathComponent("final-focus-review.png"))
+        state.screen = .home
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-today-review.png"))
+        try? Data("PRO_REVIEW_READY".utf8).write(to:URL(fileURLWithPath:READY_PATH),options:.atomic)
+        return
+    }
     let dark=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
     let selected=state.reportRange
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("goals.png"),click:CGPoint(x:530,y:430))
@@ -412,12 +435,6 @@ private final class ProReviewRejectNetwork: URLProtocol {
         if let week=ProWeeklyPeriod.range() {state.selectReportRange(start:week.start,end:week.end)}
         state.activity.pause()
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-weekly-review.png"))
-    }
-    if REVIEW_TODAY {
-        state.workspaceModal=nil
-        state.screen = .home
-        state.activity.pause()
-        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-today-review.png"))
     }
     if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
