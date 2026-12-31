@@ -352,10 +352,15 @@ final class ActivityTracker: ObservableObject {
         return mode
     }
 
+    var strictProfileRunning: Bool {
+        guard let mode = proProtectionActiveMode, let rules = proProtectionSettings?[mode] else { return false }
+        return rules.isStrict && (!rules.applications.isEmpty || !rules.websites.isEmpty)
+    }
+
     @discardableResult
     func updateProProtection(accountID: String, _ change: (inout ProProtectionSettings) -> Void) -> Bool {
         reconcileProProtectionContext()
-        guard proProtectionEntitled, let canonical = ProProtectionContext.canonical(accountID),
+        guard proProtectionEntitled, !strictProfileRunning, let canonical = ProProtectionContext.canonical(accountID),
               var settings = proProtectionSettings, settings.accountID == canonical,
               let key = ProProtectionSettings.defaultsKey(forAccount: canonical) else { return false }
         change(&settings)
@@ -382,7 +387,8 @@ final class ActivityTracker: ObservableObject {
         let match = profileMatch(for: id, at: date)
         return ProProtectionPolicy.decision(base: base, match: match, now: date,
                                             pausedUntil: ledger.restrictionsPausedUntil,
-                                            proExceptionUntil: match.flatMap { proExceptions[ProExceptionKey(id, $0)] })
+                                            proExceptionUntil: match.flatMap { proExceptions[ProExceptionKey(id, $0)] },
+                                            strict: strictProfileRunning)
     }
 
     func isLimited(_ id: String, at date: Date) -> Bool { restrictionState(for: id, at: date).isBlocked }
@@ -402,6 +408,7 @@ final class ActivityTracker: ObservableObject {
         guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
         reconcileProProtectionContext()
         let base = ledger.restrictionState(for: id, at: date)
+        if allow, strictProfileRunning, profileMatch(for:id,at:date) != nil { return }
         // A configured but unused Free limit must not turn a Pro-only
         // exception into a persisted app-wide permission.
         if base.reason == .available, let match = profileMatch(for: id, at: date) {

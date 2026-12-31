@@ -30,6 +30,9 @@ struct ProProtectionProfile: Codable, Equatable {
     var enabled = false
     var applications: Set<String> = []
     var websites: Set<String> = []
+    // Missing in v1 profiles. Never upgrade a user's protection implicitly.
+    var strict: Bool? = nil
+    var isStrict: Bool { strict == true }
 }
 
 /// Device-specific choices are scoped by authenticated account UUID, never synced or shared.
@@ -141,9 +144,11 @@ enum ProProtectionPolicy {
         return matches ? .init(mode: mode, rule: .website(domain)) : nil
     }
 
-    /// Never loosen a Free restriction; its temporary exceptions and pause keep their meaning.
+    /// Strict protection is independent of Free. A Free pause or exception stays
+    /// intact and resumes its normal effect as soon as the focus match ends.
     static func decision(base: AppRestrictionState, match: ProProtectionMatch?, now: Date,
-                         pausedUntil: Date?, proExceptionUntil: Date?) -> AppRestrictionState {
+                         pausedUntil: Date?, proExceptionUntil: Date?, strict: Bool = false) -> AppRestrictionState {
+        if strict, match != nil { return .init(reason: .proProfile) }
         guard base.reason == .available, match != nil else { return base }
         if let until = pausedUntil, now < until { return .init(reason: .paused, until: until) }
         if let until = proExceptionUntil, now < until { return .init(reason: .temporaryException, until: until) }

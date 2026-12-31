@@ -27,6 +27,7 @@ struct ActivityView: View {
         let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
             recordingCard
+            FocusProtectionCard(state:state,tracker:tracker,palette:palette)
             if !recorded && tracker.enabled {
                 WorkspaceEmptyState(title: state.text("emptyAppsTitle"),
                                     detail: state.text("emptyAppsEnabled"),
@@ -666,7 +667,10 @@ struct AppRestrictionStatusView: View {
                     Text(state.text(key) + " " + until.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(state.locale)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if decision.isBlocked || decision.reason == .temporaryException {
+                if decision.reason == .proProfile && tracker.strictProfileRunning {
+                    Text(state.language == "ru" ? "Строгий режим · без исключений" : "Strict mode · no exceptions")
+                        .font(.caption).foregroundStyle(shieldPalette?.secondary ?? Color.secondary)
+                } else if decision.isBlocked || decision.reason == .temporaryException {
                     let domain = tracker.proBlockedDomain
                     let ru = state.language == "ru"
                     let target = domain == nil ? (ru ? "приложение" : "app") : (ru ? "сайт" : "site")

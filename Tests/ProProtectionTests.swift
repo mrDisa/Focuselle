@@ -23,6 +23,15 @@ struct ProProtectionTests {
             ProProtectionPolicy.match(context: suppliedContext, settings: settings, tracked: tracked,
                 bundleID: id, sample: observation, now: now, protected: protected, excluded: excluded)
         }
+        let older = try JSONDecoder().decode(ProProtectionProfile.self,from:Data(#"{"enabled":true,"applications":[],"websites":[]}"#.utf8))
+        precondition(!older.isStrict)
+        let strictMatch = ProProtectionMatch(mode:.work,rule:.application)
+        for reason in [AppRestrictionState.Reason.available, .temporaryException, .paused, .dailyLimit] {
+            let base = AppRestrictionState(reason:reason)
+            let until = now.addingTimeInterval(600)
+            precondition(ProProtectionPolicy.decision(base:base,match:strictMatch,now:now,pausedUntil:until,proExceptionUntil:until,strict:true).reason == .proProfile)
+            precondition(ProProtectionPolicy.decision(base:base,match:nil,now:now,pausedUntil:until,proExceptionUntil:until,strict:true) == base)
+        }
         settings.work.applications = [app]
         precondition(match() == nil, "Default profiles never block")
         settings.work.enabled = true

@@ -55,9 +55,6 @@ import SwiftUI
         try await PlanNavigationTests.wait { state.proVerified }
         precondition(state.enableAccountSync(importExisting:false))
         try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
-        state.openPro(.protect)
-        precondition(state.proSheet == .protect)
-        state.proSheet = nil
         precondition(tracker.updateProProtection(accountID:account) {
             $0.work.enabled = true
             $0.work.applications = [dummy]
@@ -70,6 +67,29 @@ import SwiftUI
         precondition(tracker.proShieldActive && tracker.blockedAppID == dummy)
         state.toggleTimer()
         precondition(!tracker.proShieldActive && tracker.blockedAppID == nil)
+        precondition(tracker.updateProProtection(accountID:account) { $0.work.strict = true })
+        try await inlineScreens(state,output)
+        state.toggleTimer()
+        precondition(tracker.strictProfileRunning && tracker.blockedAppID == dummy)
+        sample.id = browser
+        sample.host = BrowserDomainSnapshot(domain:"watch.video.invalid",expires:sample.date.addingTimeInterval(8))
+        tracker.refresh(reminders:false)
+        tracker.allowTemporarily(true,for:browser,at:sample.date)
+        precondition(tracker.proBlockedDomain == "watch.video.invalid")
+        sample.host = nil
+        tracker.refresh(reminders:false)
+        precondition(tracker.blockedAppID == nil)
+        sample.id = dummy
+        tracker.refresh(reminders:false)
+        tracker.allowTemporarily(true,for:dummy,at:sample.date)
+        tracker.pauseRestrictions(true,at:sample.date)
+        precondition(tracker.proShieldActive && tracker.blockedAppID == dummy)
+        precondition(!tracker.updateProProtection(accountID:account) { $0.work.enabled = false })
+        state.toggleTimer()
+        precondition(!tracker.strictProfileRunning && tracker.blockedAppID == nil)
+        tracker.pauseRestrictions(false,at:sample.date)
+        precondition(tracker.updateProProtection(accountID:account) { $0.work.strict = false })
+        print("PASS strict app, exception, pause, edit guard and release")
         for theme in ["light","dark"] {
             try await overlay(state, temp, output, theme)
         }
@@ -186,6 +206,37 @@ import SwiftUI
         precondition(tracker.proProtectionSettings?.work.enabled == false && tracker.blockedAppID == nil)
         precondition(!tracker.updateProProtection(accountID:account) { $0.work.enabled = true })
         print("PASS Pro shield: consent, actual dummy panels, pause/resume, both breaks, end, sleep/lock, exceptions, tabs, Free, revoke/lease, logout/switch")
+    }
+
+    static func inlineScreens(_ state:AppState,_ folder:URL) async throws {
+        for dark in [false,true] {
+            let theme = dark ? "dark" : "light"
+            let palette = FocusPalette(phase:.focus,dark:dark)
+            let width:CGFloat = dark ? 380 : 540
+            let window = NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:width,height:820),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+            let view = NSHostingView(rootView:ScrollView {
+                FocusProtectionCard(state:state,tracker:state.activity,palette:palette).padding(12)
+            }.frame(width:width,height:820).background(palette.background).environment(\.colorScheme,dark ? .dark : .light))
+            window.contentView = view
+            window.orderFront(nil)
+            try await Task.sleep(for:.milliseconds(200))
+            let before = folder.appendingPathComponent("focus-"+theme+".png")
+            try capture(view,before)
+            PlanNavigationTests.click(window,at:NSPoint(x:80,y:778))
+            try await Task.sleep(for:.milliseconds(400))
+            let after = folder.appendingPathComponent("rules-"+theme+".png")
+            try capture(view,after)
+            let a = try Data(contentsOf:before), b = try Data(contentsOf:after)
+            precondition(a != b)
+            let activity = NSHostingView(rootView:ScrollView {
+                ActivityView(state:state,tracker:state.activity).padding(12)
+            }.frame(width:width,height:820).background(palette.background).environment(\.colorScheme,dark ? .dark : .light))
+            window.contentView = activity
+            try await Task.sleep(for:.milliseconds(250))
+            try capture(activity,folder.appendingPathComponent("activity-"+theme+".png"))
+            window.orderOut(nil)
+        }
     }
 
     static func capture(_ view: NSView, _ url: URL) throws {

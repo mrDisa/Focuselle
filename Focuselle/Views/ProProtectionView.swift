@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private typealias ProtectionViewState<Value> = SwiftUI.State<Value>
 
@@ -9,7 +10,9 @@ struct ProProtectionView: View {
     @ObservedObject var tracker: ActivityTracker
     let palette: FocusPalette
     @ProtectionViewState<ProProtectionMode> private var mode = .work
-    @ProtectionViewState<String> private var appID = ""
+    @ProtectionViewState private var choosingApp = false
+    @ProtectionViewState private var pickerAccount: String?
+    @ProtectionViewState private var pickerMode: ProProtectionMode?
     @ProtectionViewState<String> private var domain = ""
     @ProtectionViewState<String> private var issue = ""
 
@@ -60,7 +63,7 @@ struct ProProtectionView: View {
             return
         }
         change { settings in var value = settings[mode]; value.applications.insert(id); settings[mode] = value }
-        if issue.isEmpty { appID = "" }
+
     }
     private func addWebsite() {
         guard let host = ProProtectionPolicy.websiteHost(domain) else {
@@ -76,43 +79,11 @@ struct ProProtectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment:.leading,spacing:6) {
-                Text(text("Защита фокуса","Focus protection")).font(.system(size:28,weight:.medium))
-                Text(text("Ограничения включаются только во время выбранного занятия или фокус-сессии.","Restrictions apply only during an active activity or a running focus session."))
-                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-            HStack(spacing: 7) {
-                if let active = tracker.proProtectionActiveMode {
-                    Image(systemName: "checkmark.shield.fill")
-                    Text(text("Активна защита: ", "Protection active: ") + title(active))
-                } else {
-                    Image(systemName: "shield")
-                    Text(editable ? text("Защита неактивна", "Protection inactive") : text("Требуется подтверждённый Pro", "Verified Pro required"))
-                }
-                Spacer()
-            }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(palette.secondary)
-            .accessibilityElement(children: .combine)
-            if !tracker.enabled {
-                Label(text("Учёт активности отключён. Включи его вручную в разделе активности, если хочешь использовать защиту. Профили не дают согласия на учёт автоматически.", "Activity tracking is off. Enable it yourself in Activity if you want protection. Profiles never enable tracking automatically."), systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text(text("Обычный таймер", "Timer without an activity")).font(.system(size: 13, weight: .semibold))
-                ProSegments(title:text("Профиль для таймера","Timer profile"),selection:Binding(
-                    get:{tracker.proProtectionSettings?.timerMode ?? .work},
-                    set:{value in change{$0.timerMode=value}}),
-                    options:ProProtectionMode.allCases.map{($0,title($0))},palette:palette)
-                Text(text("Для занятий профиль выбирается по их категории. Во время короткого и длинного перерыва защита Pro выключается.", "Activity categories choose the matching profile. Pro protection turns off during short and long timer breaks."))
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }.disabled(!editable)
-            Divider()
+        VStack(alignment: .leading, spacing: 14) {
+            Text(text("Правила профиля", "Profile rules")).font(.headline)
             HStack(spacing: 7) {
                 ForEach(ProProtectionMode.allCases) { value in
-                    Button { mode = value; appID = ""; domain = ""; issue = "" } label: {
+                    Button { mode = value; domain = ""; issue = "" } label: {
                         VStack(spacing: 7) {
                             Image(systemName: symbol(value)).font(.system(size: 17, weight: .medium))
                             Text(title(value)).font(.system(size: 12, weight: .medium))
@@ -126,6 +97,13 @@ struct ProProtectionView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 14) {
+                if tracker.proProtectionSettings?.timerMode == mode {
+                    Label(text("Выбран для таймера","Selected for timer"),systemImage:"checkmark.circle")
+                        .font(.callout).foregroundStyle(palette.secondary)
+                } else {
+                    Button(text("Выбрать для таймера","Use for timer")) { change { $0.timerMode = mode } }
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
+                }
                 Toggle(isOn: Binding(get: { profile.enabled }, set: { enabled in
                     change { settings in var value = settings[mode]; value.enabled = enabled; settings[mode] = value }
                 })) {
@@ -133,6 +111,16 @@ struct ProProtectionView: View {
                         Text(text("Включить профиль", "Enable profile")).font(.system(size: 14, weight: .medium))
                         Text(text("Профиль «", "Profile “") + title(mode) + text("»", "”"))
                             .font(.caption).foregroundStyle(palette.secondary)
+                    }
+                }.toggleStyle(ProToggleStyle(palette:palette))
+                Toggle(isOn:Binding(get:{profile.isStrict},set:{ enabled in
+                    change { $0[mode].strict = enabled }
+                })) {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(text("Строгий режим","Strict mode")).font(.system(size:14,weight:.medium))
+                        Text(text("Без исключений на 10 минут. Чтобы изменить правила, приостанови таймер или заверши занятие.",
+                                  "No ten-minute exceptions. Pause the timer or finish the activity to edit rules."))
+                            .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                 }.toggleStyle(ProToggleStyle(palette:palette))
                 Divider()
@@ -154,9 +142,9 @@ struct ProProtectionView: View {
                     HStack(spacing: 9) {
                         Image(systemName: "app").font(.system(size: 14)).foregroundStyle(palette.secondary)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ActivityView.name(id)).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(tracker.ledger.excluded.contains(id) ? text("Исключено из учёта", "Excluded from tracking") : id)
-                                .font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
+                            Text(ActivityLimitShieldView.title(ActivityView.name(id),id:id,domain:nil,ru:state.language == "ru")).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            if tracker.ledger.excluded.contains(id) { Text(text("Исключено из учёта", "Excluded from tracking"))
+                                .font(.caption).foregroundStyle(palette.secondary).lineLimit(1) }
                         }
                         Spacer()
                         Button { change { settings in var value = settings[mode]; value.applications.remove(id); settings[mode] = value } }
@@ -164,10 +152,19 @@ struct ProProtectionView: View {
                             .buttonStyle(.plain).accessibilityLabel(text("Удалить ", "Remove ") + id)
                     }
                 }
-                HStack(spacing: 8) {
-                    TextField("com.example.app", text: $appID).proField(palette).accessibilityLabel(text("ID приложения", "Application ID"))
-                        .onSubmit { addApp(appID) }
-                    Button(text("Добавить ID", "Add ID")) { addApp(appID) }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30)).disabled(appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button {
+                    pickerAccount = tracker.proProtectionSettings?.accountID
+                    pickerMode = mode
+                    choosingApp = true
+                } label: {
+                    Label(text("Выбрать на Mac","Choose on Mac"),systemImage:"folder")
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
+                .fileImporter(isPresented:$choosingApp,allowedContentTypes:[.applicationBundle]) { result in
+                    guard case .success(let url) = result, pickerMode == mode,
+                          pickerAccount == tracker.proProtectionSettings?.accountID else { return }
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    addApp(Bundle(url:url)?.bundleIdentifier ?? "")
                 }
                 Divider()
                 HStack {
@@ -175,7 +172,7 @@ struct ProProtectionView: View {
                     Text("\(profile.websites.count)").font(.caption.monospacedDigit()).foregroundStyle(palette.secondary)
                     Spacer()
                 }
-                Text(text("Экран защиты закрывает содержимое браузера, когда открытый сайт совпадает с правилом. Требуется подключение расширения Chrome, Edge или Brave. Для Safari и мобильной PWA ограничения отдельных сайтов не поддерживаются.", "The shield covers browser content when the active site's domain matches a rule. Requires the connected Chrome, Edge or Brave extension. Per-site protection is unavailable in Safari and the mobile PWA."))
+                Text(text("Для сайтов подключи расширение Chrome, Edge или Brave. Правило действует и на поддомены.", "Sites require the Chrome, Edge or Brave extension. Rules include subdomains."))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(profile.websites.sorted(), id: \.self) { host in
                     HStack(spacing: 9) {
@@ -194,23 +191,89 @@ struct ProProtectionView: View {
                 }
                 if !issue.isEmpty { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true) }
             }.disabled(!editable)
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let paused = tracker.ledger.restrictionsPausedUntil.map { $0 > context.date } == true
-                    Button(paused ? text("Вернуть ограничения", "Resume restrictions") : text("Пауза всех ограничений на 10 минут", "Pause all restrictions for 10 min")) {
-                        tracker.pauseRestrictions(!paused)
-                    }.disabled(!tracker.enabled || !editable)
-                }
-                Label(text("Профили и правила сохранены только на этом Mac для текущего аккаунта. История использования и идентификаторы приложений или сайтов не отправляются.", "Profiles and rules are stored only on this Mac for this account. Usage history, app IDs and website rules are never uploaded."), systemImage: "lock")
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            Label(text("Правила хранятся на этом Mac для текущего аккаунта.", "Rules stay on this Mac for this account."),systemImage:"lock")
+                .font(.caption).foregroundStyle(palette.secondary)
+        }.foregroundStyle(palette.ink)
+        .disabled(tracker.strictProfileRunning)
+        .onAppear { mode = tracker.proProtectionActiveMode ?? tracker.proProtectionSettings?.timerMode ?? .work }
+        .onChange(of:tracker.proProtectionSettings?.timerMode) { _, value in
+            if let value { mode = value; domain = ""; issue = "" }
         }
-        .foregroundStyle(palette.ink)
-        .padding(18).workspacePanel(palette, radius: 18)
-        .onAppear { tracker.refreshProProtection() }
         .onChange(of: tracker.proProtectionSettings?.accountID) { _, _ in
-            mode = .work; appID = ""; domain = ""; issue = ""
+            mode = .work; domain = ""; issue = ""
+        }
+    }
+}
+
+/// Shared inline control on Focus and Activity. Selecting a mode never starts tracking.
+struct FocusProtectionCard: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
+    let palette: FocusPalette
+    @ProtectionViewState private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func text(_ ru:String, _ en:String) -> String { state.language == "ru" ? ru : en }
+    private func title(_ mode:ProProtectionMode) -> String {
+        switch mode {
+        case .work: text("Работа","Work")
+        case .study: text("Учёба","Study")
+        case .rest: text("Отдых","Rest")
+        }
+    }
+
+    private func summary(_ settings:ProProtectionSettings, _ mode:ProProtectionMode) -> String {
+        let profile = settings[mode]
+        if !tracker.enabled { return text("Для защиты включи учёт времени.","Enable time tracking for protection.") }
+        if !profile.enabled { return title(mode) + text(" · профиль выключен"," · profile off") }
+        let apps = profile.applications.subtracting(tracker.ledger.excluded).count
+        let sites = profile.websites.count
+        if apps + sites == 0 { return text("Добавь приложения или сайты в правила.","Add apps or websites to the rules.") }
+        let status: String
+        if tracker.proProtectionActiveMode == nil { status = text("При запуске","On start") }
+        else if tracker.strictProfileRunning { status = text("Строгая защита","Strict protection") }
+        else if let end = tracker.ledger.restrictionsPausedUntil, end > Date() { status = text("На паузе","Paused") }
+        else { status = text("Профиль активен","Profile active") }
+        return status + " · " + title(mode) + text(" · Правил "," · Rules ") + String(apps + sites)
+    }
+
+    var body: some View {
+        if tracker.proProtectionEntitled, let settings = tracker.proProtectionSettings {
+            let mode = tracker.proProtectionActiveMode ?? ProProtectionMode.automatic(for:tracker.proProtectionContext?()?.activityCategory) ?? settings.timerMode
+            VStack(alignment:.leading,spacing:12) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .focuselle(0.18)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing:10) {
+                        Image(systemName:tracker.strictProfileRunning ? "lock.shield.fill" : "shield")
+                        Text(text("Защита фокуса","Focus protection")).font(.headline)
+                        Spacer(minLength:2)
+                        Image(systemName:"chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
+                            .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                    }.frame(minHeight:26).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("focus.protection.rules")
+                Text(summary(settings,mode)).font(.callout).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
+                if tracker.strictProfileRunning {
+                    Text(text("Исключения недоступны. Поставь фокус на паузу или заверши занятие, чтобы снять защиту.",
+                              "No exceptions. Pause focus or finish the activity to release protection."))
+                        .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                } else if !expanded {
+                    ProSegments(title:text("Профиль таймера","Timer profile"),selection:Binding(
+                        get:{ settings.timerMode },set:{ value in
+                            _ = tracker.updateProProtection(accountID:settings.accountID) { $0.timerMode = value }
+                        }),options:ProProtectionMode.allCases.map{($0,title($0))},palette:palette)
+                }
+                if expanded {
+                    Text(text("Занятия используют профиль своей категории. На перерывах защита выключена.",
+                              "Activities follow their category. Timer breaks lift protection."))
+                        .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                    Divider()
+                    ProProtectionView(state:state,tracker:tracker,palette:palette)
+                        .transition(.opacity.combined(with:.move(edge:.top)))
+                }
+            }.foregroundStyle(palette.ink).padding(16).workspacePanel(palette,radius:18)
+                .onChange(of:settings.accountID) { _,_ in expanded = false }
         }
     }
 }

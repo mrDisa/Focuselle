@@ -11,3 +11,6 @@ Pure policy test:
 xcrun swiftc -swift-version 5 Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift Focuselle/Models/ProProtection.swift Tests/ProProtectionTests.swift -o /tmp/FocuselleProProtectionTests
 /tmp/FocuselleProProtectionTests
 ```
+
+## Inline profiles
+Use the shield disclosure in Focus or Time Tracking. Choose a timer default or edit a category independently. Strict mode is opt-in per profile. A matching strict rule has no ten-minute exception and ignores the pause of ordinary limits. It never writes to the Free allowance. Pause or stop focus, or finish the running timed activity, to edit a running strict profile. Stopping tracking still releases the shield.
