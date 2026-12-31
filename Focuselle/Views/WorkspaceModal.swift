@@ -52,8 +52,18 @@ struct WorkspaceModalBackdrop<Content: View>: View {
 
 extension View {
     @MainActor func workspaceModalHost(state:AppState,palette:FocusPalette)->some View {
+        WorkspaceModalHost(state:state,palette:palette,content:self)
+    }
+}
+
+/// Observe route changes independently of the caller's own body updates.
+private struct WorkspaceModalHost<Content: View>: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let content: Content
+    var body: some View {
         let close={state.workspaceModal=nil}
-        return self
+        return content
             .allowsHitTesting(state.workspaceModal == nil)
             .accessibilityHidden(state.workspaceModal != nil)
             .onChange(of:state.hasPro) { _, pro in
