@@ -680,6 +680,11 @@ struct ProPlannerPanel: View {
                     Text(text("Выбери только незавершённые или будущие занятия. Остальные останутся на месте. Если новое время не найдётся, старое сохранится.",
                               "Select only unfinished or upcoming activities. All other times stay fixed. If no new slot fits, the original is kept."))
                         .font(.caption).foregroundStyle(palette.secondary)
+                    if !affectedPlans.isEmpty && !affectedPlans.isSubset(of:moves) {
+                        Button(text("Выбрать пересекающиеся занятия","Select overlapping activities")) {
+                            moves.formUnion(affectedPlans.intersection(Set(options.map(\.id))))
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+                    }
                     ForEach(options) {plan in
                         Toggle(isOn:moveBinding(plan.id)) {
                             VStack(alignment:.leading,spacing:3) {

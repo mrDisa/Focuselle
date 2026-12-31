@@ -905,17 +905,15 @@ struct ReviewView: View {
                     }
                 }
             }
-            if state.hasPro && current != .apps && !state.dayError && state.storageReady {
+            if current != .apps && !state.dayError && state.storageReady {
                 let range = state.reportRange
-                if range.count == 1 || range.count == 7 {
-                    ProgressInsightCard(state:state,palette:palette,range:range)
-                        .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
-                    if range.count==7 {
-                        ProDisclosure(title:state.language=="ru" ? "Подробнее о неделе" : "Weekly details",palette:palette) {
-                            ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)},range:range)
-                                .padding(.top,8)
-                        }.padding(12).workspacePanel(palette,radius:14)
-                    }
+                RecordedTimeCard(state:state,palette:palette,range:range)
+                    .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
+                if state.hasPro && range.count == 7 {
+                    ProDisclosure(title:state.language=="ru" ? "Подробнее о неделе" : "Weekly details",palette:palette) {
+                        ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)},range:range)
+                            .padding(.top,8)
+                    }.padding(12).workspacePanel(palette,radius:14)
                 }
             }
             switch current {
@@ -1506,7 +1504,7 @@ struct BrowserSetupView: View {
     }
 }
 
-private struct ProgressInsightCard: View {
+private struct RecordedTimeCard: View {
     @ObservedObject var state: AppState
     let palette: FocusPalette
     let range: ReportRange
@@ -1533,23 +1531,40 @@ private struct ProgressInsightCard: View {
     var body: some View {
         Group {
             if let insight {
-                VStack(alignment:.leading,spacing:12) {
-                    HStack {
-                        Text(range.count == 1 ? text("Итоги дня","Day in review") : text("За 7 дней","7 days")).font(.headline)
-                        Spacer()
-                        if insight.report.includesPartialDay {
-                            Text(text("День ещё идёт","Day in progress")).font(.caption).foregroundStyle(palette.secondary)
+                VStack(alignment:.leading,spacing:14) {
+                    VStack(alignment:.leading,spacing:12) {
+                        HStack {
+                            Text(text("Учтённое время","Time logged")).font(.headline)
+                            Spacer()
+                            if insight.report.includesPartialDay {
+                                Text(text("День ещё идёт","Day in progress")).font(.caption).foregroundStyle(palette.secondary)
+                            }
                         }
+                        if range.count > 366 {
+                            Text(text("Последние 366 дней выбранного периода.","Last 366 days of the selected period."))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        basicSummary(insight.report)
+                        if insight.report.days.count > 1 { chart(insight.report) }
+                        if insight.report.current.actualMinutes <= 0 {
+                            Text(text("За этот период нет записанного времени.","No time recorded in this period."))
+                                .font(.callout).foregroundStyle(palette.secondary)
+                        }
+                    }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
+                    .accessibilityIdentifier("progress.recordedTime")
+                    if state.hasPro && range.count <= 366 {
+                        VStack(alignment:.leading,spacing:12) {
+                            HStack {
+                                Text(text("План и фактическое время","Plan and actual time")).font(.headline)
+                                Spacer()
+                                ProBadge(palette:palette)
+                            }
+                            if insight.report.current.actualMinutes>0 { comparison(insight) }
+                            step(insight)
+                        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
+                            .accessibilityIdentifier("progress.pro.comparison")
                     }
-                    if insight.report.current.actualMinutes > 0 {
-                        summary(insight)
-                        if range.count == 7 { chart(insight.report) }
-                    } else {
-                        Text(text("За этот период нет записанного времени.","No time recorded in this period."))
-                            .font(.callout).foregroundStyle(palette.secondary)
-                    }
-                    step(insight)
-                }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
+                }
             } else { Color.clear.frame(height:1) }
         }
         .onReceive(state.$day.dropFirst()) { _ in refresh += 1 }
@@ -1564,8 +1579,10 @@ private struct ProgressInsightCard: View {
                 let report = ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,tasks:tasks,
                     endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now)
                 var pending:[String:Int] = [:]
-                for date in range.days {
-                    pending[LocalDay.string(date)] = book.pendingReview(on:date,now:now).count
+                for day in report.days {
+                    if let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) {
+                        pending[day.day] = book.pendingReview(on:date,now:now).count
+                    }
                 }
                 return ProgressInsight(report:report,pending:pending)
             }.value
@@ -1575,64 +1592,84 @@ private struct ProgressInsightCard: View {
         .sheet(item:$review) { EveningReviewView(state:state,route:$0) }
     }
 
-    private func summary(_ insight:ProgressInsight) -> some View {
-        let totals = insight.report.current
+    private func basicSummary(_ report:ProAnalyticsReport) -> some View {
+        let totals=report.current
         return VStack(alignment:.leading,spacing:6) {
             HStack(alignment:.firstTextBaseline,spacing:9) {
                 Text(minutes(totals.actualMinutes)).font(.system(size:25,weight:.semibold)).monospacedDigit()
                 Text(text("Занятия и фокус","Activities and focus")).font(.caption).foregroundStyle(palette.secondary)
             }
-            if let change = insight.delta {
-                let label = range.count == 1 ? text("к предыдущему дню","vs previous day") : text("к прошлым 7 дням","vs prior 7 days")
-                Text((change > 0 ? "+" : change < 0 ? "−" : "") + minutes(abs(change)) + " " + label)
-                    .font(.callout).foregroundStyle(palette.secondary)
-            }
-            if totals.totalPlans > 0 {
-                Text(text("План ","Plan ") + minutes(totals.plannedMinutes) + text("  ·  Факт по плану ","  ·  Logged against plan ") + minutes(totals.plannedActualMinutes))
-                    .font(.callout)
-            }
-            if totals.unplannedMinutes > 0 {
-                Text(text("Вне плана ","Unplanned ") + minutes(totals.unplannedMinutes)).font(.callout)
-            }
             if totals.unplacedMinutes > 0 && totals.unplacedMinutes == totals.manualMinutes {
-                Text(text("Внесено вручную · ","Logged manually · ") + minutes(totals.manualMinutes))
+                Text(text("Внесено вручную · ","Logged manually · ")+minutes(totals.manualMinutes))
                     .font(.caption).foregroundStyle(palette.secondary)
             } else if totals.unplacedMinutes > 0 {
-                Text(text("В том числе без точных интервалов · ","Includes time without exact intervals · ") + minutes(totals.unplacedMinutes))
+                Text(text("Без точных интервалов · ","Without exact intervals · ")+minutes(totals.unplacedMinutes))
                     .font(.caption).foregroundStyle(palette.secondary)
             }
         }
     }
 
+    private func comparison(_ insight:ProgressInsight) -> some View {
+        let totals=insight.report.current
+        return VStack(alignment:.leading,spacing:6) {
+            if let change=insight.delta {
+                let label=text("к предыдущему периоду","vs previous period")
+                Text((change>0 ? "+" : change<0 ? "−" : "")+minutes(abs(change))+" "+label)
+                    .font(.callout).foregroundStyle(palette.secondary)
+            }
+            if totals.totalPlans>0 {
+                Text(text("План ","Plan ")+minutes(totals.plannedMinutes)+text(" · Факт по плану "," · Logged against plan ")+minutes(totals.plannedActualMinutes))
+                    .font(.callout)
+            }
+            if totals.unplannedMinutes>0 {
+                Text(text("Вне плана ","Unplanned ")+minutes(totals.unplannedMinutes)).font(.callout)
+            }
+        }
+    }
+
+    private func bar(_ day:ProAnalyticsDay,peak:Double,dense:Bool)->some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
+                selectedDay = selectedDay == day.day ? nil : day.day
+            }
+        } label:{
+            VStack(spacing:6) {
+                Capsule().fill(selectedDay == nil || selectedDay == day.day ? palette.ink : palette.secondary)
+                    .frame(width:dense ? 10 : 14,height:day.actualMinutes>0 ? max(4,64*day.actualMinutes/peak):0)
+                    .frame(height:64,alignment:.bottom)
+                Text(dense ? String(day.day.suffix(2)):dateLabel(day.day,weekday:true)).font(.caption).lineLimit(1)
+            }.padding(.vertical,6).frame(maxWidth:.infinity)
+                .background(selectedDay==day.day ? palette.selected:.clear,in:RoundedRectangle(cornerRadius:9))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(dateLabel(day.day)+" · "+minutes(day.actualMinutes))
+            .accessibilityAddTraits(selectedDay==day.day ? .isSelected:[])
+            .accessibilityIdentifier("progress.day."+day.day)
+    }
+
     private func chart(_ report:ProAnalyticsReport) -> some View {
-        let peak = max(1,report.days.map(\.actualMinutes).max() ?? 0)
+        let peak=max(1,report.days.map(\.actualMinutes).max() ?? 0)
         return VStack(alignment:.leading,spacing:8) {
-            HStack(alignment:.bottom,spacing:5) {
-                ForEach(report.days) { day in
-                    Button {
-                        withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
-                            selectedDay = selectedDay == day.day ? nil : day.day
-                        }
-                    } label: {
-                        VStack(spacing:6) {
-                            Capsule().fill(selectedDay == nil || selectedDay == day.day ? palette.ink : palette.secondary)
-                                .frame(width:12,height:day.actualMinutes > 0 ? max(4,54*day.actualMinutes/peak) : 0)
-                                .frame(height:54,alignment:.bottom)
-                            Text(dateLabel(day.day,weekday:true)).font(.caption).lineLimit(1)
-                        }.padding(.vertical,6).frame(maxWidth:.infinity)
-                            .background(selectedDay == day.day ? palette.selected : .clear,in:RoundedRectangle(cornerRadius:9))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel(dateLabel(day.day)+" · "+minutes(day.actualMinutes))
-                        .accessibilityAddTraits(selectedDay == day.day ? .isSelected : [])
+            if report.days.count>7 {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(alignment:.bottom,spacing:3) {
+                        ForEach(report.days) { day in bar(day,peak:peak,dense:true).frame(width:30) }
+                    }
+                }.frame(height:94).defaultScrollAnchor(.trailing)
+            } else {
+                HStack(alignment:.bottom,spacing:5) {
+                    ForEach(report.days) { day in bar(day,peak:peak,dense:false) }
                 }
             }
-            if let day = report.days.first(where: { $0.day == selectedDay }) {
-                Text(dateLabel(day.day)+" · "+(day.actualMinutes > 0 ? minutes(day.actualMinutes) : text("Нет записей","No records")) +
-                     (day.plannedMinutes > 0 ? text(" · План "," · Plan ")+minutes(day.plannedMinutes) : ""))
-                    .font(.callout)
+            if let day=report.days.first(where:{$0.day==selectedDay}) {
+                HStack {
+                    Text(dateLabel(day.day)).font(.callout).foregroundStyle(palette.secondary)
+                    Spacer()
+                    Text(day.actualMinutes>0 ? minutes(day.actualMinutes):text("Нет записей","No records"))
+                        .font(.callout.weight(.medium)).monospacedDigit()
+                }
             } else {
-                Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из 7"," of 7"))
+                Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из "," of ")+String(report.days.count))
                     .font(.caption).foregroundStyle(palette.secondary)
             }
         }
@@ -1651,10 +1688,13 @@ private struct ProgressInsightCard: View {
             Text(text("Дней с превышением плана · ","Days over plan · ") + String(count) +
                  text(". В похожий день добавь к плану ещё ",". On similar days, allow an extra ") + minutes(Double(n)) + ".")
                 .font(.callout).fixedSize(horizontal:false,vertical:true)
+            planAction
         case .reserve(let n):
             Text(text("Оставь запас на дела вне расписания · ","Leave room for unscheduled work · ") + minutes(Double(n))).font(.callout)
+            planAction
         case .repeatGoal(let title,let n):
             Text(text("Следующий шаг для «","Next step for “")+title+text("» · ","” · ")+minutes(Double(n))).font(.callout)
+            planAction
         case .checkOverlap:
             Text(text("Пересечения учтены один раз. Проверь совпадающие интервалы · ","Overlaps counted once. Check overlapping entries · ") + minutes(totals.overlapMinutes)).font(.callout)
         case .record:
@@ -1662,4 +1702,13 @@ private struct ProgressInsightCard: View {
         case .none: EmptyView()
         }
     }
+    private var planAction:some View {
+        Button {
+            state.plannerDate = .now
+            state.openPro(.plan)
+        } label: {
+            Label(text("Открыть умный план","Open smart plan"),systemImage:"calendar")
+        }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+    }
+
 }

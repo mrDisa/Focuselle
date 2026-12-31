@@ -51,7 +51,14 @@ import SwiftUI
         state.reportPeriod = .sevenDays
         try await render(state,output,"week")
         precondition(state.day.history.count == book.history.count)
-        print("PASS Progress page, day, week, empty, read-only rendering")
+        PlanMock.status = .free
+        await state.refreshProEntitlement(force:true)
+        precondition(!state.hasPro)
+        try await render(state,output,"free-week")
+        state.reportPeriod = .thirtyDays
+        try await render(state,output,"free-month")
+        precondition(state.day.history.count == book.history.count)
+        print("PASS Progress page, Free daily history, 30 days, Pro comparisons, empty and read-only rendering")
     }
 
     static func render(_ state:AppState,_ folder:URL,_ scenario:String) async throws {
@@ -69,10 +76,10 @@ import SwiftUI
             window.orderFront(nil)
             try await Task.sleep(for:.milliseconds(500))
             try capture(view,folder.appendingPathComponent(scenario+"-"+theme+".png"))
-            if scenario == "week" {
-                PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:dark ? 390 : 424))
+            if scenario == "week" || scenario == "free-week" {
+                PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:dark ? 455 : 488))
                 try await Task.sleep(for:.milliseconds(350))
-                let detail = folder.appendingPathComponent("selected-"+theme+".png")
+                let detail = folder.appendingPathComponent(scenario+"-selected-"+theme+".png")
                 try capture(view,detail)
                 let before = try Data(contentsOf:folder.appendingPathComponent(scenario+"-"+theme+".png"))
                 let after = try Data(contentsOf:detail)
