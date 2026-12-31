@@ -66,6 +66,7 @@ import SwiftUI
         state.progressSection = .activities
         state.selectReportPeriod(.sevenDays)
         try await renderProgress(state,output)
+        try await renderContext(state,output,goal:goal,item:item)
         let estimate=AdvancedPlanningInsights.make(book:state.day,sessions:state.sessions,goals:state.goals,
             activity:state.goalActivity,now:Date()).estimate!
         let expected=state.durationCandidate(for:estimate)!
@@ -80,6 +81,41 @@ import SwiftUI
         await state.refreshProEntitlement(force:true)
         precondition(!state.hasPro && !state.acceptDurationEstimate(estimate,expected:expected,workspace:scope))
         print("PASS AppKit card, empty, light, dark, smart plan click, exact future shelf duration adoption, unchanged calendar, Free gate")
+    }
+
+    static func renderContext(_ state:AppState,_ output:URL,goal:PersonalGoal,item:Pastime) async throws {
+        for dark in [false,true] {
+            let palette=FocusPalette(phase:.focus,dark:dark)
+            let size=CGSize(width:400,height:310)
+            let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+            let host=NSHostingView(rootView:VStack(alignment:.leading,spacing:18) {
+                ProGoalPlanningControl(state:state,palette:palette,goal:goal)
+                ShelfDurationInsight(state:state,palette:palette,item:item)
+                Spacer()
+            }.padding(16).frame(width:size.width,height:size.height).background(palette.background)
+                .environment(\.colorScheme,dark ? .dark:.light))
+            window.contentView=host;window.orderFront(nil)
+            try await Task.sleep(for:.milliseconds(750))
+            try capture(host,output.appendingPathComponent("context-"+(dark ? "dark":"light")+".png"))
+            if !dark {
+                PlanNavigationTests.click(window,at:NSPoint(x:80,y:310-153))
+                try await Task.sleep(for:.milliseconds(500))
+                precondition(state.day.own.first?.minutes == 45,"Shelf recommendation must be visible and clickable")
+                var reset=state.day
+                reset.own[0].minutes=item.minutes
+                precondition(state.commitCalendarEdit(reset,workspace:state.proWorkspaceGeneration))
+            }
+            precondition(window.attachedSheet==nil)
+            window.orderOut(nil)
+        }
+        let before=state.day.proGoalPreferences?.first{$0.id==goal.id} ?? .init(id:goal.id)
+        var new=before;new.priority=3;new.deadlineDay=LocalDay.string(Date())
+        let owner=state.proWorkspaceGeneration
+        precondition(!state.updateProGoalPreference(new,workspace:UUID(),expected:before))
+        precondition(state.updateProGoalPreference(new,workspace:owner,expected:before))
+        precondition(!state.updateProGoalPreference(before,workspace:owner,expected:before))
+        precondition(state.updateProGoalPreference(before,workspace:owner,expected:new))
     }
 
     static func renderProgress(_ state:AppState,_ folder:URL) async throws {

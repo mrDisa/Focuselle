@@ -51,12 +51,12 @@ struct ProDailyAssistant: View {
                 VStack(alignment:.leading,spacing:12) {
                 HStack(spacing:8) {
                     Image(systemName:"calendar.badge.clock").font(.system(size:16,weight:.medium)).foregroundStyle(palette.secondary)
-                    Text(text("План на остаток дня","Plan the rest of your day")).font(.system(size:16,weight:.medium))
+                    Text(text("Что успеть сегодня","What fits today")).font(.system(size:16,weight:.medium))
                     ProBadge(palette:palette)
                     Spacer(minLength:4)
                 }
                 if let draft,!blocks.isEmpty {
-                    Text(state.actualActivityTime(Double(draft.proposal.plannedMinutes*60))+" "+text("можно выделить на важное","available for what matters"))
+                    Text(state.actualActivityTime(Double(draft.proposal.plannedMinutes*60))+" "+text("на предложенные занятия","for suggested activities"))
                         .font(.system(size:21,weight:.medium)).fixedSize(horizontal:false,vertical:true)
                     ForEach(Array(blocks.prefix(2).enumerated()),id:\.offset) { _, block in
                         HStack(spacing:8) {
@@ -97,11 +97,11 @@ struct ProDailyAssistant: View {
 
     @ViewBuilder private func actions(hasPlan:Bool,hasMissed:Bool)->some View {
         if hasPlan {
-            Button(text("Посмотреть предложение","View proposal")){open(.plan)}
+            Button(text("Распределить по календарю","Arrange in calendar")){open(.plan)}
                 .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
         }
         if hasMissed {
-            Button(text("Перестроить день","Adapt day")){open(.adapt)}
+            Button(text("Перенести незавершённое","Reschedule unfinished")){open(.adapt)}
                 .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:!hasPlan))
         }
     }

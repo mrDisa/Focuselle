@@ -591,6 +591,9 @@ struct GoalsView: View {
                 HStack(spacing: 8) { goalActions(goal, running: running) }.fixedSize()
                 VStack(alignment: .leading, spacing: 8) { goalActions(goal, running: running) }
             }
+            if state.hasPro {
+                ProGoalPlanningControl(state:state,palette:palette,goal:goal)
+            }
             let linked = state.pastimes.filter { state.day.goalAssignments?[$0.id] == goal.id }
             if !linked.isEmpty {
                 Text(state.text("desktopPlannerLinkedActivities") + " · " + linked.map { state.title($0) }.formatted(.list(type: .and).locale(state.locale)))

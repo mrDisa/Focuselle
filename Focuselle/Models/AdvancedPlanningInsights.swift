@@ -21,7 +21,8 @@ struct AdvancedPlanningInsights {
         let previousDays: Int
         let status: Status
     }
-    let estimate: Estimate?
+    let estimates: [Estimate]
+    var estimate: Estimate? { estimates.first }
     let pace: Pace?
 
     private struct Sample {
@@ -79,7 +80,7 @@ struct AdvancedPlanningInsights {
         let cutoff = calendar.startOfDay(for:now)
         guard let first = calendar.date(byAdding:.day,value:-28,to:cutoff),
               let yesterday = calendar.date(byAdding:.day,value:-1,to:cutoff) else {
-            return Self(estimate:nil,pace:nil)
+            return Self(estimates:[],pace:nil)
         }
         func day(_ date:Date) -> String { LocalDay.string(date,timeZone:calendar.timeZone) }
         let firstDay = day(first), today = day(cutoff)
@@ -134,15 +135,15 @@ struct AdvancedPlanningInsights {
             samples.append(Sample(item:plan.item,day:plan.day,minutes:minutes))
         }
         let estimates = Dictionary(grouping:samples,by: { $0.item.id }).values.compactMap(estimate)
-        let best = estimates.sorted {
+        let ranked = estimates.sorted {
             if abs($0.error) != abs($1.error) { return abs($0.error) > abs($1.error) }
             if $0.days != $1.days { return $0.days > $1.days }
             return $0.item.id < $1.item.id
-        }.first
+        }
 
         // Reuse the product's exact overlap/automatic-time attribution. Never
         // apply a newly assigned item or task to an old, unlabelled record.
-        guard !goals.isEmpty else { return Self(estimate:best,pace:nil) }
+        guard !goals.isEmpty else { return Self(estimates:ranked,pace:nil) }
         var snapshot = book
         snapshot.goalAssignments = nil
         snapshot.history = book.history.filter {
@@ -178,6 +179,6 @@ struct AdvancedPlanningInsights {
             if lhs != rhs { return lhs > rhs }
             return $0.title < $1.title
         }.first
-        return Self(estimate:best,pace:pace)
+        return Self(estimates:ranked,pace:pace)
     }
 }

@@ -2073,36 +2073,12 @@ struct ActivityPlannerView: View {
                 if LocalDay.string(state.plannerDate) <= LocalDay.string(now) {
                     ReviewEntryButton(state: state, date: state.plannerDate, palette: palette, compact: !wide, route: $reviewRoute)
                 }
+                calendarTools(past:agenda.past)
                 Button {state.requestNewActivity()} label:{
-                    ViewThatFits(in:.horizontal) {
-                        Label(state.text("desktopPlannerAdd"),systemImage:"plus").fixedSize()
-                        Image(systemName:"plus").frame(width:14)
-                    }
-                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                    Image(systemName:"plus").font(.system(size:15,weight:.semibold)).frame(width:18,height:18)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:34,compact:true))
                  .accessibilityLabel(state.text("desktopPlannerAdd"))
                  .help(state.text("desktopPlannerAdd")+" · ⌘N").disabled(!state.canRequestNewActivity)
-            }
-            if !agenda.past {
-                HStack(spacing:8) {
-                    Button {state.openPro(.plan)} label:{
-                        HStack(spacing:6) {
-                            Image(systemName:"calendar.badge.clock").font(.system(size:13,weight:.medium))
-                            if contentHeight>=440 && (wide || catalogWidth>140) {Text(state.text("proSmartPlanTitle")).font(.system(size:12,weight:.semibold)).lineLimit(1)}
-                            ProBadge(palette:palette)
-                        }
-                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
-                     .accessibilityLabel(state.text("proSmartPlanTitle"))
-                    Button {state.openPro(.adapt)} label:{Image(systemName:"arrow.triangle.2.circlepath").frame(width:16,height:16)}
-                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("proAdaptiveTitle")).accessibilityLabel(state.text("proAdaptiveTitle"))
-                    Spacer(minLength:0)
-                    Button {state.openPro(.templates)} label:{Image(systemName:"square.stack").frame(width:16,height:16)}
-                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("proTemplatesTitle")).accessibilityLabel(state.text("proTemplatesTitle"))
-                    Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{Image(systemName:"books.vertical").frame(width:16,height:16)}
-                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("library")).accessibilityLabel(state.text("library"))
-                }
-            } else {
-                Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{Label(state.text("library"),systemImage:"books.vertical")}
-                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30))
             }
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:8) {calendarDateNavigation;Spacer(minLength:2);calendarModes}.fixedSize(horizontal:false,vertical:true)
@@ -2178,6 +2154,36 @@ struct ActivityPlannerView: View {
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
+    // Keep creation, intelligent tools and shelf in the same toolbar. The
+    // calendar does not lose a row of vertical space when Pro is enabled.
+    private func calendarTools(past:Bool)->some View {
+        HStack(spacing:4) {
+            if !past {
+                calendarTool(.plan,symbol:"calendar.badge.clock",key:"proSmartPlanTitle")
+                if state.hasPro {
+                    calendarTool(.adapt,symbol:"arrow.triangle.2.circlepath",key:"proAdaptiveTitle")
+                    calendarTool(.templates,symbol:"square.stack",key:"proTemplatesTitle")
+                }
+            }
+            Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{
+                Image(systemName:"books.vertical").font(.system(size:15,weight:.medium))
+                    .frame(width:18,height:18)
+            }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:state.plannerCatalogOpen,minimumHeight:34,compact:true))
+                .help(state.text("library")).accessibilityLabel(state.text("library"))
+                .accessibilityIdentifier("calendar.toolbar.shelf")
+        }.fixedSize()
+    }
+
+    private func calendarTool(_ page:ProPage,symbol:String,key:String)->some View {
+        Button {state.openPro(page)} label:{
+            Image(systemName:symbol).symbolRenderingMode(.monochrome).font(.system(size:15,weight:.medium))
+                .foregroundStyle(state.proSheet==page ? palette.buttonInk:palette.ink).frame(width:18,height:18)
+        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:state.proSheet==page,minimumHeight:34,compact:true))
+            .help(state.text(key)).accessibilityLabel(state.text(key))
+            .accessibilityAddTraits(state.proSheet==page ? .isSelected:[])
+            .accessibilityIdentifier("calendar.toolbar."+page.rawValue)
+    }
+
     private func calendarGrid(dates:[Date],now:Date,gridKey:String)->some View {
         Group {
             if calendarMode == .month {
@@ -3849,6 +3855,9 @@ struct LibraryView: View {
                 Text([item.resource == "none" ? nil : state.text(item.resource),
                       state.goal(for: item)?.title].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 13)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if state.hasPro && item.name != nil {
+                ShelfDurationInsight(state:state,palette:palette,item:item)
             }
             HStack(spacing: 8) {
                 Button { if workspace == state.proWorkspaceGeneration { planning = item } } label: {

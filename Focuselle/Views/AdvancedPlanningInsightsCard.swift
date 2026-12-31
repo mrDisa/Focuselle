@@ -85,12 +85,12 @@ struct AdvancedPlanningInsightsCard: View {
     private func estimateRow(_ value:AdvancedPlanningInsights.Estimate) -> some View {
         VStack(alignment:.leading,spacing:7) {
             Text(state.title(value.item)).font(.system(size:16,weight:.semibold))
-            Text(t("Медианы за 28 дней · замеры в \(value.days) дн.","28-day medians · \(value.days) measured days"))
+            Text(t("За последние 28 дней · замеры в \(value.days) дн.","Last 28 days · \(value.days) measured days"))
                 .font(.caption).foregroundStyle(palette.secondary)
             HStack(spacing:10) {
                 metric(t("План","Plan"),minutes(value.planned))
-                metric(t("Факт","Actual"),minutes(value.actual))
-                metric(t("Заложить","Allow"),minutes(Double(value.suggested)))
+                metric(t("Обычно","Typical"),minutes(value.actual))
+                metric(t("Совет","Suggested"),minutes(Double(value.suggested)))
             }.padding(.vertical,4)
             let difference = minutes(abs(value.error))
             Text(value.error > 0 ? t("Обычно нужно на \(difference) больше, чем в плане.","Typically takes \(difference) longer than planned.") :
@@ -160,7 +160,7 @@ struct AdvancedPlanningInsightsCard: View {
                                 workspace:UUID,now:Date = .now)->Bool {
         guard hasPro,!dayError,workspace==proWorkspaceGeneration,
               let fresh=AdvancedPlanningInsights.make(book:day,sessions:sessions,goals:goals,
-                activity:goalActivity,now:now).estimate,
+                activity:goalActivity,now:now).estimates.first(where:{$0.item.id==estimate.item.id}),
               fresh.item.id==estimate.item.id,fresh.suggested==estimate.suggested,
               fresh.planned==estimate.planned,fresh.days==estimate.days,
               let current=durationCandidate(for:fresh),current==expected,
@@ -169,5 +169,55 @@ struct AdvancedPlanningInsightsCard: View {
         guard let index=book.own.firstIndex(of:current) else{return false}
         book.own[index].minutes=fresh.suggested
         return commitCalendarEdit(book,workspace:workspace)
+    }
+}
+
+/// Show the measurement exactly where the user picks a recurring activity.
+struct ShelfDurationInsight: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let item: Pastime
+    @InsightState private var estimate: AdvancedPlanningInsights.Estimate?
+    @InsightState private var owner: UUID?
+    @InsightState private var revision = 0
+    @InsightState private var notice = ""
+    private func t(_ ru:String,_ en:String)->String { state.language=="ru" ? ru:en }
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            if state.hasPro, owner == state.proWorkspaceGeneration, let estimate,
+               estimate.item.id == item.id, let current=state.durationCandidate(for:estimate), current==item {
+                VStack(alignment:.leading,spacing:8) {
+                    Label(t("Подходит по твоей истории","Based on your history"),systemImage:"clock.arrow.circlepath")
+                        .font(.system(size:13,weight:.medium))
+                    Text(t("Обычно занимает \(state.minutes(Int(estimate.actual.rounded()))) · замеры в \(estimate.days) дн.",
+                           "Usually takes \(state.minutes(Int(estimate.actual.rounded()))) · \(estimate.days) measured days"))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    Button(t("Заложить \(estimate.suggested) мин","Allow \(estimate.suggested) min")) {
+                        guard let owner else{return}
+                        notice=state.acceptDurationEstimate(estimate,expected:current,workspace:owner)
+                            ? t("Для новых занятий. Старые не изменились.","For new activities. Existing plans unchanged.")
+                            : t("Записи изменились. Проверь новый вариант.","Records changed. Review the new estimate.")
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+                    .accessibilityIdentifier("shelf.pro.duration")
+                }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(palette.panel,in:RoundedRectangle(cornerRadius:10))
+            }
+            if !notice.isEmpty && owner==state.proWorkspaceGeneration && state.hasPro {
+                Text(notice).font(.caption).foregroundStyle(palette.secondary)
+            }
+        }
+        .onReceive(state.$day.dropFirst()){ _ in revision += 1 }
+        .onReceive(state.$sessions.dropFirst()){ _ in revision += 1 }
+        .onChange(of:state.proWorkspaceGeneration){ _,_ in estimate=nil;notice="" }
+        .task(id:state.proWorkspaceGeneration.uuidString+item.id+"-\(revision)") {
+            guard state.hasPro,!state.dayError,state.storageReady else{estimate=nil;return}
+            let scope=state.proWorkspaceGeneration, book=state.day, sessions=state.sessions, id=item.id, now=Date()
+            let next=await Task.detached(priority:.utility) {
+                AdvancedPlanningInsights.make(book:book,sessions:sessions,goals:[],activity:[],now:now)
+                    .estimates.first(where:{$0.item.id==id})
+            }.value
+            guard !Task.isCancelled,state.hasPro,scope==state.proWorkspaceGeneration else{return}
+            owner=scope;estimate=next
+        }
     }
 }

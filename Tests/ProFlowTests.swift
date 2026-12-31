@@ -212,7 +212,7 @@ import SwiftUI
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-entry.png"))
             let visible = Set(NSApp.windows.filter{$0.isVisible}.map{ObjectIdentifier($0)})
             let original=state.day.plans(on:state.plannerDate)
-            PlanNavigationTests.click(window, at:NSPoint(x:142,y:760-96))
+            PlanNavigationTests.click(window, at:NSPoint(x:CGFloat(width)-191,y:760-35))
             try await Task.sleep(for:.milliseconds(500))
             precondition(state.proSheet == .plan && state.screen == .planner)
             precondition(state.day.plans(on:state.plannerDate)==original,"Preview must not write calendar data")
@@ -228,7 +228,7 @@ import SwiftUI
         }
     }
     static func renderInlineScreens(_ state:AppState,_ output:URL) async throws {
-        for page in [Screen.activity,.focus] {
+        for page in [Screen.home,.activity,.focus] {
             state.screen=page
             if page == .activity {state.progressSection = .activities}
             for dark in [false,true] {

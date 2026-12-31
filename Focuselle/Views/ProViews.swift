@@ -407,6 +407,80 @@ private struct ProDateControl: View {
     }
 }
 
+/// The goal itself owns its planning preferences. The calendar reads these
+/// settings, so a user never has to open the planner just to change a deadline.
+struct ProGoalPlanningControl: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    let goal: PersonalGoal
+    @ProViewState<Bool> private var showing = false
+    @ProViewState<String> private var issue = ""
+    private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
+    private var preference:ProGoalPreference {
+        state.day.proGoalPreferences?.first{$0.id==goal.id} ?? .init(id:goal.id)
+    }
+    private func title(_ priority:Int)->String {
+        switch priority {
+        case 1:return t("Низкий","Low")
+        case 3:return t("Высокий","High")
+        default:return t("Обычный","Normal")
+        }
+    }
+    private var deadline:String {
+        preference.deadlineDay.flatMap{LocalDay.date($0)}?.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year()) ?? t("Без срока","No deadline")
+    }
+    private func change(scope:UUID,expected:ProGoalPreference,_ edit:(inout ProGoalPreference)->Void) {
+        var next=expected;edit(&next)
+        issue = state.updateProGoalPreference(next,workspace:scope,expected:expected) ? "" :
+            t("Цель или аккаунт изменились. Открой настройки снова.","The goal or account changed. Reopen settings.")
+    }
+    var body: some View {
+        if state.hasPro && !state.dayError && state.storageReady {
+            let scope=state.proWorkspaceGeneration, current=preference
+            Button {issue="";showing=true} label:{
+                HStack(spacing:8) {
+                    Image(systemName:"flag").font(.system(size:14,weight:.medium))
+                        .foregroundStyle(palette.secondary)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(t("Приоритет и срок","Priority and deadline")).font(.system(size:13,weight:.medium))
+                        Text(title(current.priority)+" · "+deadline).font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    Spacer(minLength:4)
+                    Image(systemName:"slider.horizontal.3").font(.system(size:14)).foregroundStyle(palette.secondary)
+                }.padding(9).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                .background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+                .accessibilityIdentifier("goal.pro.planning")
+                .popover(isPresented:$showing) {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text(t("Приоритет и срок","Priority and deadline")).font(.headline)
+                        Text(t("Умный план учитывает эти параметры при поиске времени для цели.",
+                               "Smart planning uses these settings to find time for this goal."))
+                            .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                        ProSegments(title:t("Приоритет","Priority"),selection:Binding(
+                            get:{current.priority},set:{value in change(scope:scope,expected:current){$0.priority=value}}),
+                            options:(1...3).map{($0,title($0))},palette:palette)
+                        Toggle(t("Установить срок","Set deadline"),isOn:Binding(
+                            get:{current.deadlineDay != nil},set:{enabled in
+                                change(scope:scope,expected:current){$0.deadlineDay=enabled ? LocalDay.string(Date()):nil}
+                            })).toggleStyle(ProToggleStyle(palette:palette))
+                        if current.deadlineDay != nil {
+                            ProDateControl(state:state,palette:palette,title:t("Срок","Deadline"),date:Binding(
+                                get:{current.deadlineDay.flatMap{LocalDay.date($0)} ?? Date()},
+                                set:{date in change(scope:scope,expected:current){$0.deadlineDay=LocalDay.string(date)}}),
+                                earliest:Calendar.current.startOfDay(for:Date()))
+                        }
+                        if !issue.isEmpty {Text(issue).font(.caption).foregroundStyle(palette.secondary)}
+                        Button(t("Готово","Done")){showing=false}
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                    }.padding(16).frame(width:300).foregroundStyle(palette.ink).background(palette.panel)
+                        .tint(palette.accent).focusellePanelEntrance()
+                }
+                .onChange(of:state.proWorkspaceGeneration){_,_ in showing=false;issue=""}
+        }
+    }
+}
+
 private struct ProNumberControl: View {
     let palette: FocusPalette
     let title: String
@@ -787,9 +861,9 @@ struct ProPlannerPanel: View {
     @ViewBuilder private func proposalSection(_ draft: ProWorkspacePlan) -> some View {
         if draft.proposal.errors.isEmpty {
             if embedded {
+                previewHeader(draft)
                 agendaPreview(draft)
                 metricSummary(draft)
-                previewHeader(draft)
             } else {
                 previewHeader(draft)
                 metricSummary(draft)
@@ -840,7 +914,7 @@ struct ProPlannerPanel: View {
         if calculating {return text("Обновляем предложение…","Updating proposal…")}
         if let updatedAt, let draft, draft.proposal.errors.isEmpty {
             let time=updatedAt.formatted(.dateTime.locale(state.locale).hour().minute().second())
-            return text("Предпросмотр · ","Preview · ")+time
+            return text("Предложение готово · ","Proposal ready · ")+time
         }
         return text("План пока не изменён","Calendar unchanged")
     }
@@ -872,7 +946,7 @@ struct ProPlannerPanel: View {
             .disabled(workspace != state.proWorkspaceGeneration || !state.hasPro || calculating)
     }
     private var applyAction:some View {
-        Button(text("Добавить в календарь","Add to calendar")){
+        Button(adaptive ? text("Подтвердить перенос","Confirm changes") : text("Добавить в календарь","Add to calendar")){
             guard let draft,applicable else{return}
             do {
                 try state.applyProPlan(draft)
@@ -899,7 +973,7 @@ struct ProPlannerPanel: View {
                 Spacer(minLength:0)
                 Text(text("Предпросмотр","Preview")).font(.caption).foregroundStyle(palette.secondary)
             }
-            Text(text("Обновляется при изменении параметров. В календарь ничего не записывается до подтверждения.","Updates as preferences change. The calendar is unchanged until you confirm."))
+            Text(text("Это предпросмотр. Только после подтверждения занятия появятся в календаре.","This is a preview. Confirm to add the activities to your calendar."))
                 .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             if let days=draft.observedStartDays,draft.startFromHistory {
                 Text(text("Начало в ","Start at ")+time(draft.windowStart)+text(" по истории: "," based on ")+String(days)+text(" дн. из последних 28."," days of the last 28."))

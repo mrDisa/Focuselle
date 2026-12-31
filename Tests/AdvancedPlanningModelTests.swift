@@ -31,6 +31,17 @@ import Foundation
         let sample = result(book).estimate!
         precondition(sample.days == 3 && sample.planned == 30 && sample.actual == 42 && sample.error == 12 && sample.suggested == 45)
         precondition(result(book).pace == nil)
+        var multiple=three
+        var second=item
+        second.id="practice";second.minutes=50
+        for n in 1...3 {
+            let at=date(n)
+            let plan=ActivityPlan(item:second,day:key(at),startMinute:nil,completedAt:at)
+            multiple.activityPlans?.append(plan)
+            multiple.history.append(DayEntry(item:second,start:at,end:at,planID:plan.id,loggedMinutes:35))
+        }
+        let ranked=result(multiple).estimates
+        precondition(ranked.count==2 && ranked.contains{ $0.item.id=="practice" && $0.suggested==35 })
         for outcome in [PlanReview.Outcome.partial,.skipped] {
             var changed = three
             changed.activityPlans![2].review = PlanReview(outcome:outcome,entryID:nil,minutes:nil)

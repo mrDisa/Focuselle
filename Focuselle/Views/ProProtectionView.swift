@@ -247,6 +247,7 @@ struct FocusProtectionCard: View {
                     HStack(spacing:10) {
                         Image(systemName:tracker.strictProfileRunning ? "lock.shield.fill" : "shield")
                         Text(text("Защита фокуса","Focus protection")).font(.headline)
+                        ProBadge(palette:palette)
                         Spacer(minLength:2)
                         Image(systemName:"chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
                             .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
@@ -265,6 +266,7 @@ struct FocusProtectionCard: View {
                               "No exceptions. Pause focus or finish the activity to release protection."))
                         .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 } else if !expanded {
+                    Text(text("Профиль для следующего фокуса","Profile for the next focus session")).font(.caption).foregroundStyle(palette.secondary)
                     ProSegments(title:text("Профиль таймера","Timer profile"),selection:Binding(
                         get:{ settings.timerMode },set:{ value in
                             _ = tracker.updateProProtection(accountID:settings.accountID) { $0.timerMode = value }
