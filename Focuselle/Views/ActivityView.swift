@@ -62,8 +62,9 @@ struct ActivityView: View {
         }
         .foregroundStyle(palette.ink)
         .controlSize(.regular)
-        .onChange(of:state.reportRange){_,_ in selectedCategory=nil;selectedAppDay=nil}
-        .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil;selectedAppDay=nil}
+        .onChange(of:state.reportRange){_,_ in selectedCategory=nil;selectedAppDay=nil;tracker.dismissCategoryEdit()}
+        .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil;selectedAppDay=nil;tracker.dismissCategoryEdit()}
+        .onDisappear { tracker.dismissCategoryEdit() }
         .focuselleSheet(item: $limitTarget) { target in AppRestrictionEditor(state: state, tracker: tracker, bundleID: target.id) { limitTarget = nil } }
         .focuselleSheet(isPresented: $consentOpen,confirmOnBackdrop:false) { ActivityConsentPrompt(state: state, tracker: tracker) }
         .focuselleSheet(isPresented: $settingsOpen,confirmOnBackdrop:false) { notificationSheet }
@@ -297,7 +298,7 @@ struct ActivityView: View {
         }
     }
     private func selectCategory(_ category:ActivityCategory){
-        withAnimation(.focuselle(0.15)){selectedCategory=selectedCategory==category ? nil:category}
+        withAnimation(reduceMotion ? nil : .focuselle(0.15)){selectedCategory=selectedCategory==category ? nil:category}
     }
     private func categoryDetail(_ category:ActivityCategory,day:ActivityDay)->some View {
         let apps=day.applications.filter{tracker.category(for:$0.key)==category}.sorted{$0.value>$1.value}
@@ -324,7 +325,9 @@ struct ActivityView: View {
     }
     private func appsCard(_ day: ActivityDay, total: Double) -> some View {
         let allRows = day.applications.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-        let rows = allRows.filter{selectedCategory == nil || tracker.category(for:$0.key)==selectedCategory}
+        let edit = tracker.lastCategoryEdit.flatMap { tracker.canUndoCategory($0, workspace: state.proWorkspaceGeneration) ? $0 : nil }
+        // Keep Undo at the same position if the app leaves the current filter.
+        let rows = allRows.filter { selectedCategory == nil || tracker.category(for: $0.key) == selectedCategory || $0.key == edit?.id }
         return card {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -336,7 +339,10 @@ struct ActivityView: View {
                         }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:26,compact:true))
                     } else {Text("\(rows.count)").font(.system(size:12)).foregroundStyle(palette.secondary)}
                 }
-                if rows.isEmpty {
+                if rows.isEmpty && selectedCategory != nil {
+                    Text(state.language == "ru" ? "В этой категории больше нет приложений." : "No apps left in this category.")
+                        .font(.callout).foregroundStyle(palette.secondary)
+                } else if rows.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Image(systemName: "app.dashed").font(.system(size: 28)).foregroundStyle(.secondary)
                         Text(state.text("activityNoAppsTitle")).font(.system(size: 15, weight: .medium))
@@ -345,13 +351,46 @@ struct ActivityView: View {
                     }.padding(.vertical, 14)
                 } else {
                     ForEach(rows, id: \.key) { row in
-                        appRow(row, total: total)
+                        if selectedCategory == nil || tracker.category(for: row.key) == selectedCategory {
+                            appRow(row, total: total)
+                        }
+                        if let edit, edit.id == row.key { categoryUndo(edit) }
                         if row.key != rows.last?.key { Divider().overlay(palette.border) }
                     }
                 }
             }
         }
     }
+    private func changeCategory(_ category: ActivityCategory, for id: String) {
+        withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
+            _ = tracker.editCategory(category, for: id, workspace: state.proWorkspaceGeneration)
+        }
+    }
+
+    private func categoryUndo(_ edit: ActivityTracker.CategoryEdit) -> some View {
+        let name = Self.name(edit.id)
+        let category = state.text(tracker.category(for: edit.id).textKey)
+        let prefix = tracker.ledger.categories[edit.id] == nil ? state.text("activityAutomaticPrefix") : ""
+        let undo = state.language == "ru" ? "Отменить" : "Undo"
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.callout.weight(.medium)).lineLimit(2)
+                Text(prefix + category).font(.caption).foregroundStyle(palette.secondary)
+            }
+            Spacer(minLength: 0)
+            Button(undo) {
+                withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
+                    tracker.undoCategory(edit, workspace: state.proWorkspaceGeneration)
+                }
+            }
+            .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 30, compact: true))
+            .accessibilityLabel((state.language == "ru" ? "Отменить смену категории для " : "Undo category change for ") + name)
+            .accessibilityIdentifier("activity.category.undo")
+        }
+        .padding(10).background(palette.elevated, in: RoundedRectangle(cornerRadius: 10))
+        .transition(.opacity)
+    }
+
     private func appRow(_ row: (key: String, value: Double), total: Double) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -379,10 +418,10 @@ struct ActivityView: View {
             }
             HStack {
                 Menu {
-                    Button(state.text("activityAutomaticCategory")) { tracker.setCategory(.unknown, for: row.key) }
+                    Button(state.text("activityAutomaticCategory")) { changeCategory(.unknown, for: row.key) }
                     Divider()
                     ForEach(ActivityCategory.allCases.filter { $0 != .unknown }, id: \.self) { category in
-                        Button { tracker.setCategory(category, for: row.key) } label: {
+                        Button { changeCategory(category, for: row.key) } label: {
                             Label(state.text(category.textKey), systemImage: tracker.category(for: row.key) == category ? "checkmark.circle.fill" : "circle")
                         }
                     }
@@ -393,6 +432,8 @@ struct ActivityView: View {
                     }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).frame(minHeight: 32)
                         .background(palette.background, in: RoundedRectangle(cornerRadius: 8))
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .disabled(tracker.error)
+                    .accessibilityIdentifier("activity.category." + row.key)
                 Spacer()
             }.padding(.leading, 44)
             Button {
@@ -1131,8 +1172,8 @@ struct DistractionSetupSheet:View {
             if state.hasPro && tracker.proProtectionEntitled {
                 Divider()
                 HStack {Text(t("Блокировка во время фокуса","Block during focus")).font(.headline);ProBadge(palette:palette)}
-                Text(t("Выбери профиль для таймера. Отмеченные приложения добавятся к существующим правилам; на перерыве не блокируются.",
-                       "Choose a timer profile. Marked apps are added to existing rules; breaks are not blocked."))
+                Text(t("Выбери профиль для таймера. Отмеченные приложения добавятся к его правилам. На перерыве действуют только отдельные лимиты и правила календаря.",
+                       "Choose a timer profile. Marked apps join its rules. Separate limits and calendar rules still apply during breaks."))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 ProSegments(title:t("Профиль","Profile"),selection:$chosenMode,options:ProProtectionMode.allCases.map{($0,modeTitle($0))},palette:palette)
                 if !tracker.enabled {
@@ -1145,7 +1186,7 @@ struct DistractionSetupSheet:View {
                     }
                 }
                 if state.hasOpenInterval || state.day.active != nil {Text(t("Заверши текущий таймер или занятие, чтобы изменить защиту следующего фокуса.","Finish the current timer or activity to change protection for the next focus.")).font(.caption).foregroundStyle(palette.secondary)}
-                let already=chosenProfile?.enabled==true && newApps.isEmpty && tracker.proProtectionSettings?.timerMode==chosenMode
+                let already=chosenProfile?.runsOnTimer==true && newApps.isEmpty && tracker.proProtectionSettings?.timerMode==chosenMode
                 Button(already ? t("Защита настроена","Protection configured"):
                        (tracker.enabled ? t("Включить защиту профиля","Enable profile protection"):t("Сохранить правила защиты","Save protection rules"))) {
                         pendingProtection = .init(workspace:state.proWorkspaceGeneration,mode:chosenMode,apps:marked)
@@ -1200,8 +1241,8 @@ struct DistractionSetupSheet:View {
          .confirmationDialog(t("Сохранить правила следующего фокуса?","Save rules for the next focus?"),isPresented:$blockConfirm,titleVisibility:.visible) {
              Button(t("Сохранить правила","Save rules")) {enableProtection()}
              Button(t("Отмена","Cancel"),role:.cancel){pendingProtection=nil}
-         } message:{Text(t("Отмеченные приложения будут блокироваться только во время фокуса в выбранном профиле. Действующие правила сохранятся.",
-                         "Marked apps will be blocked only during focus in the selected profile. Existing rules remain."))}
+         } message:{Text(t("Приложения добавятся в выбранный профиль. Если он связан с календарём, там они тоже будут ограничены.",
+                         "Apps will be added to the selected profile. If it also runs on a schedule, the apps will be restricted there too."))}
          .accessibilityIdentifier("activity.distractions.sheet")
     }
     private func modeTitle(_ mode:ProProtectionMode)->String {
