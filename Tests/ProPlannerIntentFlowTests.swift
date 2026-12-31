@@ -63,6 +63,12 @@ import SwiftUI
         var big=edit;big.minutes=85;big.name="Подготовить чистовой монтаж"
         var second=revise;second.minutes=65;second.name="Правки и экспорт"
         state.day.activityPlans!.append(contentsOf:[ActivityPlan(item:big,day:tom),ActivityPlan(item:second,day:tom),ActivityPlan(item:meeting,day:tom,startMinute:540)])
+        // Three real recorded starts seed the future-day preview fixture.
+        for offset in 1...3 {
+            let previous=cal.date(byAdding:.day,value:-offset,to:today)!
+            let start=cal.date(bySettingHour:9,minute:0,second:0,of:previous)!
+            state.day.history.append(DayEntry(item:meeting,start:start,end:start.addingTimeInterval(20*60)))
+        }
         let future=try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:false)
         precondition(future.proposal.blocks.contains{$0.kind=="activity"} && future.proposal.deferred.contains{$0.reason=="no-time"})
         state.plannerDate=tomorrow;state.openPro(.plan)

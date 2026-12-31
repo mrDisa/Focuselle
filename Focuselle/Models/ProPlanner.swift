@@ -55,13 +55,16 @@ enum ProPlanner {
         /// Existing user-authored plans are distinct from generated goal suggestions.
         /// nil preserves the legacy/shared planner semantics.
         var intent: String?
+        /// Native concrete activity linked to a goal, ranked before optional
+        /// generic goal-time while the goal still needs a contribution.
+        var goalAction: Bool?
 
         init(id: String, title: String = "", minutes: Int, goalID: String? = nil,
              priority: Int? = nil, deadlineDays: Int? = nil, energy: Int? = nil,
-             status: String? = nil, completionRate: Int? = nil, splittable: Bool? = nil, intent: String? = nil) {
+             status: String? = nil, completionRate: Int? = nil, splittable: Bool? = nil, intent: String? = nil, goalAction: Bool? = nil) {
             self.id = id; self.title = title; self.minutes = minutes; self.goalID = goalID
             self.priority = priority; self.deadlineDays = deadlineDays; self.energy = energy
-            self.status = status; self.completionRate = completionRate; self.splittable = splittable; self.intent = intent
+            self.status = status; self.completionRate = completionRate; self.splittable = splittable; self.intent = intent; self.goalAction = goalAction
         }
     }
 
@@ -283,6 +286,7 @@ enum ProPlanner {
             c.status = c.status?.isEmpty == false ? c.status : "pending"
             c.splittable = c.splittable == true
             c.intent = ["planned", "missed", "reschedule"].contains(c.intent ?? "") ? c.intent : nil
+            c.goalAction = c.goalAction == true && c.goalID != nil ? true:nil
             candidates.append(c)
         }
         candidates.sort { idLess($0.id, $1.id) }
@@ -330,6 +334,11 @@ enum ProPlanner {
         if !explicit.isEmpty {
             atom("native-intent-v1")
             for c in explicit { seq([c.id, c.intent]) }
+        }
+        let actions = n.candidates.filter { $0.goalAction == true }
+        if !actions.isEmpty {
+            atom("native-goal-action-v1")
+            for c in actions { atom(c.id) }
         }
         var a: UInt32 = 2166136261
         var b: UInt32 = 0x9e3779b9
@@ -385,7 +394,7 @@ enum ProPlanner {
         // Honor the user’s existing commitments before invented optional work,
         // but do not override the much stronger imminent-deadline score.
         let intent = ["missed", "reschedule"].contains(c.candidate.intent ?? "") ? 750 : c.candidate.intent == "planned" ? 500 : 0
-        return due + p * 300 + behind + history + energyFit + intent
+        return due + p * 300 + behind + history + energyFit + intent + (c.candidate.goalAction == true ? 150:0)
     }
 
     private static func eligible(_ c: CandidateState, _ g: GoalState?) -> Bool {
@@ -400,6 +409,7 @@ enum ProPlanner {
         if c.candidate.intent == "missed" { reasons.append("missed-activity") }
         if c.candidate.intent == "reschedule" { reasons.append("selected-reschedule") }
         if (g?.deficit ?? 0) > 0 { reasons.append("goal-behind") }
+        if c.candidate.goalAction == true { reasons.append("concrete-goal-action") }
         if (c.candidate.deadlineDays ?? 999999) <= 7 || (g?.goal.deadlineDays ?? 999999) <= 7 {
             reasons.append("deadline")
         }

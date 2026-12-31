@@ -72,7 +72,10 @@ struct ProWorkspacePlan: Equatable {
     let requestedBudget: Int?
     let requestedStart: Int?
     let calendarMinutes: Int
+    let windowStart: Int
+    let windowEnd: Int
     let startFromHistory: Bool
+    let observedStartDays: Int?
     let energy: Int?
     let adaptive: Bool
     let moveIDs: Set<String>
@@ -81,7 +84,7 @@ struct ProWorkspacePlan: Equatable {
     let sources: [String: Source]
     let calendarSnapshot: [ActivityPlan]
 }
-enum ProWorkspaceFailure: Error { case access, invalid, stale, overlap }
+enum ProWorkspaceFailure: Error { case access, invalid, stale, overlap, startRequired }
 
 /// Native planning adapter, Foundation-only so the exact production data
 /// transformation and atomic candidate mutation can run on Linux as well.
@@ -103,7 +106,7 @@ enum NativeProPlanning {
             var partialCredit:Double = 0
         }
         var values: [String:Bucket] = [:]
-        var planRecords = Set<String>(), seen = Set<String>()
+        var seen = Set<String>()
         func observe(_ item: String, key: String, day: String, seconds: Double, spans: [FocusSpan] = []) {
             guard seconds.isFinite, seconds >= 60, seconds <= 1440 * 60, day >= lower, day < upper else { return }
             var b = values[item, default: Bucket()]
@@ -112,14 +115,13 @@ enum NativeProPlanning {
             // typical duration. Merge measured spans; duration-only records
             // lack exact placement, so use the largest value (not their sum).
             var sample=b.samples[key,default:Sample()]
-            let measured=spans.filter{$0.start<$0.end && $0.start>=from && $0.end<=cutoff}
-            if measured.isEmpty {sample.scalar=max(sample.scalar,seconds)}
-            else {sample.spans += measured}
+            let measured=spans.filter{$0.start<$0.end && $0.start>=from && $0.end<=now}
+            sample.scalar=max(sample.scalar,seconds)
+            if !measured.isEmpty {sample.spans += measured}
             b.samples[key]=sample
             values[item] = b
         }
         for record in book.history where seen.insert(record.id).inserted && record.end <= now {
-            if let plan = record.planID { planRecords.insert(plan) }
             observe(record.item.id,key:record.planID.map{"plan:"+$0} ?? "entry:"+record.id,
                     day:LocalDay.string(record.start),seconds:record.duration,
                     spans:record.loggedMinutes == nil ? [FocusSpan(start:record.start,end:record.end)]:[])
@@ -127,14 +129,19 @@ enum NativeProPlanning {
         seen.removeAll()
         for session in sessions where seen.insert(session.id).inserted && session.endedAt <= now {
             guard let link = book.focusLinks?[session.id],
-                  link.planID.map({!planRecords.contains($0)}) ?? true,
                   !session.id.hasPrefix("activity-"), !session.isRecordedActivityTime else { continue }
             observe(link.item.id,key:link.planID.map{"plan:"+$0} ?? link.groupID.map{"group:"+$0} ?? "focus:"+session.id,
                     day:session.localDay,seconds:session.focusSeconds,spans:session.focusSpans ?? [])
         }
         seen.removeAll()
-        for plan in book.activityPlans ?? [] where plan.day >= lower && plan.day < upper && seen.insert(plan.id).inserted {
+        for plan in (book.activityPlans ?? []).sorted(by:{$0.id<$1.id}) where plan.day >= lower && plan.day < upper && seen.insert(plan.id).inserted {
             // Closed or explicit marks only; elapsed open plans never enter the denominator.
+            if let review=plan.review,review.outcome != .skipped,
+               let minutes=review.minutes,(1...1440).contains(minutes) {
+                // A valid explicit duration is itself evidence, even if an
+                // independent sync has not yet supplied the linked entry.
+                observe(plan.item.id,key:"plan:"+plan.id,day:plan.day,seconds:Double(minutes*60))
+            }
             switch plan.review?.outcome {
             case .done: values[plan.item.id,default:Bucket()].done += 1
             case .partial:
@@ -149,7 +156,7 @@ enum NativeProPlanning {
         for (day, ids) in book.habitChecks ?? [:] where day >= lower && day < upper {
             for id in ids { values[id,default:Bucket()].habitDays.insert(day) }
         }
-        let range=DateInterval(start:from,end:cutoff)
+        let range=DateInterval(start:from,end:now)
         return values.mapValues { b in
             let durations=b.samples.values.map { sample in
                 Int(min(1440,max(sample.scalar,FocusSpan.unionSeconds(sample.spans,within:range))/60).rounded())
@@ -162,7 +169,7 @@ enum NativeProPlanning {
     /// An actual start-time pattern may seed a future day's window. Three
     /// distinct recorded days are required; manual duration-only records
     /// are excluded because they don't have a real beginning.
-    static func observedStart(book: DayBook, sessions: [FocusSession], before now: Date) -> Int? {
+    static func observedStartPattern(book: DayBook, sessions: [FocusSession], before now: Date) -> (minute:Int,days:Int)? {
         let cal = Calendar.current, end = cal.startOfDay(for:now)
         let lower = cal.date(byAdding:.day,value:-28,to:end) ?? end
         var starts: [String:Int] = [:]
@@ -172,13 +179,17 @@ enum NativeProPlanning {
             let minute=(parts.hour ?? 0)*60+(parts.minute ?? 0)
             starts[key]=min(starts[key] ?? minute,minute)
         }
-        for entry in book.history where entry.loggedMinutes == nil && entry.duration >= 60 {observe(entry.start)}
-        for session in sessions where !session.isManual {
+        for entry in book.history where entry.loggedMinutes == nil && entry.duration >= 60 && entry.end<=now {observe(entry.start)}
+        for session in sessions where !session.isManual && session.endedAt<=now {
             if let first=session.focusSpans?.map(\.start).min() {observe(first)}
         }
         guard starts.count>=3 else{return nil}
         let values=starts.values.sorted()
-        return (values[(values.count-1)/2]+values[values.count/2])/2
+        return ((values[(values.count-1)/2]+values[values.count/2])/2,values.count)
+    }
+
+    static func observedStart(book:DayBook,sessions:[FocusSession],before now:Date)->Int? {
+        observedStartPattern(book:book,sessions:sessions,before:now)?.minute
     }
 
     static func build(book: DayBook, goals: [PersonalGoal], sessions: [FocusSession],
@@ -193,12 +204,15 @@ enum NativeProPlanning {
               energy.map({(0...2).contains($0)}) ?? true else {throw ProWorkspaceFailure.invalid}
         let target=LocalDay.string(date), current=LocalDay.string(now), end=book.dayEndMinutes
         let isToday = target==current
-        let observed = isToday ? nil : observedStart(book:book,sessions:sessions,before:now)
+        let observed = isToday ? nil : observedStartPattern(book:book,sessions:sessions,before:now)
+        // Without any reliable future-day start preference, require an
+        // explicit choice rather than quietly scheduling from midnight.
+        if !isToday && earliest==nil && observed==nil {throw ProWorkspaceFailure.startRequired}
         // The current partial minute is never eligible. Future days have no
         // fabricated 09:00 boundary; a genuine observed pattern or explicit
         // control defines the starting window.
         let exactEarliest = PlannerCalendarGeometry.earliestManualMinute(date:date,now:now) ?? 1440
-        let start = min(end,max(exactEarliest,earliest ?? observed ?? 0))
+        let start = max(exactEarliest,earliest ?? observed?.minute ?? 0)
         let weekday=(calendar.component(.weekday,from:date)+5)%7
         // One report across the selected week's elapsed portion (no double
         // calculation); use the matching target-day fact for daily goals.
@@ -239,7 +253,12 @@ enum NativeProPlanning {
                                     original:plan,evidence:observed)
             }
         }
-        var input=ProPlanner.Input(nowMinute:start,endMinute:max(start,end),budgetMinutes:budget,
+        // The entire unelapsed civil day is the goal-credit range. Explicit
+        // fixed plans outside the chosen recommendation window still count
+        // as planned contributions to the target, but new work may ONLY be
+        // placed inside the chosen start and configured day end.
+        let windows:[ProPlanner.Window]=start<end ? [.init(startMinute:start,endMinute:end)]:[]
+        var input=ProPlanner.Input(nowMinute:exactEarliest,endMinute:1440,budgetMinutes:budget,windows:windows,
             fixed:fixed,goals:inputGoals,candidates:candidates,energy:energy,breakMinutes:10,focusBlockMinutes:50)
         input.workspaceGeneration=workspace
         let queuedGoals=Set(candidates.compactMap(\.goalID))
@@ -252,7 +271,8 @@ enum NativeProPlanning {
             guard let deficit=deficits[goal.id],deficit>0 else{continue}
             // Rank by observed distinct days, confirmed habit checks, sample
             // support, then a stable ID. A user-authored plan is never cloned.
-            let choices=(linkedItems[goal.id] ?? []).filter{!existingItems.contains($0.id)}.sorted {
+            let genericID="pro-goal-"+goal.id
+            let choices=(linkedItems[goal.id] ?? []).filter{$0.id != genericID && !existingItems.contains($0.id)}.sorted {
                 let a=evidenceByItem[$0.id],b=evidenceByItem[$1.id]
                 let fitsA=min(deficit,a?.median ?? $0.minutes)<=singleWindowCapacity ? 1:0
                 let fitsB=min(deficit,b?.median ?? $1.minutes)<=singleWindowCapacity ? 1:0
@@ -260,23 +280,36 @@ enum NativeProPlanning {
                 let br=[fitsB,b?.days ?? 0,b?.habitDays ?? 0,b?.durations.count ?? 0,b?.completionRate ?? 50]
                 return ar != br ? br.lexicographicallyPrecedes(ar) : $0.id<$1.id
             }
+            // Only a genuinely new concrete activity can be proposed as
+            // an indivisible block. The independent "time for goal" fallback
+            // is divisible and limited to the remaining target, never a copy
+            // of a user-authored activity already present on this date.
             let linked=choices.first
-            // If all linked activities exist on this date, show the uncovered
-            // target rather than silently making a duplicate of one of them.
-            if linked==nil && !(linkedItems[goal.id] ?? []).isEmpty {continue}
-            let item=linked ?? Pastime(id:"pro-goal-"+goal.id,category:"work",minutes:50,energy:1,resource:"none",name:goal.title)
-            let observed=evidenceByItem[item.id]
-            let id="1-goal-"+goal.id
-            let length=linked != nil ? min(deficit,observed?.median ?? item.minutes) : deficit
-            candidates.append(.init(id:id,title:title(item),minutes:min(1440,max(1,length)),goalID:goal.id,
-                energy:item.energy,completionRate:observed?.completionRate,splittable:linked==nil))
-            sources[id] = .init(previousStart:nil,item:item,planID:nil,goalID:goal.id,original:nil,evidence:observed)
+            var linkedLength=0
+            if let item=linked {
+                let observed=evidenceByItem[item.id], id="1-goal-"+goal.id
+                linkedLength=min(deficit,observed?.median ?? item.minutes)
+                candidates.append(.init(id:id,title:title(item),minutes:linkedLength,goalID:goal.id,
+                    energy:item.energy,completionRate:observed?.completionRate,splittable:false,goalAction:true))
+                sources[id] = .init(previousStart:nil,item:item,planID:nil,goalID:goal.id,original:nil,evidence:observed)
+            }
+            let remaining=max(0,deficit-linkedLength)
+            guard remaining>0,!existingItems.contains(genericID) else{continue}
+            // If a sibling workspace has assigned the reserved ID to another
+            // goal, don't generate anything that would overwrite that link.
+            if let prior=book.goalAssignments?[genericID],prior != goal.id {continue}
+            let item=Pastime(id:genericID,category:"work",minutes:50,energy:1,resource:"none",name:goal.title)
+            let id=(linked==nil ? "1-goal-":"2-goal-")+goal.id
+            candidates.append(.init(id:id,title:title(item),minutes:min(1440,remaining),goalID:goal.id,
+                energy:item.energy,splittable:true))
+            sources[id] = .init(previousStart:nil,item:item,planID:nil,goalID:goal.id,original:nil,evidence:nil)
         }
         input.candidates=candidates
         let available=ProPlanner.availableWindows(input).reduce(0){$0+$1.endMinute-$1.startMinute}
         let proposal=ProPlanner.make(input)
         return .init(date:date,budget:budget ?? available,requestedBudget:budget,requestedStart:earliest,
-            calendarMinutes:available,startFromHistory:earliest==nil && observed != nil,
+            calendarMinutes:available,windowStart:start,windowEnd:end,startFromHistory:earliest==nil && observed != nil,
+            observedStartDays:earliest==nil ? observed?.days:nil,
             energy:energy,adaptive:adaptive,moveIDs:moveIDs,input:input,proposal:proposal,sources:sources,calendarSnapshot:plans)
     }
 

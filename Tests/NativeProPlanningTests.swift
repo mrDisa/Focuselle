@@ -41,7 +41,7 @@ struct NativeProPlanningTests {
         let unmarked=ActivityPlan(id:"unknown",item:linkB,day:LocalDay.string(yesterday),startMinute:780)
         book.activityPlans! += [partial,skipped,unmarked]
         let evidence=NativeProPlanning.evidence(book:book,sessions:[],date:now,now:now)[linkB.id]!
-        precondition(evidence.durations == [30,35,35,40,180])
+        precondition(evidence.durations == [15,30,35,35,40,180])
         precondition(evidence.median==35 && evidence.days==5 && evidence.habitDays==1)
         precondition(evidence.done==5 && evidence.partial==1 && evidence.skipped==1 && evidence.partialCredit==0.25)
         precondition(evidence.completionRate==75)
@@ -63,15 +63,17 @@ struct NativeProPlanningTests {
         book.activityPlans! += [fixed,past,completed]
         let smart=try build(book)
         precondition(smart.input.nowMinute==616 && smart.calendarMinutes==134)
-        precondition(smart.proposal.blocks.first?.candidateID=="1-goal-g")
+        precondition(smart.proposal.blocks.contains{$0.candidateID=="1-goal-g"})
         precondition(smart.sources["1-goal-g"]?.item.id==linkB.id && smart.sources["1-goal-g"]?.evidence?.median==35)
-        precondition(smart.proposal.blocks.first?.startMinute==740) // cannot divide a linked activity into shorter slots
-        precondition(smart.proposal.plannedMinutes==35 && smart.proposal.goalProgress.first?.remainingMinutes==25)
+        precondition(smart.proposal.blocks.first{$0.candidateID=="1-goal-g"}?.startMinute==740) // cannot divide a linked activity into shorter slots
+        precondition(smart.proposal.plannedMinutes==60 && smart.proposal.goalProgress.first?.remainingMinutes==0)
+        precondition(smart.proposal.blocks.filter{$0.candidateID=="2-goal-g"}.reduce(0){$0+$1.minutes}==25)
         let applied=try apply(smart,smart,book)
         precondition(applied.plans(on:now).contains(fixed) && applied.plans(on:now).contains(past) && applied.plans(on:now).contains(completed))
         precondition(applied.plans(on:now).filter{$0.item.id==linkB.id}.count==1)
         let rerun=try build(applied)
-        precondition(rerun.sources["1-goal-g"]?.item.id != linkB.id)
+        precondition(rerun.sources.values.allSatisfy{$0.item.id != linkB.id && $0.item.id != "pro-goal-g"})
+        precondition(applied.plans(on:now).filter{$0.item.id=="pro-goal-g"}.count==1)
         do{_ = try apply(smart,rerun,applied);preconditionFailure("Reapply accepted")}catch ProWorkspaceFailure.stale{}
         let defaultAdapt=try build(book,adaptive:true)
         precondition(defaultAdapt.proposal.blocks.isEmpty && defaultAdapt.sources["0-plan-past"]==nil)
@@ -96,21 +98,72 @@ struct NativeProPlanningTests {
         do{_ = try apply(explicit,otherScope,book);preconditionFailure("Scope changed")}
         catch ProWorkspaceFailure.stale{}
         let future=try build(book,date:tomorrow)
-        precondition(future.startFromHistory && future.input.nowMinute==540)
+        precondition(future.startFromHistory && future.windowStart==540 && future.observedStartDays==5)
         let explicitFuture=try build(book,date:tomorrow,earliest:600)
-        precondition(explicitFuture.input.nowMinute==600 && !explicitFuture.startFromHistory)
+        precondition(explicitFuture.windowStart==600 && !explicitFuture.startFromHistory)
         let empty=DayBook()
-        let cold=try build(empty,date:tomorrow)
-        precondition(cold.input.nowMinute==0 && !cold.startFromHistory && cold.sources["1-goal-g"]?.evidence==nil)
+        do{_ = try build(empty,date:tomorrow);preconditionFailure("Cold future day without a chosen start")}
+        catch ProWorkspaceFailure.startRequired{}
+        let cold=try build(empty,date:tomorrow,earliest:540)
+        precondition(cold.windowStart==540 && !cold.startFromHistory && cold.sources["1-goal-g"]?.evidence==nil)
+        let coldToday=try build(empty)
+        precondition(coldToday.input.nowMinute==616)
         // Habit check-ins are not recorded goal minutes or duration samples.
         var habits=empty;habits.habitChecks=[LocalDay.string(yesterday):["only-check"]]
         let check=NativeProPlanning.evidence(book:habits,sessions:[],date:now,now:now)["only-check"]!
         precondition(check.median==nil && check.days==0 && check.habitDays==1)
+        // An empty duration record must not suppress a valid linked focus
+        // session. Repeated exact intervals with the same plan merge.
+        var linkedEvidence=DayBook()
+        let focusStart=yesterday.addingTimeInterval(11*3600)
+        let focusEnd=focusStart.addingTimeInterval(30*60)
+        let session=FocusSession(id:"focus-id",taskID:nil,taskTitle:nil,
+            startedAt:focusStart,endedAt:focusEnd,focusSeconds:1800,status:"completed",localDay:LocalDay.string(focusStart),
+            timeZoneID:TimeZone.current.identifier,goalID:goal.id,focusSpans:[.init(start:focusStart,end:focusEnd)])
+        linkedEvidence.focusLinks=[session.id:.init(id:session.id,item:linkA,start:focusStart,planID:"zero",groupID:nil,finished:true)]
+        linkedEvidence.history=[DayEntry(id:"zero-log",item:linkA,start:focusStart,end:focusStart,goalID:goal.id,planID:"zero",loggedMinutes:0)]
+        let valid=NativeProPlanning.evidence(book:linkedEvidence,sessions:[session],date:now,now:now)[linkA.id]!
+        precondition(valid.durations==[30])
+        linkedEvidence.history.append(DayEntry(id:"exact-overlap",item:linkA,start:focusStart,end:focusEnd,
+                                             goalID:goal.id,planID:"zero"))
+        let union=NativeProPlanning.evidence(book:linkedEvidence,sessions:[session],date:now,now:now)[linkA.id]!
+        precondition(union.durations==[30])
+
         // An existing fixed activity that fulfills the target isn't cloned.
         var fulfilled=DayBook();fulfilled.dayEndMinutes=840;fulfilled.own=[linkA];fulfilled.goalAssignments=[linkA.id:goal.id]
         fulfilled.activityPlans=[.init(id:"future-linked",item:linkA,day:futureKey,startMinute:600)]
-        let planned=try build(fulfilled,date:tomorrow)
+        let planned=try build(fulfilled,date:tomorrow,earliest:540)
         precondition(planned.proposal.blocks.isEmpty && planned.proposal.goalProgress.first?.fixedMinutes==60)
+        // The user can set a recommendation start AFTER a fixed commitment,
+        // or manually schedule past their normal day end. Both future fixed
+        // blocks still contribute to the goal; neither may be moved.
+        let delayed=try build(fulfilled,date:tomorrow,earliest:720)
+        precondition(delayed.proposal.blocks.isEmpty && delayed.proposal.goalProgress.first?.fixedMinutes==60)
+        fulfilled.activityPlans![0].startMinute=900
+        let beyondCutoff=try build(fulfilled,date:tomorrow,earliest:540)
+        precondition(beyondCutoff.proposal.blocks.isEmpty && beyondCutoff.proposal.goalProgress.first?.fixedMinutes==60)
+        var generic=DayBook();generic.dayEndMinutes=840
+        let genericItem=Pastime(id:"pro-goal-g",category:"work",minutes:20,energy:1,resource:"none",name:goal.title)
+        generic.own=[genericItem];generic.goalAssignments=[genericItem.id:goal.id]
+        generic.activityPlans=[.init(id:"already-generic",item:genericItem,day:futureKey,startMinute:600)]
+        let noDuplicate=try build(generic,date:tomorrow,earliest:540)
+        precondition(noDuplicate.proposal.blocks.isEmpty && noDuplicate.proposal.goalProgress.first?.remainingMinutes==40)
+        // Overlapping synced future appointments of distinct goals cannot
+        // count the same half hour twice. Their exact rows remain unchanged.
+        let overlapGoal=PersonalGoal(id:"overlap",title:"Other",targetMinutes:60)
+        let overlapItem=Pastime(id:"overlap-item",category:"work",minutes:60,energy:1,resource:"none",name:"Other")
+        var overlapping=fulfilled
+        overlapping.activityPlans=[.init(id:"A",item:linkA,day:futureKey,startMinute:600),
+                                   .init(id:"B",item:overlapItem,day:futureKey,startMinute:630)]
+        overlapping.own.append(overlapItem);overlapping.goalAssignments?[overlapItem.id]=overlapGoal.id
+        let overlappingDraft=try build(overlapping,date:tomorrow,goals:[goal,overlapGoal],earliest:540)
+        precondition(overlappingDraft.proposal.goalProgress.reduce(0){$0+$1.fixedMinutes}==90)
+        precondition(overlappingDraft.proposal.goalProgress.first{$0.goalID==goal.id}?.fixedMinutes==60)
+        precondition(overlappingDraft.proposal.goalProgress.first{$0.goalID==overlapGoal.id}?.fixedMinutes==30)
+        let overlapApplied=try apply(overlappingDraft,overlappingDraft,overlapping)
+        precondition(overlapping.activityPlans!.allSatisfy{overlapApplied.activityPlans!.contains($0)})
+
+
         // Day and week target actual time count only real historical records.
         var weekGoal=goal;weekGoal.period = .week;weekGoal.targetMinutes=300
         let week=try build(book,goals:[weekGoal])

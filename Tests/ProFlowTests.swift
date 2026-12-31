@@ -51,16 +51,16 @@ import SwiftUI
         let late = ActivityPlan(item: lesson, day: LocalDay.string(tomorrow), startMinute: 1410)
         precondition(state.day.savePlan(late, dayLimit: 1440))
         for adaptive in [false, true] {
-            let proposal = try state.buildProPlan(date: tomorrow, budget: 120, energy: nil, adaptive: adaptive).proposal
+            let proposal = try state.buildProPlan(date: tomorrow, budget: 120, energy: nil, adaptive: adaptive,earliest:540).proposal
             precondition(proposal.errors.isEmpty && !proposal.blocks.isEmpty)
             precondition(proposal.blocks.allSatisfy { $0.endMinute <= 600 })
             precondition(state.day.plans(on: tomorrow).contains(late) && state.day.dayEndMinutes == 600)
         }
         state.day = original
-        let limited = try state.buildProPlan(date:tomorrow,budget:15,energy:nil,adaptive:false)
+        let limited = try state.buildProPlan(date:tomorrow,budget:15,energy:nil,adaptive:false,earliest:540)
         precondition(limited.proposal.plannedMinutes == 15 && limited.proposal.blocks.first?.goalID == goal.id)
-        precondition(limited.proposal.blocks.first?.startMinute == 0) // no observed preferred start
-        let adapted = try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:true)
+        precondition(limited.proposal.blocks.first?.startMinute == 570)
+        let adapted = try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:true,earliest:540)
         precondition(adapted.proposal.blocks.count == 1 && adapted.proposal.blocks.first?.candidateID == "0-plan-"+queued.id)
         let noon = calendar.date(bySettingHour:12,minute:2,second:0,of:today)!
         let missed = ActivityPlan(item:edit,day:LocalDay.string(today),startMinute:600)
@@ -92,13 +92,20 @@ import SwiftUI
         state.toggleTimer()
         precondition(state.activity.proProtectionContext?()?.focused == false)
         state.finishInterval()
+        // Native preview has meaningful observed starts from three explicit
+        // historical records (no passive tracking, and no fabricated UI).
+        for offset in 1...3 {
+            let previous=calendar.date(byAdding:.day,value:-offset,to:today)!
+            let start=calendar.date(bySettingHour:9,minute:0,second:0,of:previous)!
+            state.day.history.append(DayEntry(item:lesson,start:start,end:start.addingTimeInterval(20*60)))
+        }
         try await synced(state)
         state.plannerDate = tomorrow
         try await plannerEntry(state, output)
         try await show(.adapt,state,output)
         let adaptation=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:true)
         try state.applyProPlan(adaptation)
-        precondition(state.day.plans(on:tomorrow).first { $0.id == queued.id }?.startMinute == 0)
+        precondition(state.day.plans(on:tomorrow).first { $0.id == queued.id }?.startMinute == 570)
         precondition(state.day.savePlan(queued))
         try await synced(state)
         let draft = try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:false)
