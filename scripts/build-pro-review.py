@@ -234,8 +234,8 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.progressSection = .apps
     state.selectReportPeriod(.today)
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"))
-    state.progressSection = isProReview ? .apps : .activities
-    state.selectReportPeriod(isProReview ? .today:.sevenDays)
+    state.progressSection = .goals
+    state.selectReportPeriod(.sevenDays)
     state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)

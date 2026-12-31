@@ -78,10 +78,11 @@ import SwiftUI
     }
 }
 
+private typealias FunctionalState<Value> = SwiftUI.State<Value>
 private struct ManualLogFixture:View {
     @ObservedObject var state:AppState
     let plan:ActivityPlan
-    @SwiftUI.State private var showing=true
+    @FunctionalState private var showing=true
     var body:some View {
         Color.clear.frame(width:440,height:430).sheet(isPresented:$showing) {
             PlanLogEditor(state:state,plan:plan)
