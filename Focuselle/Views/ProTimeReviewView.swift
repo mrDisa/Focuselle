@@ -139,7 +139,7 @@ struct ProTimeReviewCard: View {
                 .task(id:state.proWorkspaceGeneration.uuidString+"-"+LocalDay.string(day)+"-\(state.proUsageRevision)-\(refresh)") {
                     owner=state.proWorkspaceGeneration;review=state.proTimeReview(on:day)
                 }
-                .sheet(isPresented:$consent){ActivityConsentPrompt(state:state,tracker:tracker)}
+                .focuselleSheet(isPresented:$consent,confirmOnBackdrop:false){ActivityConsentPrompt(state:state,tracker:tracker)}
                 .confirmationDialog(t("Включить подробный учёт?","Enable detailed tracking?"),isPresented:$captureConsent,titleVisibility:.visible) {
                     Button(t("Включить на этом Mac","Enable on this Mac")){
                         if !state.setProUsageCapture(true){notice=t("Сначала включи обычный учёт приложений.","Enable basic application tracking first.")}

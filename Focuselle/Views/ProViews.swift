@@ -278,7 +278,7 @@ struct ProShortcut: View {
 struct ProHubView: View {
     @ObservedObject var state: AppState
     let palette: FocusPalette
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ProViewState<ProPage> private var page: ProPage
     let expandPlannerControls: Bool
@@ -581,7 +581,7 @@ struct ProPlannerPanel: View {
     @ProViewState<Date?> private var updatedAt = nil
     @ProViewState<Bool> private var unchanged = false
     @ProViewState<Bool> private var calculating = false
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var ru:Bool{state.language=="ru"}
     private func text(_ r:String,_ e:String)->String{ru ? r:e}

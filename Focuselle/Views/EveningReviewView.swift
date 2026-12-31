@@ -52,7 +52,7 @@ struct ReviewEntryButton: View {
 struct EveningReviewView: View {
     @ObservedObject var state: AppState
     let route: EveningReviewRoute
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     @ReviewState private var date: Date
     @ReviewState private var deferred = Set<String>()
@@ -101,7 +101,8 @@ struct EveningReviewView: View {
             }
         }
         .padding(20).frame(minWidth: 340, idealWidth: 570, maxWidth: 740, minHeight: 390, idealHeight: 550, maxHeight: 790)
-        .foregroundStyle(palette.ink).background(palette.background)
+        .foregroundStyle(palette.ink).background(palette.panel)
+        .workspaceDraftDirty(preview != nil || (editing != nil && !minutes.isEmpty))
         .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
         .alert(ru ? "Удалить введённое время?" : "Remove the logged time?",
                isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),

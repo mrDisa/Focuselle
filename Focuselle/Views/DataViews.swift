@@ -116,8 +116,8 @@ struct TaskRows: View {
                 }
             }
         }
-        .sheet(item: $timeTask) { task in TaskTimeEditor(state: state, task: task) }
-        .sheet(item: $selectedTask) { task in TaskDetailsView(state: state, task: task) }
+        .focuselleSheet(item: $timeTask,width:380,height:440,confirmOnBackdrop:false) { task in TaskTimeEditor(state: state, task: task) }
+        .focuselleSheet(item: $selectedTask) { task in TaskDetailsView(state: state, task: task) }
         .alert(state.text("deleteTask"), isPresented: Binding(
             get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
         ), presenting: pendingDeletion) { task in
@@ -218,7 +218,7 @@ struct TaskRows: View {
 private struct TaskDetailsView: View {
     @ObservedObject var state: AppState
     let task: FocusTask
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     @PlannerState<Bool> private var editing = false
     @PlannerState<Bool> private var recording = false
@@ -271,8 +271,9 @@ private struct TaskDetailsView: View {
                     VStack(alignment: .leading, spacing: 8) { detailActions }
                 }
             }.padding(24).frame(idealWidth: 440, maxWidth: 440, alignment: .leading)
+                .workspaceDraftDirty(false)
                 .tint(palette.accent)
-                .sheet(isPresented: $recording) { TaskTimeEditor(state: state, task: task) }
+                .focuselleSheet(isPresented: $recording,width:380,height:440,confirmOnBackdrop:false) { TaskTimeEditor(state: state, task: task) }
                 .alert(state.text("deleteTask"), isPresented: $confirmingDeletion) {
                     Button(state.text("deleteTask"), role: .destructive) {
                         state.deleteTask(task)
@@ -299,7 +300,7 @@ private struct TaskDetailsView: View {
 
 struct TaskEditorView: View {
     @ObservedObject var state: AppState
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle) }
     @PlannerState<FocusTask> private var draft: FocusTask
@@ -307,6 +308,7 @@ struct TaskEditorView: View {
     @PlannerState<Set<String>> private var originalGoalIDs:Set<String>
     @PlannerState<WorkspaceEditStamp<FocusTask>> private var stamp:WorkspaceEditStamp<FocusTask>
     @PlannerState<Bool> private var stale=false
+    private var initialTask: FocusTask
     private var validDraft:Bool {
         stamp.matches(workspace:state.proWorkspaceGeneration,records:state.tasks.filter{$0.id==draft.id}) &&
             originalGoalIDs==Set(state.goals.filter{$0.taskIDs.contains(draft.id)}.map(\.id)) &&
@@ -315,6 +317,7 @@ struct TaskEditorView: View {
     @FocusState private var titleFocused: Bool
     init(state: AppState, task: FocusTask) {
         self.state = state
+        self.initialTask=task
         _draft = PlannerState(initialValue: task)
         let existing = state.goals.filter { $0.taskIDs.contains(task.id) }.map(\.id)
         _goalIDs = PlannerState(initialValue: Set(existing))
@@ -328,7 +331,7 @@ struct TaskEditorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(state.text("taskTitle")).font(.system(size: 13, weight: .medium))
                 TextField(state.text("taskTitle"), text: $draft.title, prompt: Text(state.text("taskExample")))
-                    .textFieldStyle(.roundedBorder)
+                    .proField(palette)
                     .focused($titleFocused)
             }
             DatePicker(state.text("taskDay"), selection: Binding(
@@ -370,12 +373,13 @@ struct TaskEditorView: View {
                 Button(state.text("saveTask")) {
                     guard validDraft else{stale=true;return}
                     if state.saveTask(draft, goalIDs: goalIDs) { dismiss() }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled(!validDraft || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(24).frame(idealWidth: 440, maxWidth: 440)
+            .workspaceDraftDirty(draft != initialTask || goalIDs != originalGoalIDs)
             .onAppear { titleFocused = draft.title.isEmpty }
-            .background(palette.background)
+            .background(palette.panel)
             .tint(palette.accent)
             .preferredColorScheme(state.resolvedColorScheme).environment(\.locale, state.locale)
     }
@@ -613,8 +617,8 @@ struct GoalsView: View {
                 }
             }
         }
-        .sheet(item: $editing) { GoalEditorView(state: state, goal: $0) }
-        .sheet(item: $recordingTime) { GoalTimeEditor(state: state, goal: $0) }
+        .focuselleSheet(item: $editing) { GoalEditorView(state: state, goal: $0) }
+        .focuselleSheet(item: $recordingTime,width:440,height:540,confirmOnBackdrop:false) { GoalTimeEditor(state: state, goal: $0) }
         .confirmationDialog(state.text("deleteGoal"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible) {
@@ -862,7 +866,9 @@ private struct GoalActualMeter:View {
 struct GoalTimeEditor: View {
     @ObservedObject var state: AppState
     let goal: PersonalGoal
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @PlannerState<String> private var entryID = FocusSession.newGoalTimeID()
     @PlannerState<Date> private var date: Date
     @PlannerState<UUID> private var openedWorkspace:UUID
@@ -900,7 +906,7 @@ struct GoalTimeEditor: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.text("desktopGoalTimeMinutes")).font(.system(size: 13, weight: .medium))
                 TextField(state.text("desktopGoalTimeMinutes"), text: $minutes, prompt: Text("30"))
-                    .textFieldStyle(.roundedBorder).focused($inputFocused)
+                    .proField(palette).focused($inputFocused)
             }
             if !validWorkspace { Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary) }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
@@ -923,16 +929,17 @@ struct GoalTimeEditor: View {
                             }.font(.callout).padding(.vertical, 2)
                         }
                     }
-                }.frame(maxHeight: 140)
+                }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(maxHeight: 140)
             }
             HStack {
-                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("saveTask"), action: save)
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled(!validWorkspace || minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
+            .workspaceDraftDirty(!minutes.isEmpty || originalEntry != nil)
             .onAppear { inputFocused = true }
             .alert(state.text("desktopGoalTimeDelete"), isPresented: Binding(
                 get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
@@ -1090,11 +1097,13 @@ struct GoalEditorView: View {
     @PlannerState<String> private var siteDraft = ""
     @PlannerState<Bool> private var confirmingDeletion = false
     @PlannerState<String?> private var siteError = nil
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @PlannerState<PersonalGoal> private var draft: PersonalGoal
     @PlannerState<WorkspaceEditStamp<PersonalGoal>> private var stamp:WorkspaceEditStamp<PersonalGoal>
     @PlannerState<Bool> private var stale=false
+    private let initialGoal: PersonalGoal
     private var validDraft:Bool {
         stamp.matches(workspace:state.proWorkspaceGeneration,records:state.goals.filter{$0.id==draft.id})
     }
@@ -1102,6 +1111,7 @@ struct GoalEditorView: View {
     init(state: AppState, goal: PersonalGoal) {
         self.state = state
         self.tracker = state.activity
+        self.initialGoal=goal
         _draft = PlannerState(initialValue: goal)
         let original = state.goals.contains{$0.id==goal.id} || !goal.title.isEmpty ? goal:nil
         _stamp=PlannerState(initialValue:WorkspaceEditStamp(workspace:state.proWorkspaceGeneration,original:original))
@@ -1113,7 +1123,7 @@ struct GoalEditorView: View {
             Text(state.text(state.goals.contains { $0.id == draft.id } ? "editGoal" : "newGoal"))
                 .font(.system(size: 24, weight: .medium)).accessibilityAddTraits(.isHeader)
             Text(state.text("goalTitle")).font(.caption).foregroundStyle(.secondary)
-            TextField(state.text("goalTitle"), text: $draft.title).textFieldStyle(.roundedBorder)
+            TextField(state.text("goalTitle"), text: $draft.title).proField(palette)
                 .accessibilityLabel(state.text("goalTitle"))
             Picker(state.text("goalPeriod"), selection: $draft.period) {
                 Text(state.text("goalDaily")).tag(PersonalGoal.Period.day)
@@ -1122,7 +1132,7 @@ struct GoalEditorView: View {
             HStack {
                 Text(state.text("goalTarget"))
                 TextField("", value: $draft.targetMinutes, format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder).frame(width: 80)
+                    .proField(palette).frame(width: 80)
                     .accessibilityLabel(state.text("goalTarget"))
                 Text(state.text("minutes")).foregroundStyle(.secondary)
             }
@@ -1150,7 +1160,7 @@ struct GoalEditorView: View {
                 Text(state.text("goalSites")).font(.headline)
                 HStack {
                     TextField(state.text("goalSites"), text: $siteDraft, prompt: Text("example.com"))
-                        .textFieldStyle(.roundedBorder).onSubmit(addSite)
+                        .proField(palette).onSubmit(addSite)
                     Button(state.text("addTask"), action: addSite).disabled(siteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 ForEach(draft.siteHosts.sorted(), id: \.self) { host in
@@ -1178,7 +1188,7 @@ struct GoalEditorView: View {
                     guard validDraft else{stale=true;return}
                     if state.saveGoal(draft) { dismiss() }
                 }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled(!validDraft || !state.storageReady || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || !(1...10080).contains(draft.targetMinutes))
             }
@@ -1188,7 +1198,8 @@ struct GoalEditorView: View {
                     .disabled(!validDraft || !state.storageReady)
             }
         }.padding(24)
-        }.frame(width: 440).frame(maxHeight: 740)
+        }.frame(minWidth:300,idealWidth:440,maxWidth:440).frame(maxHeight:740)
+            .workspaceDraftDirty(draft != initialGoal || !siteDraft.isEmpty)
             .background(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).background)
             .tint(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).accent)
             .preferredColorScheme(state.resolvedColorScheme).environment(\.locale, state.locale)
@@ -1219,35 +1230,35 @@ struct GoalApplicationPicker: View {
     @PlannerState<String> private var search = ""
     @PlannerState<[String]> private var apps: [String] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(state.text("goalSelectApps")).font(.headline)
-                Spacer()
-                Button(state.text("done")) { dismiss() }
-            }
-            TextField(state.text("goalSearchApps"), text: $search).textFieldStyle(.roundedBorder)
-            Text(state.text("goalOneAppOneGoal")).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment:.leading,spacing:12) {
+            WorkspaceModalHeader(title:state.text("goalSelectApps"),closeLabel:state.text("done"),palette:palette,close:{dismiss()})
+            WorkspaceSearchField(title:state.text("goalSearchApps"),query:$search,palette:palette)
+            Text(state.text("goalOneAppOneGoal")).font(.caption).foregroundStyle(palette.secondary)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(apps.filter { search.isEmpty || ActivityView.name($0).localizedCaseInsensitiveContains(search) }, id: \.self) { id in
-                        let owner = state.goals.first { $0.id != goalID && $0.applicationIDs.contains(id) }
-                        let excluded = state.activity.ledger.excluded.contains(id)
-                        Toggle(isOn: Binding(get: { selection.contains(id) }, set: { value in
-                            if value { selection.insert(id) } else { selection.remove(id) }
-                        })) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(ActivityView.name(id))
-                                if let owner { Text(owner.title).font(.caption).foregroundStyle(.secondary) }
-                                if excluded { Text(state.text("goalAppExcluded")).font(.caption).foregroundStyle(.secondary) }
+                LazyVStack(spacing:4) {
+                    ForEach(apps.filter{search.isEmpty || ActivityView.name($0).localizedCaseInsensitiveContains(search)},id:\.self) {id in
+                        let owner=state.goals.first{$0.id != goalID && $0.applicationIDs.contains(id)}
+                        let excluded=state.activity.ledger.excluded.contains(id)
+                        WorkspaceSelectionRow(selected:selection.contains(id),palette:palette,action:{
+                            if selection.contains(id) {selection.remove(id)} else {selection.insert(id)}
+                        }) {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(ActivityView.name(id)).font(.system(size:13,weight:.medium))
+                                if let owner {Text(owner.title).font(.caption).foregroundStyle(palette.secondary)}
+                                if excluded {Text(state.text("goalAppExcluded")).font(.caption).foregroundStyle(palette.secondary)}
                             }
-                        }.toggleStyle(.checkbox).disabled(owner != nil || (excluded && !selection.contains(id)))
+                            Spacer(minLength:4)
+                        }.disabled(owner != nil || (excluded && !selection.contains(id)))
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
-            }
-        }.padding(18).frame(width: 340, height: 420)
-            .onAppear { apps = installedApps() }
+                }
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+            Button(state.text("done")){dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).frame(maxWidth:.infinity,alignment:.trailing)
+        }.padding(18).frame(width:340,height:420).foregroundStyle(palette.ink).background(palette.panel)
+            .onAppear {apps=installedApps()}
     }
 
     private func installedApps() -> [String] {
@@ -1343,7 +1354,9 @@ struct SharedRangePicker: View {
 struct TaskTimeEditor: View {
     @ObservedObject var state: AppState
     let task: FocusTask
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @PlannerState<String> private var minutes = ""
     @PlannerState<String?> private var error = nil
     @FocusState private var inputFocused: Bool
@@ -1368,19 +1381,20 @@ struct TaskTimeEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(state.text("taskTimeTotalLabel")).font(.system(size: 13, weight: .medium))
                 TextField(state.text("taskTimeTotalLabel"), text: $minutes)
-                    .textFieldStyle(.roundedBorder).monospacedDigit().focused($inputFocused)
+                    .proField(palette).monospacedDigit().focused($inputFocused)
                 Text(state.text("taskTimeHintShort")).font(.system(size: 13)).foregroundStyle(.secondary)
                 if !validWorkspace { Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary) }
                 if let error { Text(error).font(.system(size: 13)).foregroundStyle(.red) }
             }
             HStack {
                 Spacer()
-                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(state.text("saveTask")) { save() }.buttonStyle(.borderedProminent)
+                Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
+                Button(state.text("saveTask")) { save() }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!validWorkspace || minutes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.storageReady)
             }
         }.padding(24).frame(idealWidth: 360, maxWidth: 380)
+            .workspaceDraftDirty(!minutes.isEmpty && Int(minutes) != Int(ceil(state.taskFocusSeconds(task) / 60)))
             .onAppear {
                 let elapsed = state.taskFocusSeconds(task)
                 if elapsed > 0 { minutes = Int(ceil(elapsed / 60)).formatted(.number.grouping(.never).locale(state.locale)) }
@@ -1755,7 +1769,7 @@ private struct RecordedTimeCard: View {
             guard !Task.isCancelled, (state.hasPro && expanded)==paid, state.proWorkspaceGeneration==owner else { return }
             insight = result
         }
-        .sheet(item:$review) { EveningReviewView(state:state,route:$0) }
+        .focuselleSheet(item:$review) { EveningReviewView(state:state,route:$0) }
     }
 
     private func dayDetail(_ day:ProAnalyticsDay)->some View {

@@ -37,12 +37,7 @@ struct CalendarCopyPanel: View {
     }
     private var panel: some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Text(t("Копировать день","Copy day")).font(.title2.bold())
-                Spacer()
-                Button(action:close) { Image(systemName:"xmark.circle.fill").font(.title3) }
-                    .buttonStyle(.plain).accessibilityLabel(t("Закрыть","Close"))
-            }
+            WorkspaceModalHeader(title:t("Копировать день","Copy day"),closeLabel:t("Закрыть","Close"),palette:palette,close:close)
             Text(label(state.plannerDate)+" · "+t("Только расписание, без отметок и фактического времени.",
                                                 "Schedule only, without reviews or logged time.")).foregroundStyle(palette.secondary)
             if let preview {
@@ -84,7 +79,7 @@ struct CalendarCopyPanel: View {
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,compact:true)).disabled(targets == nil)
             }
             if !error.isEmpty { Text(error).font(.callout) }
-        }.padding(18).background(palette.panel,in:RoundedRectangle(cornerRadius:20))
+        }.padding(20)
             .onAppear {
                 candidate = defaultCandidate
                 chosen = [candidate]

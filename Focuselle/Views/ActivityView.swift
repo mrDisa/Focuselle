@@ -63,10 +63,10 @@ struct ActivityView: View {
         .controlSize(.regular)
         .onChange(of:state.reportRange){_,_ in selectedCategory=nil}
         .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil}
-        .sheet(item: $limitTarget) { target in AppRestrictionEditor(state: state, tracker: tracker, bundleID: target.id) { limitTarget = nil } }
-        .sheet(isPresented: $consentOpen) { ActivityConsentPrompt(state: state, tracker: tracker) }
-        .sheet(isPresented: $settingsOpen) { notificationSheet }
-        .sheet(isPresented: $dataOpen, onDismiss: {
+        .focuselleSheet(item: $limitTarget) { target in AppRestrictionEditor(state: state, tracker: tracker, bundleID: target.id) { limitTarget = nil } }
+        .focuselleSheet(isPresented: $consentOpen,confirmOnBackdrop:false) { ActivityConsentPrompt(state: state, tracker: tracker) }
+        .focuselleSheet(isPresented: $settingsOpen,confirmOnBackdrop:false) { notificationSheet }
+        .focuselleSheet(isPresented: $dataOpen,confirmOnBackdrop:false,onDismiss: {
             let action = pendingDataAction; pendingDataAction = nil
             switch action { case .export: export(); case .delete: confirmDelete = true; case nil: break }
         }) { dataSheet }
@@ -325,7 +325,7 @@ struct ActivityView: View {
     }
     private var notificationSheet: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(state.text("activityNotificationsTitle")).font(.system(size: 24, weight: .semibold, design: .rounded))
+            WorkspaceModalHeader(title:state.text("activityNotificationsTitle"),closeLabel:state.text("cancel"),palette:palette,close:{settingsOpen=false})
             Text(state.text("activityNotificationsExplain")).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -338,7 +338,7 @@ struct ActivityView: View {
                     } else {
                         Button(state.text("activityNotificationsEnable")) {
                             tracker.updateReminders { $0.enabled = true }; tracker.requestNotifications()
-                        }.buttonStyle(.borderedProminent).controlSize(.large).disabled(tracker.notificationPermission == "requesting")
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).controlSize(.large).disabled(tracker.notificationPermission == "requesting")
                     }
                     Text(state.text("activityNotification_" + tracker.notificationPermission)).font(.system(size: 12)).foregroundStyle(.secondary)
                     if tracker.ledger.reminderSettings.enabled && tracker.notificationPermission == "allowed" {
@@ -367,14 +367,14 @@ struct ActivityView: View {
                     Divider()
                     NotificationTestControls(state: state, tracker: tracker)
                 }.padding(.vertical, 4)
-            }
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
             sheetDone { settingsOpen = false }
-        }.padding(28).frame(width: 480, height: 540).background(palette.background).controlSize(.regular)
+        }.padding(20).frame(minWidth:300,idealWidth:480,maxWidth:480,minHeight:320,idealHeight:540,maxHeight:540).background(palette.panel).controlSize(.regular)
             .onAppear { tracker.checkNotificationPermission() }
     }
     private var dataSheet: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(state.text("activityDataTitle")).font(.system(size: 24, weight: .semibold, design: .rounded))
+            WorkspaceModalHeader(title:state.text("activityDataTitle"),closeLabel:state.text("cancel"),palette:palette,close:{dataOpen=false})
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(state.text("activityPrivacyDetail")).font(.system(size: 13)).foregroundStyle(.secondary)
@@ -387,12 +387,12 @@ struct ActivityView: View {
                     Button(state.text("activityExport")) { pendingDataAction = .export; dataOpen = false }.controlSize(.large).disabled(tracker.ledger.days.isEmpty)
                     Button(state.text("activityDelete"), role: .destructive) { pendingDataAction = .delete; dataOpen = false }.controlSize(.large)
                 }
-            }
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
             sheetDone { dataOpen = false }
-        }.padding(28).frame(width: 480, height: 520).background(palette.background).controlSize(.regular)
+        }.padding(20).frame(minWidth:300,idealWidth:480,maxWidth:480,minHeight:300,idealHeight:520,maxHeight:520).background(palette.panel).controlSize(.regular)
     }
     private func sheetDone(_ action: @escaping () -> Void) -> some View {
-        HStack { Spacer(); Button(state.text("activityDone"), action: action).buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction) }
+        HStack { Spacer(); Button(state.text("activityDone"), action: action).buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).controlSize(.large).keyboardShortcut(.defaultAction) }
     }
     static func duration(_ seconds: Double) -> String {
         guard seconds.isFinite,seconds>=0,seconds<Double(Int.max/2) else{return "—"}
@@ -690,21 +690,23 @@ struct ActivityLimitShieldView: View {
 struct ActivityConsentPrompt: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(state.text("activityConsentTitle")).font(.title2.weight(.medium)).accessibilityAddTraits(.isHeader)
+            WorkspaceModalHeader(title:state.text("activityConsentTitle"),closeLabel:state.text("cancel"),palette:palette,close:dismiss)
             Text(state.text("activityAlwaysDetail")).font(.body)
             Text(state.text("activityConsentPrivacy")).font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("activityAccept")) {
                     tracker.setTrackingEnabled(true)
                     dismiss()
-                }.buttonStyle(.borderedProminent).disabled(tracker.error)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(tracker.error)
             }
-        }.padding(24).frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
+        }.padding(20).frame(minWidth:300,idealWidth:440,maxWidth:440)
     }
 }
 
@@ -825,7 +827,7 @@ struct AppRestrictionsView: View {
                 }
             }
         }.padding(20).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
-            .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            .focuselleSheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let id = editing { AppRestrictionEditor(state: state, tracker: tracker, bundleID: id) { editing = nil } }
             }
     }
@@ -845,6 +847,8 @@ struct AppRestrictionEditor: View {
     @ObservedObject var tracker: ActivityTracker
     var bundleID: String
     var onDone: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @ActivityViewState<Bool> private var budgetEnabled = true
     @ActivityViewState<Int> private var minutes = 30
     @ActivityViewState<Bool> private var scheduleEnabled = false
@@ -853,13 +857,13 @@ struct AppRestrictionEditor: View {
     private func minute(_ date: Date) -> Int { Calendar.current.component(.hour, from: date) * 60 + Calendar.current.component(.minute, from: date) }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(ActivityView.name(bundleID)).font(.title2.weight(.medium)).accessibilityAddTraits(.isHeader)
+            WorkspaceModalHeader(title:ActivityView.name(bundleID),closeLabel:state.text("cancel"),palette:palette,close:onDone)
             Text(state.text("restrictionsExplain")).font(.callout).foregroundStyle(.secondary)
             Toggle(state.text("activityDailyLimit"), isOn: $budgetEnabled)
             if budgetEnabled {
                 HStack {
                     TextField(state.text("minutes"), value: $minutes, format: .number.grouping(.never))
-                        .textFieldStyle(.roundedBorder).frame(width: 80)
+                        .proField(palette).frame(width: 80)
                         .accessibilityLabel(state.text("activityDailyLimit") + " · " + state.text("minutes"))
                     Text(state.text("minutes"))
                 }
@@ -876,15 +880,15 @@ struct AppRestrictionEditor: View {
             HStack {
                 Button(state.text("activityRemoveLimit")) { tracker.setRestriction(minutes: nil, window: nil, for: bundleID); onDone() }
                 Spacer()
-                Button(state.text("cancel"), action: onDone).keyboardShortcut(.cancelAction)
+                Button(state.text("cancel"), action: onDone).buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
                 Button(state.text("saveTask")) {
                     tracker.setRestriction(minutes: budgetEnabled ? minutes : nil,
                                            window: scheduleEnabled ? AppAllowedWindow(startMinute: minute(start), endMinute: minute(end)) : nil, for: bundleID)
                     onDone()
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled((budgetEnabled && !(1...1440).contains(minutes)) || (scheduleEnabled && minute(start) == minute(end)))
             }
-        }.padding(24).frame(width: 440)
+        }.padding(20).frame(minWidth:300,idealWidth:440,maxWidth:440)
             .onAppear {
                 minutes = tracker.ledger.dailyLimits[bundleID] ?? 30
                 budgetEnabled = tracker.ledger.dailyLimits[bundleID] != nil || tracker.ledger.allowedWindows[bundleID] == nil
@@ -922,7 +926,7 @@ struct DistractionSetupButton: View {
          .accessibilityLabel(t("Настроить отвлечения","Configure distractions"))
          .accessibilityValue(String(count))
          .accessibilityIdentifier("activity.distractions.open")
-         .sheet(isPresented:$showing) {
+         .focuselleSheet(isPresented:$showing) {
              DistractionSetupSheet(state:state,tracker:tracker,palette:palette)
          }
     }
@@ -934,7 +938,7 @@ struct DistractionSetupSheet:View {
     let palette:FocusPalette
     /// Only deterministic fixture names in isolated test previews.
     var fixtureApps:[String]? = nil
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @ActivityViewState private var search=""
     @ActivityViewState private var known:[String]=[]
     @ActivityViewState private var names:[String:String]=[:]
@@ -1080,7 +1084,7 @@ struct DistractionSetupSheet:View {
                  tracker.setCategory(.distracting,for:id);search="";notice=""
              } else {notice=t("Это приложение нельзя выбрать: системное или исключено из учёта.","This app cannot be selected: protected or excluded from tracking.")}
          }
-         .sheet(isPresented:$trackingConsent) {ActivityConsentPrompt(state:state,tracker:tracker)}
+         .focuselleSheet(isPresented:$trackingConsent,confirmOnBackdrop:false) {ActivityConsentPrompt(state:state,tracker:tracker)}
          .confirmationDialog(t("Сохранить правила следующего фокуса?","Save rules for the next focus?"),isPresented:$blockConfirm,titleVisibility:.visible) {
              Button(t("Сохранить правила","Save rules")) {enableProtection()}
              Button(t("Отмена","Cancel"),role:.cancel){pendingProtection=nil}

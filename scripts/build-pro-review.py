@@ -316,6 +316,8 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.openAccountProfile()
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("profile-sync.png"))
     await checkNavigationRail(state,output:output,summaryDismissed:summaryDismissed,importDismissed:importDismissed)
+    await checkHabitDialog(state,output:output)
+    await checkRecordDialog(state,output:output)
     state.screen = .activity
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
@@ -363,6 +365,74 @@ private final class ProReviewRejectNetwork: URLProtocol {
     window.orderOut(nil)
     for (index,screen) in Screen.navigation.enumerated() { state.moveNavigation(screen,to:index) }
 }
+
+@MainActor private func checkHabitDialog(_ state:AppState,output:URL) async {
+    state.screen = .home
+    let size=CGSize(width:1020,height:780)
+    let host=NSHostingView(rootView:WorkspaceView(state:state).environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))
+    let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.appearance=NSAppearance(named:.darkAqua)
+    window.contentView=host;window.orderFront(nil)
+    try? await Task.sleep(for:.milliseconds(500))
+    host.layoutSubtreeIfNeeded()
+    PlanNavigationTests.click(window,at:CGPoint(x:972,y:261))
+    try? await Task.sleep(for:.milliseconds(650))
+    if WorkspaceDialogProbe.activeCount == 0 {
+        PlanNavigationTests.click(window,at:CGPoint(x:972,y:236))
+        try? await Task.sleep(for:.milliseconds(500))
+    }
+    let opened=WorkspaceDialogProbe.activeCount == 1
+    host.layoutSubtreeIfNeeded()
+    if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try? bitmap.representation(using:.png,properties:[:])?.write(to:output.appendingPathComponent("habits-panel.png"))
+    }
+    PlanNavigationTests.click(window,at:CGPoint(x:975,y:600))
+    try? await Task.sleep(for:.milliseconds(380))
+    let closed=WorkspaceDialogProbe.activeCount == 0
+    try? Data("habits opened=\\(opened) backdrop closed=\\(closed)".utf8).write(to:output.appendingPathComponent("habit-dialog-check.txt"))
+    window.orderOut(nil)
+    window.contentView=nil
+}
+
+@MainActor private func checkRecordDialog(_ state:AppState,output:URL) async {
+    state.screen = .home
+    let size=CGSize(width:1020,height:780)
+    let host=NSHostingView(rootView:WorkspaceView(state:state).environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))
+    let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.appearance=NSAppearance(named:.darkAqua)
+    window.contentView=host;window.orderFront(nil)
+    try? await Task.sleep(for:.milliseconds(500))
+    host.layoutSubtreeIfNeeded()
+    PlanNavigationTests.click(window,at:CGPoint(x:738,y:735))
+    try? await Task.sleep(for:.milliseconds(650))
+    let opened=WorkspaceDialogProbe.activeCount == 1
+    host.layoutSubtreeIfNeeded()
+    if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try? bitmap.representation(using:.png,properties:[:])?.write(to:output.appendingPathComponent("record-time-new.png"))
+    }
+    PlanNavigationTests.click(window,at:CGPoint(x:widthSafe(size.width),y:600))
+    try? await Task.sleep(for:.milliseconds(420))
+    let closed=WorkspaceDialogProbe.activeCount == 0
+    PlanNavigationTests.click(window,at:CGPoint(x:738,y:735))
+    try? await Task.sleep(for:.milliseconds(500))
+    PlanNavigationTests.click(window,at:CGPoint(x:368,y:265))
+    try? await Task.sleep(for:.milliseconds(420))
+    let cancelClosed=WorkspaceDialogProbe.activeCount==0
+    PlanNavigationTests.click(window,at:CGPoint(x:738,y:735))
+    try? await Task.sleep(for:.milliseconds(500))
+    PlanNavigationTests.click(window,at:CGPoint(x:345,y:350))
+    try? await Task.sleep(for:.milliseconds(350))
+    PlanNavigationTests.click(window,at:CGPoint(x:widthSafe(size.width),y:600))
+    try? await Task.sleep(for:.milliseconds(420))
+    let protected=WorkspaceDialogProbe.activeCount==1
+    try? Data("record opened=\\(opened) backdrop closed=\\(closed) cancel closed=\\(cancelClosed) edited protected=\\(protected)".utf8).write(to:output.appendingPathComponent("record-dialog-check.txt"))
+    if let sheet=window.attachedSheet {window.endSheet(sheet,returnCode:.cancel)}
+    window.orderOut(nil)
+    window.contentView=nil
+}
+private func widthSafe(_ width:CGFloat)->CGFloat {width-45}
 
 @MainActor private func captureProReview<V:View>(_ view:V,size:CGSize,to url:URL,click:CGPoint?=nil) async {
     let host=NSHostingView(rootView:view.environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))

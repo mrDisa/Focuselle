@@ -415,8 +415,8 @@ private struct TodayGoalsAndHabits: View {
             goals
             habits
         }
-        .sheet(isPresented: $choosing) { HabitPicker(state: state, palette: palette) }
-        .sheet(isPresented: $creatingGoal) { GoalEditorView(state: state, goal: PersonalGoal(title: "")) }
+        .focuselleSheet(isPresented: $choosing,width:440,height:540,confirmOnBackdrop:false) { HabitPicker(state: state, palette: palette) }
+        .focuselleSheet(isPresented: $creatingGoal) { GoalEditorView(state: state, goal: PersonalGoal(title: "")) }
     }
 
     @ViewBuilder private var goals: some View {
@@ -555,7 +555,7 @@ private struct TodayGoalsAndHabits: View {
 private struct HabitPicker: View {
     @ObservedObject var state: AppState
     let palette: FocusPalette
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @DayState private var query = ""
     @DayState private var creating = false
     @DayState private var issue = false
@@ -571,40 +571,38 @@ private struct HabitPicker: View {
             (!state.day.hidden.contains($0.id) || selected.contains($0.id)) &&
             (query.isEmpty || state.title($0).localizedStandardContains(query))
         }
-        VStack(alignment: .leading, spacing: 12) {
-            Text(state.text("desktopHabits")).font(.title2.bold())
-            Text(state.text("desktopHabitNote")).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField(state.text("search"), text: $query).textFieldStyle(.roundedBorder)
+        VStack(alignment:.leading,spacing:16) {
+            WorkspaceModalHeader(title:state.text("desktopHabits"),closeLabel:state.text("cancel"),palette:palette,close:dismiss)
+            Text(state.text("desktopHabitNote")).font(.system(size:13)).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            WorkspaceSearchField(title:state.text("search"),query:$query,palette:palette)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(spacing:4) {
                     if options.isEmpty {
-                        Text(state.text("desktopTodayNoActivity")).foregroundStyle(palette.secondary)
+                        Text(state.text("desktopTodayNoActivity")).font(.callout).foregroundStyle(palette.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(10)
                     }
                     ForEach(options) { item in
-                        Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: {
-                            issue = !state.setHabitMembership(item.id, enabled: $0, workspace: openedWorkspace)
-                        })) {
-                            HStack {
-                                ActivityIcon(item: item, palette: palette, size: 28)
-                                Text(state.title(item)).lineLimit(2)
-                                Spacer()
-                                Text(state.minutes(item.minutes)).foregroundStyle(palette.secondary)
-                            }
-                        }.toggleStyle(.checkbox).disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
+                        WorkspaceSelectionRow(selected:selected.contains(item.id),palette:palette,action:{
+                            issue = !state.setHabitMembership(item.id,enabled:!selected.contains(item.id),workspace:openedWorkspace)
+                        }) {
+                            ActivityIcon(item:item,palette:palette,size:28)
+                            Text(state.title(item)).font(.system(size:14,weight:.medium)).foregroundStyle(palette.ink).lineLimit(2)
+                            Spacer(minLength:4)
+                            Text(state.minutes(item.minutes)).font(.system(size:12)).monospacedDigit().foregroundStyle(palette.secondary)
+                        }.disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
                     }
-                }.padding(4)
-            }.frame(minHeight: 96, idealHeight: 240, maxHeight: 280)
+                }
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(height: min(250,max(80,CGFloat(options.count)*46)))
             if issue || openedWorkspace != state.proWorkspaceGeneration {
                 Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(palette.secondary)
             }
             HStack {
-                Button(state.text("desktopCatalogNew")) { creating = true }
-                    .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
+                Button {creating=true} label:{Label(state.text("desktopCatalogNew"),systemImage:"plus")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette)).disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
                 Spacer()
-                Button(state.text("doneAction")) { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(state.text("doneAction")) {dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
             }
-        }.padding(18).frame(minWidth: 300, idealWidth: 440, maxWidth: 440).tint(palette.accent)
-        .sheet(isPresented: $creating) {
+        }.padding(20).frame(minWidth:300,idealWidth:440,maxWidth:440).tint(palette.accent)
+        .focuselleSheet(isPresented: $creating) {
             PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 15,
                                                        energy: 1, resource: "none")) { item in
                 issue = !state.setHabitMembership(item.id, enabled: true, workspace: openedWorkspace)
@@ -675,14 +673,14 @@ struct TodayView: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .sheet(item: $moving) { plan in
+        .focuselleSheet(item: $moving) { plan in
             ActivityPlanEditor(state: state, date: LocalDay.date(plan.day) ?? .now, existing: plan, moving: true)
         }
-        .sheet(isPresented: $showsActivityPicker) {
+        .focuselleSheet(isPresented: $showsActivityPicker,confirmOnBackdrop:false) {
             TodayActivityPicker(state: state, listHeight: max(172, min(188, contentHeight - 200)))
         }
-        .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
-        .sheet(item: $recording) { PlanLogEditor(state: state, plan: $0) }
+        .focuselleSheet(isPresented: $loggingUnplanned,width:400,height:460,confirmOnBackdrop:false) { PlanLogEditor(state: state, plan: nil) }
+        .focuselleSheet(item: $recording,width:400,height:460,confirmOnBackdrop:false) { PlanLogEditor(state: state, plan: $0) }
         .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
             get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
             Button(state.text("desktopMVPDiscard"),role:.destructive) {
@@ -1123,7 +1121,7 @@ struct GapPicker: View {
     let range: Range<Int>
     let listHeight: CGFloat
     let onSave: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     @DayState private var query = ""
     @DayState private var failed = false
@@ -1143,10 +1141,10 @@ struct GapPicker: View {
             !ids.contains($0.id) && !state.day.hidden.contains($0.id) && matches($0)
         }.sorted { state.title($0).localizedStandardCompare(state.title($1)) == .orderedAscending }
         VStack(alignment: .leading, spacing: 12) {
-            Text(state.text("dayFill")).font(.title2)
+            WorkspaceModalHeader(title:state.text("dayFill"),closeLabel:state.text("cancel"),palette:palette,close:dismiss)
             Text(plannedTime(range.lowerBound) + " – " + plannedTime(range.upperBound) + " · " + state.minutes(range.count))
                 .monospacedDigit().foregroundStyle(palette.secondary)
-            TextField(state.text("desktopCatalogSearch"), text: $query).textFieldStyle(.roundedBorder).controlSize(.large)
+            WorkspaceSearchField(title:state.text("desktopCatalogSearch"),query:$query,palette:palette)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if !flexible.isEmpty {
@@ -1163,9 +1161,9 @@ struct GapPicker: View {
                         Text(state.text("desktopTodayNoActivity")).foregroundStyle(palette.secondary)
                     }
                 }
-            }.frame(height: max(100, listHeight - 48))
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(height: max(100, listHeight - 48))
             if failed { Text(state.text("daySlotChanged")).foregroundStyle(palette.secondary) }
-            Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
         }.padding(20).frame(minWidth: 300, idealWidth: 420, maxWidth: 420)
     }
 
@@ -1200,7 +1198,7 @@ struct CalendarQuickEditor: View {
     let untimed:Bool
     let palette:FocusPalette
     let onSave:(ActivityPlan)->Void
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @FocusState private var nameFocused:Bool
     @DayState private var title:String
     @DayState private var selectedID:String?
@@ -1284,7 +1282,7 @@ struct CalendarQuickEditor: View {
                 HStack {
                     Text(state.text("desktopMVPPlannedMinutes")).font(.callout.weight(.medium))
                     Spacer()
-                    TextField(state.text("minute"),text:$untimedMinutes).textFieldStyle(.roundedBorder)
+                    TextField(state.text("minute"),text:$untimedMinutes).proField(palette)
                         .multilineTextAlignment(.trailing).monospacedDigit().frame(width:74)
                         .onChange(of:untimedMinutes) {_,_ in failed=false}
                     Text(state.text("minute")).foregroundStyle(palette.secondary)
@@ -2051,8 +2049,8 @@ struct ActivityPlannerView: View {
         .onChange(of:state.plannerCreateRequested){_, requested in
             if requested {consumeCreateRequest()}
         }
-        .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
-        .sheet(isPresented:$addingPlan,onDismiss:{addingWithoutTime=false}) {
+        .focuselleSheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
+        .focuselleSheet(isPresented:$addingPlan,onDismiss:{addingWithoutTime=false}) {
             if addingWithoutTime {
                 CalendarQuickEditor(state:state,date:state.plannerDate,initialMinute:0,palette:palette,untimed:true) {plan in
                     state.highlightedPlanID=plan.id
@@ -2062,19 +2060,19 @@ struct ActivityPlannerView: View {
                 ActivityPlanEditor(state:state,date:state.plannerDate,listHeight:listHeight,scheduleFirst:true)
             }
         }
-        .sheet(item: $slot) { choice in
+        .focuselleSheet(item: $slot,confirmOnBackdrop:false) { choice in
             GapPicker(state: state, day: choice.day, range: choice.range, listHeight: listHeight) {
                 state.highlightedPlanID = $0
                 slot = nil
             }
         }
-        .sheet(item: $draft) {
+        .focuselleSheet(item: $draft) {
             ActivityPlanEditor(state: state, date: state.plannerDate, existing: $0, listHeight: listHeight)
         }
-        .sheet(item: $moving) {
+        .focuselleSheet(item: $moving) {
             ActivityPlanEditor(state: state, date: state.plannerDate, existing: $0, moving: true, listHeight: listHeight)
         }
-        .sheet(item: $recording) { PlanLogEditor(state: state, plan: $0) }
+        .focuselleSheet(item: $recording,width:400,height:460,confirmOnBackdrop:false) { PlanLogEditor(state: state, plan: $0) }
         .alert(state.text("desktopPlannerRemove"), isPresented: Binding(
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
         ), presenting: pendingRemoval) { plan in
@@ -2813,7 +2811,7 @@ struct ActivityPlannerView: View {
 struct PlanLogEditor: View {
     @ObservedObject var state: AppState
     let plan: ActivityPlan?
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
     @DayState private var minutes = ""
@@ -2891,7 +2889,8 @@ struct PlanLogEditor: View {
                     .disabled(!valid || item == nil || !recordable || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
         }.padding(20).frame(minWidth:300,idealWidth:400,maxWidth:400)
-            .background(palette.background).foregroundStyle(palette.ink).tint(palette.accent)
+            .background(palette.panel).foregroundStyle(palette.ink).tint(palette.accent)
+            .workspaceDraftDirty(!minutes.isEmpty || !selectedID.isEmpty)
             .onAppear { inputFocused = plan != nil }
             .onChange(of: selectedID) { inputFocused = true; failed = false }
             .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
@@ -2929,8 +2928,9 @@ struct ActivityPlanEditor: View {
     @DayState private var query: String
     @DayState private var minutes: String
     @DayState private var creatingActivity = false
+    @DayState private var draftChanged=false
     @FocusState private var searchFocused: Bool
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2988,12 +2988,19 @@ struct ActivityPlanEditor: View {
                     .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 500, maxWidth: 500)
+            .workspaceDraftDirty(draftChanged)
+            .onChange(of:date){_,_ in draftChanged=true}
+            .onChange(of:time){_,_ in draftChanged=true}
+            .onChange(of:minutes){_,_ in draftChanged=true}
+            .onChange(of:hasTime){_,_ in draftChanged=true}
+            .onChange(of:selected?.id){_,_ in draftChanged=true}
+            .onChange(of:reminderLead){_,_ in draftChanged=true}
             .animation(reduceMotion ? nil:.focuselle(0.22),value:showsCalendar)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
             .focusellePanelEntrance()
             .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
-            .sheet(isPresented: $creatingActivity) {
+            .focuselleSheet(isPresented: $creatingActivity) {
                 PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 25,
                                                           energy: 1, resource: "none", name: nil)) { pick($0) }
             }
@@ -3186,7 +3193,7 @@ struct ActivityPlanEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(state.text("desktopMVPPlannedMinutes")).font(.system(size: 13, weight: .medium))
             TextField(state.text("desktopMVPPlannedMinutes"), text: $minutes)
-                .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.large)
+                .labelsHidden().proField(palette)
         }.frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
     }
 
@@ -3531,7 +3538,7 @@ private struct PlanWheelInput:NSViewRepresentable {
 struct TodayActivityPicker: View {
     @ObservedObject var state: AppState
     var listHeight: CGFloat = 188
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
     @Environment(\.colorScheme) private var scheme
     @FocusState private var searching: Bool
     @DayState private var showAll = false
@@ -3625,7 +3632,7 @@ struct TodayActivityPicker: View {
 
     @ViewBuilder private var contextField: some View {
         if showAll {
-            TextField(state.text("search"), text: $query).textFieldStyle(.roundedBorder)
+            TextField(state.text("search"), text: $query).proField(palette)
                 .focused($searching).onAppear { searching = true }
         } else {
             Picker(state.text("energy"), selection: Binding(get: { energy ?? state.day.energy }, set: { energy = $0 })) {
@@ -3668,7 +3675,7 @@ struct TodayActivityPicker: View {
                 }
                 ForEach(items) { item in activityRow(item) }
             }.padding(4)
-        }.id(showAll).frame(height: listHeight).workspacePanel(palette)
+        }.id(showAll).scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(height: listHeight).workspacePanel(palette)
     }
 
     private func actions(_ selected: Pastime?) -> some View {
@@ -3873,15 +3880,15 @@ struct LibraryView: View {
         .onChange(of: state.plannerCatalogOpen) { _, open in
             if !open { searchFocused = false }
         }
-        .sheet(item: $editing) { draft in
+        .focuselleSheet(item: $editing) { draft in
             PastimeEditor(state: state, draft: draft) { item in
                 resetSearch()
                 selected = item.id
             }
         }
-        .sheet(item: $linking) { ActivityGoalEditor(state: state, item: $0) }
-        .sheet(item: $planning) { ActivityPlanEditor(state: state, date: state.plannerDate, item: $0, scheduleFirst: true) }
-        .sheet(item: $planningExisting) { plan in
+        .focuselleSheet(item: $linking) { ActivityGoalEditor(state: state, item: $0) }
+        .focuselleSheet(item: $planning) { ActivityPlanEditor(state: state, date: state.plannerDate, item: $0, scheduleFirst: true) }
+        .focuselleSheet(item: $planningExisting) { plan in
             let now=Date(),day=state.plannerDate
             let gaps=PlannerCalendarGeometry.manualGaps(state.day,date:day,now:now,excludingID:plan.id)
             let minute=gaps.first{$0.count>=plan.item.minutes}?.lowerBound
@@ -4123,7 +4130,9 @@ private struct ActivityGoalEditor: View {
     @DayState private var failed = false
     @DayState private var openedWorkspace: UUID
     @DayState private var originalGoalID: String?
-    @Environment(\.dismiss) private var dismiss
+    @FocuselleDismiss private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
 
     init(state: AppState, item: Pastime) {
         self.state = state
@@ -4135,21 +4144,22 @@ private struct ActivityGoalEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(state.title(item)).font(.title2).accessibilityAddTraits(.isHeader)
-            activityGoalPicker(state, selection: $goalID)
+            WorkspaceModalHeader(title:state.title(item),closeLabel:state.text("cancel"),palette:palette,close:dismiss)
+            HStack {Text(state.text("focusGoal")).foregroundStyle(palette.secondary);Spacer();ProChoiceMenu(title:state.text("focusGoal"),selection:$goalID,options:[(String?.none,state.text("goalNoSelection"))]+state.goals.map{(Optional($0.id),$0.title)},palette:palette)}
             if failed || openedWorkspace != state.proWorkspaceGeneration {
                 Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary)
             }
             HStack {
-                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("saveItem")) {
                     if state.link(item, to: goalID, replacing: originalGoalID, workspace: openedWorkspace) { dismiss() }
                     else { failed = true }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
-        }.padding(20).frame(minWidth: 300, idealWidth: 380)
+        }.padding(20).frame(minWidth:300,idealWidth:380,maxWidth:380)
+        .workspaceDraftDirty(goalID != originalGoalID)
         .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 }
@@ -4163,18 +4173,22 @@ private struct ActivityGoalEditor: View {
 
 private struct PastimeEditor: View {
     @ObservedObject var state: AppState
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @DayState var draft: Pastime
+    private let initialDraft: Pastime
     @DayState private var goalID: String?
     @DayState private var original:Pastime?
     @DayState private var originalGoalID:String?
     @DayState private var openedWorkspace:UUID
     @DayState private var failed=false
-    @Environment(\.dismiss) var dismiss
+    @FocuselleDismiss var dismiss
     let onSave: (Pastime) -> Void
 
     init(state: AppState, draft: Pastime, onSave: @escaping (Pastime) -> Void = { _ in }) {
         self.state = state
         self.onSave = onSave
+        self.initialDraft=draft
         _draft = DayState(initialValue: draft)
         _goalID = DayState(initialValue: state.goal(for: draft)?.id)
         _original=DayState(initialValue:state.day.own.first{$0.id==draft.id})
@@ -4183,31 +4197,46 @@ private struct PastimeEditor: View {
     }
 
     var body: some View {
-        Form {
-            Text(state.text(state.day.own.contains { $0.id == draft.id } ? "editItem" : "create"))
-                .font(.title2).accessibilityAddTraits(.isHeader)
-            TextField(state.text("name"), text: Binding(get: { draft.name ?? "" }, set: { draft.name = $0 }))
-            TextField(state.text("details"), text: Binding(get: { draft.detail ?? "" }, set: { draft.detail = $0 }))
-            Picker(state.text("category"), selection: $draft.category) {
-                ForEach(activityCategories, id: \.self) { Text(state.text($0)) }
+        VStack(alignment:.leading,spacing:16) {
+            WorkspaceModalHeader(title:state.text(state.day.own.contains{$0.id==draft.id} ? "editItem":"create"),closeLabel:state.text("cancel"),palette:palette,close:dismiss)
+            VStack(alignment:.leading,spacing:6) {
+                Text(state.text("name")).font(.system(size:13,weight:.medium))
+                TextField(state.text("name"),text:Binding(get:{draft.name ?? ""},set:{draft.name=$0})).proField(palette)
+                Text(state.text("details")).font(.system(size:13,weight:.medium))
+                TextField(state.text("details"),text:Binding(get:{draft.detail ?? ""},set:{draft.detail=$0})).proField(palette)
             }
-            Picker(state.text("duration"), selection: $draft.minutes) {
-                ForEach(activityDurations, id: \.self) { Text(state.minutes($0)) }
-            }
-            DisclosureGroup(state.text("desktopMVPActivityDetails")) {
-                Picker(state.text("energy"), selection: $draft.energy) {
-                    ForEach(levels.indices, id: \.self) { Text(state.text(levels[$0])) }
+            VStack(spacing:8) {
+                HStack {
+                    Text(state.text("category")).foregroundStyle(palette.secondary);Spacer()
+                    ProChoiceMenu(title:state.text("category"),selection:$draft.category,options:activityCategories.map{($0,state.text($0))},palette:palette)
                 }
-                Picker(state.text("resources"), selection: $draft.resource) {
-                    ForEach(["none"] + resources, id: \.self) { Text(state.text($0)) }
+                HStack {
+                    Text(state.text("duration")).foregroundStyle(palette.secondary);Spacer()
+                    ProChoiceMenu(title:state.text("duration"),selection:$draft.minutes,options:activityDurations.map{($0,state.minutes($0))},palette:palette)
+                }
+                if !state.goals.isEmpty {
+                    HStack {
+                        Text(state.text("focusGoal")).foregroundStyle(palette.secondary);Spacer()
+                        ProChoiceMenu(title:state.text("focusGoal"),selection:$goalID,options:[(String?.none,state.text("goalNoSelection"))]+state.goals.map{(Optional($0.id),$0.title)},palette:palette)
+                    }
                 }
             }
-            if !state.goals.isEmpty { activityGoalPicker(state, selection: $goalID) }
+            ProDisclosure(title:state.text("desktopMVPActivityDetails"),palette:palette) {
+                HStack {
+                    Text(state.text("energy")).foregroundStyle(palette.secondary);Spacer()
+                    ProChoiceMenu(title:state.text("energy"),selection:$draft.energy,options:levels.indices.map{($0,state.text(levels[$0]))},palette:palette)
+                }
+                HStack {
+                    Text(state.text("resources")).foregroundStyle(palette.secondary);Spacer()
+                    ProChoiceMenu(title:state.text("resources"),selection:$draft.resource,options:(["none"]+resources).map{($0,state.text($0))},palette:palette)
+                }
+            }
             if failed || openedWorkspace != state.proWorkspaceGeneration {
                 Text(state.text("daySlotChanged")).font(.callout).foregroundStyle(.secondary)
             }
             HStack {
-                Button(state.text("cancelItem")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("cancelItem")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette)).keyboardShortcut(.cancelAction)
+                Spacer()
                 Button(state.text("saveItem")) {
                     var item = draft
                     item.name = draft.name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4224,10 +4253,11 @@ private struct PastimeEditor: View {
                     guard state.commitCalendarEdit(next,workspace:openedWorkspace) else {failed=true;return}
                     onSave(item)
                     dismiss()
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).keyboardShortcut(.defaultAction)
                     .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration || (draft.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(minWidth: 300, idealWidth: 400)
+        }.padding(20).frame(minWidth:300,idealWidth:440,maxWidth:440)
+        .workspaceDraftDirty(draft != initialDraft || goalID != originalGoalID)
         .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 }
@@ -4307,7 +4337,7 @@ struct DayHistory: View {
                 }
             }
         }
-        .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
+        .focuselleSheet(isPresented: $loggingUnplanned,width:400,height:460,confirmOnBackdrop:false) { PlanLogEditor(state: state, plan: nil) }
         .onChange(of: range.start) { _, _ in category = nil }
         .onChange(of: range.end) { _, _ in category = nil }
     }

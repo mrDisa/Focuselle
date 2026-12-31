@@ -83,7 +83,7 @@ struct TodaySummaryView: View {
                     }.accessibilityElement(children: .contain)
                 }
                 if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 107), spacing: 12, alignment: .leading)],
+                    LazyVGrid(columns: embedded ? Array(repeating:GridItem(.flexible(minimum:100),spacing:16,alignment:.leading),count:2) : [GridItem(.adaptive(minimum:107),spacing:12,alignment:.leading)],
                               alignment: .leading, spacing: 12) {
                         if time.count > 0 { metric(ru ? "План" : "Planned", Double(time.planned) * 60) }
                         metric(ru ? "По интервалам" : "Timed", time.measured)
@@ -127,14 +127,14 @@ struct TodaySummaryView: View {
             }.foregroundStyle(palette.ink).padding(embedded ? 0 : 18)
                 .background(embedded ? Color.clear : palette.panel, in: RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(embedded || palette.isClassic ? .clear : palette.border).allowsHitTesting(false))
-                .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
+                .focuselleSheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         }
     }
 
     private func metric(_ label: String, _ seconds: TimeInterval) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.caption).foregroundStyle(palette.secondary)
-            Text(duration(seconds)).font(.system(size: embedded ? 24 : 20, weight: embedded ? .medium : .semibold)).monospacedDigit()
+            Text(duration(seconds)).font(embedded ? .system(size:26,weight:.medium) : .title3.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
     }

@@ -79,7 +79,7 @@ struct CalendarImportPanel: View {
             .onChange(of:state.proWorkspaceGeneration) { _,_ in close() }
             .onChange(of:state.calendarImportAccount) { _,_ in close() }
             .onDisappear { token=UUID();job?.cancel() }
-            .sheet(item:$review) { EveningReviewView(state:state,route:$0) }
+            .focuselleSheet(item:$review) { EveningReviewView(state:state,route:$0) }
     }
 
     private var setup:some View {

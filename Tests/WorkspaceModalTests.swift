@@ -4,6 +4,7 @@ import SwiftUI
 struct FocusPalette {
     let dark: Bool
     var background: Color {dark ? .black:.white}
+    var panel: Color {background}
     var border: Color {.gray}
 }
 

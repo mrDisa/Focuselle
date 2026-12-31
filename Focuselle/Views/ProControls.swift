@@ -130,7 +130,7 @@ struct ProChoiceMenu<Value: Hashable>: View {
                     ForEach(filtered.indices,id:\.self) {i in optionRow(filtered[i])}
                     if filtered.isEmpty {Text("—").foregroundStyle(palette.secondary).padding(10)}
                 }.padding(8)
-            }.scrollBounceBehavior(.basedOnSize)
+            }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
         }.frame(minWidth:160,idealWidth:220,maxWidth:260,
             minHeight:48,idealHeight:CGFloat(min(options.count*36+16+(searchPlaceholder == nil ? 0:42),340)),maxHeight:340)
         .foregroundStyle(palette.ink).background(palette.panel).tint(palette.accent)
