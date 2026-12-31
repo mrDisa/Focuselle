@@ -914,12 +914,7 @@ struct ReviewView: View {
                 let range = state.reportRange
                 RecordedTimeCard(state:state,palette:palette,range:range)
                     .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
-                if state.hasPro && range.count == 7 {
-                    ProDisclosure(title:state.language=="ru" ? "Подробнее о неделе" : "Weekly details",palette:palette) {
-                        ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)},range:range)
-                            .padding(.top,8)
-                    }.padding(12).workspacePanel(palette,radius:14)
-                }
+
             }
             switch current {
             case .focus:
@@ -1558,6 +1553,7 @@ private struct RecordedTimeCard: View {
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                     .accessibilityIdentifier("progress.recordedTime")
                     if state.hasPro {
+                        ProPeriodAllocationCard(state:state,palette:palette,insight:insight)
                         AdvancedPlanningInsightsCard(state:state,palette:palette)
                     }
                     if state.hasPro && range.count <= 366 {
@@ -1580,7 +1576,8 @@ private struct RecordedTimeCard: View {
         .onReceive(state.$goals.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$tasks.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$goalActivity.dropFirst()) { _ in refresh += 1 }
-        .task(id:refresh) {
+        .task(id:"\(refresh)-\(state.hasPro)-\(state.proWorkspaceGeneration)") {
+            let paid=state.hasPro, owner=state.proWorkspaceGeneration
             let book = state.day, sessions = state.sessions, goals = state.goals, now = Date()
             let range = self.range, activity = state.goalActivity, tasks=state.tasks
             let result = await Task.detached(priority:.userInitiated) {
@@ -1592,9 +1589,10 @@ private struct RecordedTimeCard: View {
                         pending[day.day] = book.pendingReview(on:date,now:now).count
                     }
                 }
-                return ProgressInsight(report:report,pending:pending)
+                let allocation=paid ? ProAnalytics.activityAllocation(dayBook:book,goals:goals,sessions:sessions,endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now) : nil
+                return ProgressInsight(report:report,pending:pending,allocation:allocation)
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, state.hasPro==paid, state.proWorkspaceGeneration==owner else { return }
             insight = result
         }
         .sheet(item:$review) { EveningReviewView(state:state,route:$0) }

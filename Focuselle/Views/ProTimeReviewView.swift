@@ -293,3 +293,72 @@ struct ProTimeReviewCard: View {
             .accessibilityIdentifier("pro.timeReview.accept")
     }
 }
+
+struct ProAttentionCard: View {
+    @ObservedObject var state:AppState
+    @ObservedObject var tracker:ActivityTracker
+    let palette:FocusPalette
+    let range:ReportRange
+    @TimeReviewState private var insight:ProAttentionInsight?
+    @TimeReviewState private var generation:UUID?
+    @TimeReviewState private var revision=0
+    private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Text(t("Что отвлекало во время фокуса","Distractions during focus")).font(.headline)
+                Spacer();ProBadge(palette:palette)
+            }
+            if generation==state.proWorkspaceGeneration,let insight {
+                if insight.observedSeconds>0 {
+                    HStack(alignment:.firstTextBaseline,spacing:7) {
+                        Text(state.actualActivityTime(insight.distractingSeconds)).font(.system(size:26,weight:.semibold)).monospacedDigit()
+                        Text(t("в отмеченных отвлекающих приложениях","in apps you marked distracting")).font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    Text(t("Есть наблюдения за ","Observed ")+state.actualActivityTime(insight.observedSeconds)+t(" из "," of ")+state.actualActivityTime(insight.focusSeconds)+t(" записанного фокуса."," recorded focus."))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    GeometryReader {proxy in
+                        ZStack(alignment:.leading) {
+                            Capsule().fill(palette.elevated)
+                            Capsule().fill(palette.secondary.opacity(0.35)).frame(width:proxy.size.width*min(1,insight.observedSeconds/max(1,insight.focusSeconds)))
+                            Capsule().fill(palette.ink).frame(width:proxy.size.width*min(1,insight.distractingSeconds/max(1,insight.focusSeconds)))
+                        }
+                    }.frame(height:6)
+                    ForEach(Array(insight.rows.prefix(4))) {row in
+                        HStack {
+                            Text(ActivityView.name(row.id)).font(.callout)
+                            Spacer()
+                            Text(state.actualActivityTime(row.seconds)).font(.callout.weight(.medium)).monospacedDigit()
+                        }
+                    }
+                    if insight.rows.count>4 {
+                        ProDisclosure(title:t("Ещё \\(insight.rows.count-4) приложений","\\(insight.rows.count-4) more apps"),palette:palette) {
+                            ForEach(Array(insight.rows.dropFirst(4))) {row in
+                                HStack {Text(ActivityView.name(row.id));Spacer();Text(state.actualActivityTime(row.seconds))}
+                                    .font(.callout)
+                            }
+                        }
+                    }
+                    if insight.distractingSeconds>0 {
+                        Button(t("Настроить защиту фокуса","Configure focus protection")) {state.openPro(.protect)}
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34))
+                    } else {Text(t("Отмеченных отвлекающих приложений в наблюдениях нет. Это не означает, что весь фокус прошёл без отвлечений.","No marked distracting apps in observed time. This does not mean all focus was distraction-free.")).font(.callout).foregroundStyle(palette.secondary)}
+                } else {
+                    Text(t("Нет наблюдений приложений во время записанного фокуса. Включи точный учёт и запусти таймер.","No app observations overlap recorded focus. Turn on precise tracking and start a timer.")).font(.callout).foregroundStyle(palette.secondary)
+                }
+                Text(t("Используются только локальные наблюдения за последние 14 дней и твои категории приложений. Неизвестное время не считается отвлечением.","Only local observations from the last 14 days and your app categories are used. Unknown time is not counted as distraction.")).font(.caption).foregroundStyle(palette.secondary)
+            } else {
+                Text(t("Нет доступных наблюдений за этот период.","No observations available for this period.")).font(.callout).foregroundStyle(palette.secondary)
+            }
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
+         .accessibilityIdentifier("progress.pro.attention")
+         .onReceive(state.$sessions.dropFirst()){_ in revision += 1}
+         .onReceive(tracker.$ledger.dropFirst()){_ in revision += 1}
+         .task(id:state.proWorkspaceGeneration.uuidString+"-\\(state.proUsageRevision)-\\(range.start)-\\(range.end)-\\(revision)") {
+            let owner=state.proWorkspaceGeneration
+            let next=state.proAttentionInsight(range:range)
+            guard !Task.isCancelled,state.hasPro,owner==state.proWorkspaceGeneration else{return}
+            generation=owner;insight=next
+         }
+    }
+}

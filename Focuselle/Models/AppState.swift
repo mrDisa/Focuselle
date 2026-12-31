@@ -350,6 +350,21 @@ final class AppState: ObservableObject {
         } catch{return nil}
     }
 
+    func proAttentionInsight(range:ReportRange,now:Date = .now)->ProAttentionInsight? {
+        guard hasPro,activeSyncScope != nil,storageReady,!dayError,let store else{return nil}
+        let cal=range.calendar
+        let oldest=cal.date(byAdding:.day,value:-13,to:cal.startOfDay(for:now)) ?? now
+        let start=cal.startOfDay(for:range.start)
+        let end=min(cal.date(byAdding:.day,value:1,to:cal.startOfDay(for:range.end)) ?? now,now)
+        guard end>start else{return nil}
+        do {
+            let recent=range.days.filter{$0>=oldest && $0<end}
+            let raw=try recent.flatMap{try store.proUsage(on:$0,now:now)}
+            return ProAttentionInsight.make(range:DateInterval(start:start,end:end),usage:raw,sessions:sessions,
+                categories:activity.ledger.categories,excluded:activity.ledger.excluded)
+        } catch {return nil}
+    }
+
     @discardableResult
     func clearProUsage()->Bool {
         guard hasPro,let store,activeSyncScope != nil else{return false}

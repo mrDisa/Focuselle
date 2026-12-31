@@ -67,3 +67,47 @@ struct ProTimeReview: Equatable {
                      groups:groups,hasUntimedRecords:missing,timeline:timeline)
     }
 }
+
+/// Exact intersections of opted-in foreground samples and completed focus
+/// intervals. A category is only a user's explicit label, not a judgement.
+struct ProAttentionInsight: Equatable {
+    struct Row:Equatable,Identifiable {
+        let id:String
+        let seconds:Double
+    }
+    let focusSeconds:Double
+    let observedSeconds:Double
+    let rows:[Row]
+    var distractingSeconds:Double {rows.reduce(0){$0+$1.seconds}}
+    static func make(range:DateInterval,usage:[ProUsageSpan],sessions:[FocusSession],
+                     categories:[String:ActivityCategory],excluded:Set<String> = [])->Self {
+        let focus=sessions.filter{!$0.isManual}.flatMap{$0.focusSpans ?? []}
+        let total=FocusSpan.unionSeconds(focus,within:range)
+        let samples=usage.filter{$0.valid && !excluded.contains($0.bundleID) && !ActivityLedger.ignoredAppIDs.contains($0.bundleID)}.compactMap{row -> ProUsageSpan? in
+            let start=max(row.start,range.start),end=min(row.end,range.end)
+            return end>start ? .init(bundleID:row.bundleID,start:start,end:end):nil
+        }
+        // Sweep boundaries. Conflicting foreground identities are unknown;
+        // never choose one arbitrarily as a distraction.
+        var events:[Date:[(String,Int)]]=[:]
+        for row in samples {
+            events[row.start,default:[]].append((row.bundleID,1))
+            events[row.end,default:[]].append((row.bundleID,-1))
+        }
+        var active:[String:Int]=[:],previous:Date?,observed=0.0,amounts:[String:Double]=[:]
+        for instant in events.keys.sorted() {
+            if let previous,instant>previous,active.count==1,let id=active.keys.first {
+                let seconds=FocusSpan.unionSeconds(focus,within:DateInterval(start:previous,end:instant))
+                observed += seconds
+                if categories[id] == .distracting {amounts[id,default:0]+=seconds}
+            }
+            for (id,delta) in events[instant] ?? [] {
+                let count=(active[id] ?? 0)+delta
+                if count>0 {active[id]=count} else {active.removeValue(forKey:id)}
+            }
+            previous=instant
+        }
+        return .init(focusSeconds:total,observedSeconds:observed,
+                     rows:amounts.filter{$0.value>0}.map{.init(id:$0.key,seconds:$0.value)}.sorted{$0.seconds==$1.seconds ? $0.id<$1.id:$0.seconds>$1.seconds})
+    }
+}

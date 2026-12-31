@@ -175,15 +175,27 @@ private final class ProReviewRejectNetwork: URLProtocol {
                     records[record.key]=record
                 }
             }
+            if currentMinute>250 {
+                let start=today.addingTimeInterval(Double((currentMinute-205)*60))
+                let end=today.addingTimeInterval(Double((currentMinute-160)*60))
+                let session=FocusSession(id:UUID().uuidString,taskTitle:"Работа над проектом",startedAt:start,endedAt:end,
+                    focusSeconds:2700,status:"completed",localDay:LocalDay.string(today),timeZoneID:TimeZone.current.identifier,
+                    goalID:edit.id,goalTitle:edit.title,focusSpans:[FocusSpan(start:start,end:end)])
+                if let payload=try? SyncCodec.encode(session) {
+                    let record=SyncRecord(kind:.session,id:session.id,payload:payload,revision:1)
+                    records[record.key]=record
+                }
+            }
             AccountSyncMock.rows[key]=records
             state.syncAccountNow()
             for _ in 0..<120 {
-                if state.sessions.count>=9 && state.accountSyncStatus == .synced {break}
+                if state.sessions.count>=(currentMinute>250 ? 10:9) && state.accountSyncStatus == .synced {break}
                 try? await Task.sleep(for:.milliseconds(50))
             }
         }
     }
     if isProReview {
+        state.activity.setCategory(.distracting,for:"com.google.Chrome")
         let now=Date(),m=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
         if m>250 {
             func at(_ minutes:Int)->Date{today.addingTimeInterval(Double(minutes*60))}

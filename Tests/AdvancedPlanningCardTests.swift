@@ -57,9 +57,10 @@ import SwiftUI
         let baselineHistory=try SyncCodec.encode(state.day.history.sorted{$0.id<$1.id})
         for dark in [false,true] {
             state.proSheet = nil
+            state.screen = .activity
             try await render(state,output,dark ? "dark" : "light",dark)
             let history=try SyncCodec.encode(state.day.history.sorted{$0.id<$1.id})
-            precondition(state.proSheet == .plan && state.day.activityPlans?.sorted{$0.id<$1.id} == baselinePlans && history==baselineHistory,
+            precondition(state.screen == .planner && state.proSheet == nil && state.day.activityPlans?.sorted{$0.id<$1.id} == baselinePlans && history==baselineHistory,
                 "Routing must not edit persisted records")
         }
         state.screen = .activity
@@ -155,7 +156,7 @@ import SwiftUI
             // newly contextual route time to publish.
             PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:46))
             try await Task.sleep(for:.milliseconds(400))
-            if state.proSheet != .plan {
+            if state.screen != .planner {
                 PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:60))
                 try await Task.sleep(for:.milliseconds(300))
             }

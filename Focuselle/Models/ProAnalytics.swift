@@ -88,6 +88,23 @@ struct ProAnalyticsReport: Codable, Equatable {
     let observations: [ProAnalyticsObservation]
 }
 
+/// Breakdown for the chosen report range. Direct records retain their exact
+/// identity; passive app goal time is reported separately in the goal chart.
+struct ProActivityAllocation: Equatable {
+    struct Row: Identifiable,Equatable {
+        let id:String
+        let item:Pastime?
+        let title:String?
+        let plannedMinutes:Double
+        let actualMinutes:Double
+        let previousMinutes:Double
+    }
+    let rows:[Row]
+    let totalMinutes:Double
+    let ambiguousMinutes:Double
+    let unplacedMinutes:Double
+}
+
 enum ProAnalytics {
     struct Plan {
         let id: String
@@ -115,6 +132,9 @@ enum ProAnalytics {
         var passive = false
         var scalarMinutes: Double = 0
         var spans: [Span] = []
+        var activityKey:String? = nil
+        var activityItem:Pastime? = nil
+        var activityTitle:String? = nil
     }
 
     struct Goal {
@@ -457,6 +477,15 @@ enum ProAnalytics {
                        goalActivity: [GoalActivitySegment] = [], tasks: [FocusTask] = [],
                        endingAt: Date = Date(), dayCount: Int = 7, calendar: Calendar = .current,
                        currentDate: Date = Date()) -> ProAnalyticsReport {
+        let input=nativeInput(dayBook:dayBook,goals:goals,sessions:sessions,goalActivity:goalActivity,calendar:calendar)
+        return report(plans:input.plans,entries:input.entries,goals:input.goals,
+                      endingDay:dayKey(endingAt,zone:calendar.timeZone),dayCount:dayCount,
+                      calendar:calendar,currentDate:currentDate)
+    }
+
+    private static func nativeInput(dayBook:DayBook,goals:[PersonalGoal],sessions:[FocusSession],
+                                    goalActivity:[GoalActivitySegment],calendar:Calendar)
+      -> (plans:[Plan],entries:[Entry],goals:[Goal]) {
         let zone = calendar.timeZone
         let plans = (dayBook.activityPlans ?? []).map {
             Plan(id: $0.id, day: $0.day, minutes: Double($0.item.minutes), completed: $0.completedAt != nil, outcome: $0.review?.outcome)
@@ -482,7 +511,8 @@ enum ProAnalytics {
             let spans = manual ? [] : split(start: record.start, end: record.end, zone: zone, anchorDay: day, anchorTime: record.start)
             let scalar = manual || spans.isEmpty ? positive(record.duration) / 60 : 0
             return Entry(id: "activity:" + record.id, day: day, planID: record.planID, goalID: goal.0,
-                goalSource: goal.1, manual: manual, scalarMinutes: scalar, spans: spans)
+                goalSource: goal.1, manual: manual, scalarMinutes: scalar, spans: spans,
+                activityKey:record.item.id,activityItem:record.item,activityTitle:record.item.name)
         }
 
         for record in sessions {
@@ -509,8 +539,12 @@ enum ProAnalytics {
                 scalar = positive(record.focusSeconds) / 60
             }
             if spans.isEmpty && scalar == 0 { scalar = positive(record.focusSeconds) / 60 }
+            let activityItem=link?.item ?? legacyPlanID.flatMap{id in dayBook.activityPlans?.first{$0.id==id}?.item}
+            let activityKey=activityItem?.id ?? record.taskID.map{"focus-task:"+$0} ?? record.goalID.map{"focus-goal:"+$0} ?? "focus-unassigned"
+            let activityTitle=activityItem?.name ?? record.taskTitle ?? record.goalTitle
             entries.append(Entry(id: "focus:" + record.id, day: day, planID: link?.planID ?? legacyPlanID,
-                goalID: goal.0, goalSource: goal.1, focus: true, manual: manual, scalarMinutes: scalar, spans: spans))
+                goalID: goal.0, goalSource: goal.1, focus: true, manual: manual, scalarMinutes: scalar, spans: spans,
+                activityKey:activityKey,activityItem:activityItem,activityTitle:activityTitle))
         }
 
         // Passive application tracking affects explicitly configured goal progress
@@ -525,10 +559,43 @@ enum ProAnalytics {
         let normalizedGoals = goals.map {
             Goal(id: $0.id, title: $0.title, targetMinutes: Double($0.targetMinutes), period: $0.period.rawValue)
         }
-        return report(plans: plans, entries: entries, goals: normalizedGoals,
-                      endingDay: dayKey(endingAt, zone: zone), dayCount: dayCount,
-                      calendar: calendar, currentDate: currentDate)
+        return (plans,entries,normalizedGoals)
     }
+
+    /// Reuse the same overlap sweep and date anchoring as the general report:
+    /// each activity is a synthetic attribution bucket, never a new goal or
+    /// persisted record. Conflicting simultaneous activities remain separate.
+    static func activityAllocation(dayBook:DayBook,goals:[PersonalGoal],sessions:[FocusSession],
+                                   endingAt:Date,dayCount:Int,calendar:Calendar = .current,
+                                   currentDate:Date = .now)->ProActivityAllocation {
+        let native=nativeInput(dayBook:dayBook,goals:goals,sessions:sessions,goalActivity:[],calendar:calendar)
+        let count=min(366,max(1,dayCount))
+        let end=dayKey(endingAt,zone:calendar.timeZone),start=shiftDay(end,by:1-count)
+        var metadata:[String:(Pastime?,String?)]=[:],planned:[String:Double]=[:],seen=Set<String>()
+        for plan in dayBook.activityPlans ?? [] where seen.insert(plan.id).inserted && plan.day>=start && plan.day<=end {
+            metadata[plan.item.id]=(plan.item,plan.item.name)
+            planned[plan.item.id,default:0] += Double(plan.item.minutes)
+        }
+        let entries=native.entries.filter{!$0.passive}.map{ source -> Entry in
+            var value=source
+            let key=source.activityKey ?? "focus-unassigned"
+            if metadata[key]==nil {metadata[key]=(source.activityItem,source.activityTitle)}
+            value.goalID=key;value.goalSource="explicit"
+            return value
+        }
+        let buckets=metadata.keys.sorted().map{Goal(id:$0,title:$0,targetMinutes:1,period:"day")}
+        let report=report(plans:native.plans,entries:entries,goals:buckets,endingDay:end,
+                          dayCount:count,calendar:calendar,currentDate:currentDate)
+        let rows=report.goals.compactMap{ goal -> ProActivityAllocation.Row? in
+            let plan=planned[goal.id] ?? 0
+            guard goal.actualMinutes>0 || goal.previousActualMinutes>0 || plan>0 else{return nil}
+            let detail=metadata[goal.id]
+            return .init(id:goal.id,item:detail?.0,title:detail?.1,plannedMinutes:plan,actualMinutes:goal.actualMinutes,previousMinutes:goal.previousActualMinutes)
+        }.sorted{$0.actualMinutes == $1.actualMinutes ? ($0.plannedMinutes == $1.plannedMinutes ? $0.id<$1.id : $0.plannedMinutes>$1.plannedMinutes) : $0.actualMinutes>$1.actualMinutes}
+        return .init(rows:rows,totalMinutes:report.current.actualMinutes,
+                     ambiguousMinutes:report.current.ambiguousGoalMinutes,unplacedMinutes:report.current.unplacedMinutes)
+    }
+
 }
 
 /// Uses persisted activity and focus records. Calendar minutes are only a target.
@@ -543,13 +610,14 @@ struct ProgressInsight {
         case none
     }
     let report: ProAnalyticsReport
+    let allocation:ProActivityAllocation?
     let step: Step
     var delta: Double? {
         guard report.current.actualMinutes > 0, report.previous.actualMinutes > 0 else { return nil }
         return report.current.actualMinutes - report.previous.actualMinutes
     }
-    init(report:ProAnalyticsReport,pending:[String:Int]) {
-        self.report = report
+    init(report:ProAnalyticsReport,pending:[String:Int],allocation:ProActivityAllocation?=nil) {
+        self.report = report;self.allocation=allocation
         let actual = report.current
         let overruns = report.days.filter { $0.plannedMinutes > 0 && $0.plannedActualMinutes - $0.plannedMinutes >= 5 }
         if let latest = report.days.last(where:{ (pending[$0.day] ?? 0) > 0 }) {

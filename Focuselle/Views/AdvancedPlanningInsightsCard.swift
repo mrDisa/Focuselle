@@ -29,7 +29,17 @@ struct AdvancedPlanningInsightsCard: View {
                     ProBadge(palette:palette)
                 }
                 if let result, generation == state.proWorkspaceGeneration {
-                    if let estimate = result.estimate { estimateRow(estimate) }
+                    ForEach(Array(result.estimates.prefix(3)),id:\.item.id) { estimate in
+                        estimateRow(estimate)
+                        if estimate.item.id != result.estimates.prefix(3).last?.item.id { Divider() }
+                    }
+                    if result.estimates.count>3 {
+                        ProDisclosure(title:t("Ещё \(result.estimates.count-3) занятий","\(result.estimates.count-3) more activities"),palette:palette) {
+                            ForEach(Array(result.estimates.dropFirst(3)),id:\.item.id) { estimate in
+                                Divider();estimateRow(estimate)
+                            }
+                        }
+                    }
                     if let pace = result.pace {
                         if result.estimate != nil { Divider() }
                         paceRow(pace)
@@ -42,10 +52,10 @@ struct AdvancedPlanningInsightsCard: View {
                         Button {
                             guard state.hasPro, generation == state.proWorkspaceGeneration else { return }
                             state.plannerDate = .now
-                            state.openPro(.plan)
+                            state.openPlanner()
                         } label: {
                             HStack {
-                                Text(t("Открыть умный план","Open smart plan"))
+                                Text(t("Открыть календарь","Open calendar"))
                                 Spacer(minLength:4)
                                 Image(systemName:"arrow.right")
                             }
@@ -219,5 +229,92 @@ struct ShelfDurationInsight: View {
             guard !Task.isCancelled,state.hasPro,scope==state.proWorkspaceGeneration else{return}
             owner=scope;estimate=next
         }
+    }
+}
+
+/// The same selected range as the free chart; no passive app time in activity rows.
+struct ProPeriodAllocationCard:View {
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    let insight:ProgressInsight
+    @InsightState private var byGoal=false
+    private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
+    private func time(_ value:Double)->String {state.minutes(Int(max(0,value.rounded())))}
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text(t("Куда ушло время","Where your time went")).font(.headline)
+                Spacer();ProBadge(palette:palette)
+            }
+            HStack(spacing:6) {
+                segment(t("Занятия","Activities"),false)
+                segment(t("Цели","Goals"),true)
+            }
+            if byGoal {
+                let goals=insight.report.goals.filter{$0.actualMinutes>0 || $0.targetMinutes>0}.sorted{$0.actualMinutes>$1.actualMinutes}
+                Text(t("Факт по каждой цели и текущая норма на выбранный период. Автоучёт входит в факт цели.","Actual time and current target in this period. Automatic time is included in goal totals."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+                if goals.isEmpty { Text(t("Нет целей с учтённым временем.","No goals with logged time.")).foregroundStyle(palette.secondary).font(.callout) }
+                ForEach(Array(goals.prefix(5))) {goal in goalRow(goal)}
+                if goals.count>5 {
+                    ProDisclosure(title:t("Ещё \\(goals.count-5) целей","\\(goals.count-5) more goals"),palette:palette) {
+                        ForEach(Array(goals.dropFirst(5))) {goal in goalRow(goal)}
+                    }
+                }
+            } else if let allocation=insight.allocation {
+                Text(t("Сколько было запланировано и сколько действительно записано по каждому занятию.","Planned and actually recorded time for each activity.")).font(.caption).foregroundStyle(palette.secondary)
+                if allocation.rows.isEmpty {Text(t("Пока нет записей по занятиям.","No activity records yet.")).font(.callout).foregroundStyle(palette.secondary)}
+                ForEach(Array(allocation.rows.prefix(5))) {row in activityRow(row)}
+                if allocation.rows.count>5 {
+                    ProDisclosure(title:t("Ещё \\(allocation.rows.count-5) занятий","\\(allocation.rows.count-5) more activities"),palette:palette) {
+                        ForEach(Array(allocation.rows.dropFirst(5))) { row in activityRow(row) }
+                    }
+                }
+                if allocation.ambiguousMinutes>0 {Text(t("\\(time(allocation.ambiguousMinutes)) пересекаются: не отнесены к отдельному занятию.","\\(time(allocation.ambiguousMinutes)) overlap: not assigned to a single activity.")).font(.caption).foregroundStyle(palette.secondary)}
+                if allocation.unplacedMinutes>0 {Text(t("Ручные записи без точного интервала: \\(time(allocation.unplacedMinutes)).","Records without exact intervals: \\(time(allocation.unplacedMinutes)).")).font(.caption).foregroundStyle(palette.secondary)}
+            }
+            if insight.report.includesPartialDay {Text(t("Текущий день ещё не завершён.","Today is not complete yet.")).font(.caption).foregroundStyle(palette.secondary)}
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
+          .accessibilityIdentifier("progress.pro.allocation")
+    }
+    private func segment(_ title:String,_ goal:Bool)->some View {
+        Button {withAnimation(.focuselle(0.16)){byGoal=goal}} label:{
+            Text(title).font(.system(size:13,weight:.medium)).frame(maxWidth:.infinity).padding(.vertical,8)
+                .foregroundStyle(byGoal==goal ? palette.ink:palette.secondary)
+                .background(byGoal==goal ? palette.elevated:Color.clear,in:RoundedRectangle(cornerRadius:8))
+        }.buttonStyle(.plain)
+    }
+    private func activityRow(_ row:ProActivityAllocation.Row)->some View {
+        let title=row.item.map{state.title($0)} ?? row.title ?? t("Фокус без занятия","Unassigned focus")
+        return rowBody(title,actual:row.actualMinutes,planned:row.plannedMinutes,previous:row.previousMinutes,detail:nil)
+    }
+    private func goalRow(_ goal:ProAnalyticsGoal)->some View {
+        rowBody(goal.title,actual:goal.actualMinutes,planned:goal.targetMinutes,previous:goal.previousActualMinutes,
+                detail:goal.automaticMinutes>0 ? t("Автоучёт: ","Automatic: ")+time(goal.automaticMinutes):nil)
+    }
+    private func rowBody(_ title:String,actual:Double,planned:Double,previous:Double,detail:String?)->some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack(alignment:.firstTextBaseline) {
+                Text(title).font(.system(size:14,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:12)
+                Text(time(actual)).font(.system(size:14,weight:.semibold)).monospacedDigit()
+            }
+            GeometryReader { proxy in
+                let maxValue=max(1,actual,planned)
+                ZStack(alignment:.leading) {
+                    Capsule().fill(palette.elevated)
+                    if planned>0 {Capsule().fill(palette.secondary.opacity(0.22)).frame(width:proxy.size.width*planned/maxValue)}
+                    if actual>0 {Capsule().fill(palette.ink.opacity(0.80)).frame(width:proxy.size.width*actual/maxValue)}
+                }
+            }.frame(height:5)
+            HStack(alignment:.top,spacing:5) {
+                Text(planned>0 ? t(byGoal ? "Норма: ":"План: ",byGoal ? "Target: ":"Plan: ")+time(planned):t("Вне плана","Not planned"))
+                Spacer(minLength:4)
+                if previous>0 && !insight.report.includesPartialDay {
+                    Text((actual>=previous ? "+":"−")+time(abs(actual-previous))+t(" к пред. периоду"," vs previous"))
+                }
+            }.font(.caption).foregroundStyle(palette.secondary)
+            if let detail {Text(detail).font(.caption).foregroundStyle(palette.secondary)}
+        }.padding(.vertical,4)
     }
 }

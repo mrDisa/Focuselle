@@ -39,6 +39,18 @@ import SwiftUI
         precondition(ProTimeReview.make(day:day,now:now,usage:raw,book:manual,sessions:sessions,automatic:automatic,goals:[goal]).hasUntimedRecords)
         precondition(ProTimeReview.make(day:day,now:now,usage:raw,book:book,sessions:sessions,automatic:automatic,goals:[goal],excluded:[premiere]).groups.allSatisfy{$0.id != premiere})
         print("PASS exact intervals, no double credit across app overlap, automatic goals, explicit timer and recorded history, unplaced warning")
+        let attentionSession=FocusSession(id:"attention-fixture",startedAt:at(9),endedAt:at(10,30),focusSeconds:5400,status:"completed",localDay:LocalDay.string(day),timeZoneID:cal.timeZone.identifier,focusSpans:[.init(start:at(9),end:at(10,30))])
+        let period=DateInterval(start:at(8),end:at(12))
+        let attention=ProAttentionInsight.make(range:period,usage:raw,sessions:[attentionSession],categories:[chrome:.distracting])
+        precondition(attention.focusSeconds==5400 && attention.observedSeconds==4500 && attention.distractingSeconds==1800)
+        precondition(ProAttentionInsight.make(range:period,usage:raw,sessions:[attentionSession],categories:[:]).distractingSeconds==0)
+        precondition(ProAttentionInsight.make(range:period,usage:raw,sessions:[attentionSession],categories:[chrome:.distracting],excluded:[chrome]).distractingSeconds==0)
+        var allocationBook=book
+        allocationBook.activityPlans=[ActivityPlan(item:item,day:LocalDay.string(day),startMinute:9*60)]
+        let allocation=ProAnalytics.activityAllocation(dayBook:allocationBook,goals:[goal,english],sessions:sessions,endingAt:day,dayCount:1,currentDate:now)
+        precondition(allocation.totalMinutes==25 && allocation.rows.first(where:{$0.id==item.id})?.actualMinutes==15 && allocation.rows.first(where:{$0.id==item.id})?.plannedMinutes==15)
+        print("PASS real activity allocation, planned vs recorded, explicit labels, unknown and conflicting foreground coverage")
+
         let database=try FocusStore(url:temp.appendingPathComponent("raw.sqlite"))
         try database.appendProUsage([.init(bundleID:premiere,start:at(8),end:at(8,1)),.init(bundleID:premiere,start:at(8,1),end:at(8,2)),.init(bundleID:chrome,start:at(8,1),end:at(8,3))],now:now)
         let merged=try database.proUsage(on:day,now:now)
