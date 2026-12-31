@@ -1498,6 +1498,23 @@ struct PlannerCalendarScrollBridge:NSViewRepresentable {
             clip.scroll(to:NSPoint(x:clip.bounds.minX,y:y))
             scroll.reflectScrolledClipView(clip)
             appliedRequest=request
+            let applied=request
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.28){[weak self,weak scroll] in
+                guard let self,let scroll,self.request==applied,self.appliedRequest==applied,
+                      let document=scroll.documentView else{return}
+                let clip=scroll.contentView,viewport=clip.bounds.height,extent=document.bounds.height
+                guard viewport>0,extent>viewport+1,offset>1 else{return}
+                let observed=document.isFlipped ? clip.bounds.minY-document.bounds.minY :
+                    document.bounds.maxY-clip.bounds.maxY
+                // The transition can restore the top. Do not disturb a
+                // nonzero user scroll position.
+                guard abs(observed)<1 else{return}
+                let corrected=min(max(0,extent-viewport),max(0,CGFloat(hour)*self.hourHeight))
+                let y=document.isFlipped ? document.bounds.minY+corrected :
+                    document.bounds.maxY-viewport-corrected
+                clip.scroll(to:NSPoint(x:clip.bounds.minX,y:y))
+                scroll.reflectScrolledClipView(clip)
+            }
         }
         private func retryLayout() {
             guard hour != nil,appliedRequest != request,retries<5 else{return}
@@ -1521,6 +1538,10 @@ private struct PlannerCalendarTimeline: View {
     let onRemove:(ActivityPlan,Date)->Void
     let onDropPlan:(ActivityPlan,Date,Int)->Bool
     var proPreview:ProWorkspacePlan? = nil
+    var previewPage:ProPage? = nil
+    var locateMinute:Int? = nil
+    var locateRevision:Int = 0
+    var previewVisible:Bool = false
     private struct DragPreview:Equatable {
         let planID:String
         let dayIndex:Int
@@ -1605,14 +1626,28 @@ private struct PlannerCalendarTimeline: View {
         }.frame(minHeight:120,maxHeight:.infinity)
     }
 
+    private var previewTarget:Int? {
+        guard let draft=proPreview,LocalDay.string(draft.date)==LocalDay.string(selected),
+              draft.proposal.errors.isEmpty else{return nil}
+        return draft.proposal.blocks.first(where:{block in
+            guard block.kind=="activity" else{return false}
+            let prior=block.candidateID.flatMap{draft.sources[$0]?.previousStart}
+            return prior != block.startMinute
+        })?.startMinute ?? draft.proposal.blocks.first?.startMinute
+    }
     private var scrollRequest:String {
-        dates.map{LocalDay.string($0)}.joined(separator:"|")+"|"+String(selected.timeIntervalSince1970)+"|"+(state.highlightedPlanID ?? "")
+        let base=dates.map{LocalDay.string($0)}.joined(separator:"|")+"|"+LocalDay.string(selected)+"|"+(state.highlightedPlanID ?? "")
+        // Refresh on panel/target/explicit selection, not timer ticks.
+        return base+"|"+(previewPage?.rawValue ?? "")+"|"+String(previewTarget ?? -1)+"|"+String(locateRevision)+"|"+String(previewVisible)
     }
     private func scrollHour(plans:[ActivityPlan])->Int {
+        if let locateMinute {return PlannerCalendarGeometry.previewHour(minute:locateMinute)}
+        if let previewTarget {return PlannerCalendarGeometry.previewHour(minute:previewTarget)}
         if let id=state.highlightedPlanID,let start=plans.first(where:{$0.id==id})?.startMinute {
-            return max(0,min(22,start/60-1))
+            return PlannerCalendarGeometry.previewHour(minute:start)
         }
-        return PlannerCalendarGeometry.initialHour(selected:selected,now:now,starts:plans.compactMap(\.startMinute))
+        let starts=plans.compactMap(\.startMinute)
+        return PlannerCalendarGeometry.initialHour(selected:selected,now:now,starts:starts)
     }
 
     private func dayHead(_ date:Date,plans:[ActivityPlan])->some View {
@@ -1675,7 +1710,7 @@ private struct PlannerCalendarTimeline: View {
                         .fill(palette.accent.opacity(0.08))
                         .overlay(alignment:.leading) {
                             HStack(spacing:5) {
-                                Image(systemName:"plus").font(.system(size:10,weight:.semibold))
+                                Image(systemName:block.candidateID.flatMap{preview.sources[$0]?.previousStart} != nil ? "arrow.right" : "plus").font(.system(size:10,weight:.semibold))
                                 Text(label).font(.system(size:11,weight:.medium)).lineLimit(1)
                                 Spacer(minLength:0)
                                 if h>=24 {Text(state.language=="ru" ? "Предложение" : "Proposed").font(.system(size:10)).foregroundStyle(palette.secondary)}
@@ -1926,6 +1961,9 @@ struct ActivityPlannerView: View {
     @DayState private var calendarMode: PlannerCalendarMode
     @DayState private var showUnscheduled = false
     @DayState private var proDraft:ProWorkspacePlan?
+    @DayState private var compactPreviewGrid=false
+    @DayState private var locateMinute:Int?
+    @DayState private var locateRevision=0
     @DayState private var reviewRoute: EveningReviewRoute?
     private struct CalendarNotice:Identifiable,Equatable {
         let id=UUID();let text:String
@@ -1994,11 +2032,11 @@ struct ActivityPlannerView: View {
         }
         .onAppear {consumeCreateRequest()}
         .onChange(of:state.proSheet) { _,page in
-            proDraft=nil
+            proDraft=nil;compactPreviewGrid=false;locateMinute=nil;locateRevision += 1
             if page?.belongsToCalendar == true { calendarMode = .day }
         }
         .onChange(of:state.plannerDate) { _,date in
-            proDraft=nil
+            proDraft=nil;locateMinute=nil;locateRevision += 1
             if LocalDay.string(date) < LocalDay.string(.now), state.proSheet?.belongsToCalendar == true {state.proSheet=nil}
         }
         .onChange(of:state.plannerCreateRequested){_, requested in
@@ -2133,27 +2171,60 @@ struct ActivityPlannerView: View {
             GeometryReader { available in
                 let page = state.hasPro && !agenda.past && state.proSheet?.belongsToCalendar == true ? state.proSheet : nil
                 let split = page != nil && available.size.width >= 880
-                HStack(alignment:.top,spacing:12) {
-                    if page == nil || split {
-                        calendarGrid(dates:dates,now:now,gridKey:gridKey)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                VStack(spacing:8) {
+                    if let page,!split,page != .templates {
+                        HStack(spacing:6) {
+                            Text(state.language=="ru" ? "Предпросмотр":"Preview").font(.caption).foregroundStyle(palette.secondary)
+                            Spacer()
+                            Button {
+                                compactPreviewGrid=false
+                            } label:{Label(state.language=="ru" ? "Список":"List",systemImage:"list.bullet")}
+                                .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:!compactPreviewGrid,minimumHeight:30,compact:true))
+                            Button {
+                                compactPreviewGrid=true;locateRevision += 1
+                            } label:{Label(state.language=="ru" ? "Календарь":"Calendar",systemImage:"calendar")}
+                                .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:compactPreviewGrid,minimumHeight:30,compact:true))
+                        }
                     }
-                    if let page {
-                        CalendarProTools(state:state,palette:palette,page:page,compact:!split,onPreview:{ draft in
-                            if let draft, state.proSheet==page,
-                               draft.input.workspaceGeneration==state.proWorkspaceGeneration,
-                               LocalDay.string(draft.date)==LocalDay.string(state.plannerDate) {
-                                proDraft=draft
-                            } else if state.proSheet==page {proDraft=nil}
-                        })
-                            .frame(width:split ? min(420,available.size.width*0.43) : nil)
-                            .transition(.opacity.combined(with:.offset(x:reduceMotion ? 0 : 8)))
+                    if let page,split {
+                        HStack(alignment:.top,spacing:12) {
+                            calendarGrid(dates:dates,now:now,gridKey:gridKey)
+                            proTools(page:page,compact:false).frame(width:min(420,available.size.width*0.43))
+                        }
+                    } else if let page {
+                        ZStack {
+                            if page != .templates {
+                                calendarGrid(dates:dates,now:now,gridKey:gridKey)
+                                    .opacity(compactPreviewGrid ? 1:0).allowsHitTesting(compactPreviewGrid)
+                                    .accessibilityHidden(!compactPreviewGrid)
+                            }
+                            proTools(page:page,compact:true)
+                                .opacity(compactPreviewGrid && page != .templates ? 0:1)
+                                .allowsHitTesting(!compactPreviewGrid || page == .templates)
+                                .accessibilityHidden(compactPreviewGrid && page != .templates)
+                        }
+                    } else {
+                        calendarGrid(dates:dates,now:now,gridKey:gridKey)
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                  .animation(reduceMotion ? nil:.focuselle(0.20),value:state.proSheet)
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
+    private func proTools(page:ProPage,compact:Bool)->some View {
+        CalendarProTools(state:state,palette:palette,page:page,compact:compact,onPreview:{ draft in
+            if let draft,state.proSheet==page,
+               draft.input.workspaceGeneration==state.proWorkspaceGeneration,
+               LocalDay.string(draft.date)==LocalDay.string(state.plannerDate) {
+                if proDraft?.proposal.blocks != draft.proposal.blocks {locateMinute=nil}
+                proDraft=draft
+            } else if state.proSheet==page {proDraft=nil;locateMinute=nil}
+        },onLocate:{minute in
+            locateMinute=minute;locateRevision += 1
+            if compact {compactPreviewGrid=true}
+        })
+    }
+
     // Keep creation, intelligent tools and shelf in the same toolbar. The
     // calendar does not lose a row of vertical space when Pro is enabled.
     private func calendarTools(past:Bool)->some View {
@@ -2196,7 +2267,8 @@ struct ActivityPlannerView: View {
                     onOpen:openCalendarEvent,onMove:{p,d in state.plannerDate=d;moving=p},
                     onRecord:{p,d in state.plannerDate=d;recording=p},
                     onRemove:{p,d in state.plannerDate=d;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=p},onDropPlan:dropCalendarPlan,
-                    proPreview:state.hasPro && state.proSheet?.belongsToCalendar == true ? proDraft : nil)
+                    proPreview:state.hasPro && state.proSheet?.belongsToCalendar == true ? proDraft : nil,
+                    previewPage:state.proSheet,locateMinute:locateMinute,locateRevision:locateRevision,previewVisible:compactPreviewGrid)
             }
         }.id(gridKey).transition(.opacity)
             .animation(reduceMotion ? nil:.focuselle(0.18),value:gridKey)

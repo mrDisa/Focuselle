@@ -132,6 +132,8 @@ import SwiftUI
         })
         state.plannerDate = date(2)
         try await show(.templates,state,output)
+        try await useTemplateInCalendar(state,output,template:template)
+
         precondition(state.day.plans(on:date(2)).count == 4)
         let start = date(3)
         let preview = try ProTemplates.preview(state.proTemplateInput(template,start:start,weeks:2))
@@ -222,10 +224,105 @@ import SwiftUI
             guard let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) else {throw CocoaError(.fileWriteUnknown)}
             host.cacheDisplay(in:host.bounds,to:bitmap)
             try bitmap.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-pro.png"))
+            if width==1140 {
+                try await Task.sleep(for:.milliseconds(400))
+                verifyCalendarViewport(host,state:state,adaptive:false)
+            }
+            state.proSheet=nil
+            try await Task.sleep(for:.milliseconds(250))
+            PlanNavigationTests.click(window,at:NSPoint(x:CGFloat(width)-153,y:760-35))
+            try await Task.sleep(for:.milliseconds(850))
+            precondition(state.proSheet == .adapt)
+            if width==1140 {
+                verifyCalendarViewport(host,state:state,adaptive:true)
+                let first=NativeProPlanning.movablePlans(book:state.day,date:state.plannerDate,now:Date())
+                    .sorted{($0.startMinute ?? 1440)<($1.startMinute ?? 1440)}.first!
+                PlanNavigationTests.click(window,at:NSPoint(x:731,y:760-353))
+                try await Task.sleep(for:.milliseconds(650))
+                verifyCalendarViewport(host,state:state,adaptive:true,moveIDs:[first.id])
+            }
+            else {
+                // Compact preview toggle reveals the retained calendar.
+                PlanNavigationTests.click(window,at:NSPoint(x:CGFloat(width)-80,y:760-169))
+                try await Task.sleep(for:.milliseconds(500))
+                verifyCalendarViewport(host,state:state,adaptive:true)
+            }
+            host.layoutSubtreeIfNeeded()
+            guard let adapt=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:adapt)
+            try adapt.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-adapt.png"))
+            precondition(state.day.plans(on:state.plannerDate)==original,"Adaptive preview is read-only")
             state.proSheet=nil
             try await Task.sleep(for:.milliseconds(200))
             precondition(state.screen == .planner)
         }
+    }
+    static func bridge(in view:NSView)->PlannerCalendarScrollBridge.Probe? {
+        if let probe=view as? PlannerCalendarScrollBridge.Probe{return probe}
+        for child in view.subviews {if let found=bridge(in:child){return found}}
+        return nil
+    }
+    static func verifyCalendarViewport(_ host:NSView,state:AppState,adaptive:Bool,moveIDs:Set<String>=[]) {
+        guard let probe=bridge(in:host),let scroll=probe.enclosingScrollView,let document=scroll.documentView,
+            let draft=try? state.buildProPlan(date:state.plannerDate,budget:nil,energy:nil,adaptive:adaptive,moveIDs:moveIDs),
+            let block=draft.proposal.blocks.first else {preconditionFailure("Missing preview or native calendar bridge")}
+        let rect=scroll.documentVisibleRect
+        let offset=document.isFlipped ? rect.minY-document.bounds.minY:document.bounds.maxY-rect.maxY
+        let position=52+CGFloat(block.startMinute)*64/60
+        print("preview viewport: adaptive=\(adaptive) offset=\(offset) block=\(block.startMinute) height=\(rect.height)")
+        fflush(stdout)
+        precondition(offset>0 && offset<=position && position<=offset+rect.height,"Preview must show proposed time, not midnight")
+    }
+    static func renderBitmap(_ host:NSView,at url:URL) throws -> NSBitmapImageRep {
+        host.layoutSubtreeIfNeeded()
+        guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+        host.cacheDisplay(in:host.bounds,to:image)
+        try image.representation(using:.png,properties:[:])!.write(to:url)
+        return image
+    }
+
+    // Exercise the real inline template panel, not the legacy Pro hub, using the
+    // dark-theme primary action in the rendered view. No visible user windows touched.
+    static func primaryButtonY(_ image:NSBitmapImageRep,height:CGFloat,width:CGFloat)->CGFloat? {
+        let scale=CGFloat(image.pixelsHigh)/height
+        var hits:[Int]=[]
+        for y in 110..<Int(height-5) {
+            let pixels=[0.11,0.85].allSatisfy{fraction in
+                guard let c=image.colorAt(x:Int(width*fraction*scale),y:Int(CGFloat(y)*scale))?.usingColorSpace(.deviceRGB) else{return false}
+                return c.redComponent>0.94 && c.greenComponent>0.94 && c.blueComponent>0.94
+            }
+            if pixels {hits.append(y)}
+        }
+        let groups=hits.reduce(into:[[Int]]()){out,y in
+            if let last=out.last?.last,last==y-1{out[out.count-1].append(y)}else{out.append([y])}
+        }
+        guard let first=groups.first(where:{$0.count>=8}) else{return nil}
+        return height-CGFloat(first[first.count/2])
+    }
+    static func useTemplateInCalendar(_ state:AppState,_ output:URL,template:ProTemplates.Template) async throws {
+        state.openPro(.templates)
+        let size=CGSize(width:420,height:810), palette=FocusPalette(phase:.focus,dark:true)
+        let original=state.day.plans(on:state.plannerDate)
+        let date=state.plannerDate
+        let host=NSHostingView(rootView:CalendarProTools(state:state,palette:palette,page:.templates,compact:true)
+            .environment(\.colorScheme,.dark).frame(width:size.width,height:size.height))
+        let window=NSWindow(contentRect:CGRect(origin:CGPoint(x:-5000,y:-5000),size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.appearance=NSAppearance(named:.darkAqua);window.contentView=host;window.orderFront(nil)
+        defer {window.orderOut(nil)}
+        try await Task.sleep(for:.milliseconds(400))
+        let first=try renderBitmap(host,at:output.appendingPathComponent("templates-inline-list.png"))
+        guard let y=primaryButtonY(first,height:size.height,width:size.width) else {preconditionFailure("Missing use template button")}
+        PlanNavigationTests.click(window,at:NSPoint(x:130,y:y))
+        try await Task.sleep(for:.milliseconds(450))
+        precondition(state.day.plans(on:date)==original)
+        let second=try renderBitmap(host,at:output.appendingPathComponent("templates-inline-preview.png"))
+        guard let apply=primaryButtonY(second,height:size.height,width:size.width) else {preconditionFailure("Missing add template button")}
+        print("template use y=\(y), apply y=\(apply)")
+        fflush(stdout)
+        PlanNavigationTests.click(window,at:NSPoint(x:130,y:apply))
+        try await Task.sleep(for:.milliseconds(450))
+        precondition(state.day.plans(on:date).count==original.count+template.items.count,"Template must apply exactly the previewed items")
+        precondition(state.proSheet==nil)
     }
     static func renderInlineScreens(_ state:AppState,_ output:URL) async throws {
         for page in [Screen.home,.activity,.focus] {
@@ -266,27 +363,12 @@ import SwiftUI
                 window.orderFront(nil)
                 defer { window.orderOut(nil) }
                 try await Task.sleep(for:.milliseconds(280))
-                if page == .templates {
-                    PlanNavigationTests.click(window, at:NSPoint(x:80,y:820-360))
-                    try await Task.sleep(for:.milliseconds(220))
-                }
                 host.layoutSubtreeIfNeeded()
                 let path = [page.rawValue,String(width),dark ? "dark" : "light"].joined(separator:"-") + ".png"
                 guard let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) else { throw CocoaError(.fileWriteUnknown) }
                 host.cacheDisplay(in:host.bounds,to:image)
                 try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(path))
-                if dark && width == 390 && page == .templates {
-                    // Locate the trailing primary button on the black test sheet.
-                    let x = page == .templates ? 48 : 34
-                    let scale = CGFloat(image.pixelsHigh) / size.height
-                    let row = (440..<800).last { y in
-                        guard let color = image.colorAt(x:Int(CGFloat(x)*scale),y:Int(CGFloat(y)*scale))?.usingColorSpace(.deviceRGB) else { return false }
-                        return color.redComponent > 0.94 && color.greenComponent > 0.94
-                    }
-                    guard let row else { preconditionFailure("Missing Apply button: " + path) }
-                    PlanNavigationTests.click(window, at:NSPoint(x:78,y:820-row+14))
-                    try await Task.sleep(for:.milliseconds(250))
-                }
+
             }
         }
     }

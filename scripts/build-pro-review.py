@@ -145,7 +145,14 @@ private final class ProReviewRejectNetwork: URLProtocol {
         }
         book.activityPlans?.append(ActivityPlan(item:study,day:LocalDay.string(today)))
         book.activityPlans?.append(ActivityPlan(item:bible,day:LocalDay.string(today)))
+        let routineDay=cal.date(byAdding:.day,value:2,to:today)!
+        let routineKey=LocalDay.string(routineDay)
+        book.activityPlans?.append(contentsOf:[
+            ActivityPlan(item:montage,day:routineKey,startMinute:10*60),
+            ActivityPlan(item:study,day:routineKey,startMinute:12*60),
+            ActivityPlan(item:bible,day:routineKey,startMinute:13*60)])
         guard state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration) else{return}
+        if isProReview {try? state.saveProTemplate(name:"Рабочий день",date:routineDay,workspace:state.proWorkspaceGeneration)}
         state.syncAccountNow()
         for _ in 0..<120 {
             if state.accountSyncStatus == .synced {break}

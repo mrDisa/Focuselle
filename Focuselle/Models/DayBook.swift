@@ -1057,6 +1057,12 @@ enum PlannerCalendarGeometry {
         return max(0,min(22,minute/60-1))
     }
 
+    /// A preview has its own destination, even when the ordinary calendar
+    /// opens on the current hour or the first event of the day.
+    static func previewHour(minute:Int)->Int {
+        max(0,min(22,max(0,min(1439,minute))/60-1))
+    }
+
     static func destinationMinute(y: CGFloat, hourHeight: CGFloat) -> Int {
         guard y.isFinite,y>=0,hourHeight.isFinite,hourHeight>0 else {return -1}
         let minute=Int(floor(max(0,min(1440,y/hourHeight*60))/15))*15
