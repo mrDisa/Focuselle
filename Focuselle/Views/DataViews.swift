@@ -1554,6 +1554,9 @@ private struct RecordedTimeCard: View {
                         }
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                     .accessibilityIdentifier("progress.recordedTime")
+                    if state.hasPro {
+                        AdvancedPlanningInsightsCard(state:state,palette:palette)
+                    }
                     if state.hasPro && range.count <= 366 {
                         VStack(alignment:.leading,spacing:12) {
                             HStack {

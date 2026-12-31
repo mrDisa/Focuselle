@@ -92,7 +92,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
         _=state.updateProGoalPreference(.init(id:edit.id,priority:3,deadlineDay:deadline))
         _=state.updateProGoalPreference(.init(id:english.id,priority:2))
         _=state.updateProGoalPreference(.init(id:reading.id,priority:1))
-        let montage=Pastime(id:"review-montage",category:"work",minutes:60,energy:1,resource:"screen",name:"Монтаж ролика")
+        let montage=Pastime(id:"review-montage",category:"work",minutes:30,energy:1,resource:"screen",name:"Монтаж ролика")
         let study=Pastime(id:"review-english",category:"learn",minutes:45,energy:1,resource:"screen",name:"Разобрать английский")
         let meeting=Pastime(id:"review-meeting",category:"social",minutes:60,energy:1,resource:"none",name:"Встреча")
         let bible=Pastime(id:"review-reading",category:"learn",minutes:20,energy:0,resource:"paper",name:"Чтение книги")
@@ -103,23 +103,82 @@ private final class ProReviewRejectNetwork: URLProtocol {
         book.goalAssignments=[montage.id:edit.id,study.id:english.id,bible.id:reading.id]
         book.activityPlans=[ActivityPlan(item:meeting,day:deadline,startMinute:11*60),
                             ActivityPlan(item:montage,day:deadline),ActivityPlan(item:study,day:deadline)]
-        for offset in 1...4 {
+        // A linked history is necessary to demonstrate advanced estimates;
+        // it is generated exclusively in this isolated fake account.
+        for offset in 1...14 where offset != 5 && offset != 12 {
             let previous=cal.date(byAdding:.day,value:-offset,to:today)!
+            let dayKey=LocalDay.string(previous)
             let start=cal.date(bySettingHour:9,minute:0,second:0,of:previous)!
-            let end=start.addingTimeInterval(Double((45+offset*5)*60))
-            var plannedMontage=montage;plannedMontage.minutes=30
-            let plan=ActivityPlan(item:plannedMontage,day:LocalDay.string(previous),startMinute:9*60,completedAt:end)
+            let end=start.addingTimeInterval(Double((45+(offset%5)*5)*60))
+            let plan=ActivityPlan(item:montage,day:dayKey,startMinute:9*60,completedAt:end)
             book.activityPlans?.append(plan)
             book.history.append(DayEntry(item:montage,start:start,end:end,goalID:edit.id,planID:plan.id))
-            let readingStart=cal.date(bySettingHour:13,minute:0,second:0,of:previous)!
-            let readingEnd=readingStart.addingTimeInterval(20*60)
-            let readingPlan=ActivityPlan(item:bible,day:LocalDay.string(previous),startMinute:13*60,completedAt:readingEnd)
-            book.activityPlans?.append(readingPlan)
-            book.history.append(DayEntry(item:bible,start:readingStart,end:readingEnd,goalID:reading.id,planID:readingPlan.id))
+            let studyStart=cal.date(bySettingHour:11,minute:30,second:0,of:previous)!
+            let studyEnd=studyStart.addingTimeInterval(Double((25+(offset%3)*5)*60))
+            let studyPlan=ActivityPlan(item:study,day:dayKey,startMinute:11*60+30,completedAt:studyEnd)
+            book.activityPlans?.append(studyPlan)
+            book.history.append(DayEntry(item:study,start:studyStart,end:studyEnd,goalID:english.id,planID:studyPlan.id))
+            if offset%4 != 0 {
+                let readingStart=cal.date(bySettingHour:13,minute:0,second:0,of:previous)!
+                let readingEnd=readingStart.addingTimeInterval(20*60)
+                let readingPlan=ActivityPlan(item:bible,day:dayKey,startMinute:13*60,completedAt:readingEnd)
+                book.activityPlans?.append(readingPlan)
+                book.history.append(DayEntry(item:bible,start:readingStart,end:readingEnd,goalID:reading.id,planID:readingPlan.id))
+                book.toggleHabitCheck(bible.id,on:previous)
+            }
         }
+        let now=Date()
+        let currentMinute=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
+        if currentMinute>=100 {
+            let start=today.addingTimeInterval(Double((currentMinute-95)*60))
+            let end=start.addingTimeInterval(50*60)
+            let plan=ActivityPlan(item:montage,day:LocalDay.string(today),startMinute:currentMinute-95,completedAt:end)
+            book.activityPlans?.append(plan)
+            book.history.append(DayEntry(item:montage,start:start,end:end,goalID:edit.id,planID:plan.id))
+            let studyStart=end.addingTimeInterval(10*60),studyEnd=studyStart.addingTimeInterval(20*60)
+            book.history.append(DayEntry(item:study,start:studyStart,end:studyEnd,goalID:english.id))
+        }
+        book.dayEndMinutes=23*60
+        let upcoming=((currentMinute+29)/15)*15
+        if upcoming+60<book.dayEndMinutes {
+            book.activityPlans?.append(ActivityPlan(item:meeting,day:LocalDay.string(today),startMinute:upcoming))
+        }
+        book.activityPlans?.append(ActivityPlan(item:study,day:LocalDay.string(today)))
+        book.activityPlans?.append(ActivityPlan(item:bible,day:LocalDay.string(today)))
         guard state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration) else{return}
+        state.syncAccountNow()
+        for _ in 0..<120 {
+            if state.accountSyncStatus == .synced {break}
+            try? await Task.sleep(for:.milliseconds(50))
+        }
+        // Seed focus records only into the isolated in-process mock server.
+        if let mockSession=state.account.session {
+            let key="Bearer "+mockSession.token
+            var records=AccountSyncMock.rows[key] ?? [:]
+            for offset in 1...14 where offset%3 != 0 {
+                let previous=cal.date(byAdding:.day,value:-offset,to:today)!
+                let start=cal.date(bySettingHour:16,minute:0,second:0,of:previous)!
+                let duration=Double((25+(offset%3)*5)*60)
+                let end=start.addingTimeInterval(duration)
+                let session=FocusSession(id:UUID().uuidString,taskTitle:"Работа над проектом",startedAt:start,endedAt:end,
+                    focusSeconds:duration,status:"completed",localDay:LocalDay.string(previous),timeZoneID:TimeZone.current.identifier,
+                    goalID:edit.id,goalTitle:edit.title,focusSpans:[FocusSpan(start:start,end:end)])
+                if let payload=try? SyncCodec.encode(session) {
+                    let record=SyncRecord(kind:.session,id:session.id,payload:payload,revision:1)
+                    records[record.key]=record
+                }
+            }
+            AccountSyncMock.rows[key]=records
+            state.syncAccountNow()
+            for _ in 0..<120 {
+                if state.sessions.count>=9 && state.accountSyncStatus == .synced {break}
+                try? await Task.sleep(for:.milliseconds(50))
+            }
+        }
     }
-    state.screen = .home
+    state.screen = .activity
+    state.progressSection = .activities
+    state.selectReportPeriod(.sevenDays)
     state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)

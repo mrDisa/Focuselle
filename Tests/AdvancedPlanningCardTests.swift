@@ -36,9 +36,10 @@ import SwiftUI
         state.progressSection = .activities
         let goal = PersonalGoal(title:"Английский",period:.week,targetMinutes:180)
         precondition(state.saveGoal(goal))
-        let item = Pastime(id:"fixture.read",category:"study",minutes:30,energy:1,resource:"none",name:"Чтение")
+        let item = Pastime(id:"fixture-read",category:"study",minutes:30,energy:1,resource:"none",name:"Чтение")
         var book = state.day
         book.activityPlans = []
+        book.own = [item]
         let today = Calendar.current.startOfDay(for:Date())
         for (i,n) in [45,42,50,43,41,46].enumerated() {
             let date = Calendar.current.date(byAdding:.day,value:-(i%3+1+7*(i/3)),to:today)!
@@ -47,13 +48,54 @@ import SwiftUI
             book.history.append(DayEntry(item:item,start:date,end:date,goalID:goal.id,planID:plan.id,loggedMinutes:n))
         }
         try await render(state,output,"empty",false)
-        state.day = book
+        precondition(state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration))
+        state.syncAccountNow()
+        try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
+        // Account sync may canonicalize storage ordering; compare records,
+        // not arbitrary array order.
+        let baselinePlans=state.day.activityPlans?.sorted{$0.id<$1.id}
+        let baselineHistory=try SyncCodec.encode(state.day.history.sorted{$0.id<$1.id})
         for dark in [false,true] {
             state.proSheet = nil
             try await render(state,output,dark ? "dark" : "light",dark)
-            precondition(state.proSheet == .plan && state.day.activityPlans == book.activityPlans && state.day.history.count == 6)
+            let history=try SyncCodec.encode(state.day.history.sorted{$0.id<$1.id})
+            precondition(state.proSheet == .plan && state.day.activityPlans?.sorted{$0.id<$1.id} == baselinePlans && history==baselineHistory,
+                "Routing must not edit persisted records")
         }
-        print("PASS AppKit card, empty, light, dark, smart plan click, unchanged calendar")
+        state.screen = .activity
+        state.progressSection = .activities
+        state.selectReportPeriod(.sevenDays)
+        try await renderProgress(state,output)
+        let estimate=AdvancedPlanningInsights.make(book:state.day,sessions:state.sessions,goals:state.goals,
+            activity:state.goalActivity,now:Date()).estimate!
+        let expected=state.durationCandidate(for:estimate)!
+        let scope=state.proWorkspaceGeneration
+        precondition(!state.acceptDurationEstimate(estimate,expected:expected,workspace:UUID()))
+        precondition(state.acceptDurationEstimate(estimate,expected:expected,workspace:scope))
+        precondition(state.day.own.first?.minutes==estimate.suggested)
+        let adoptedHistory=try SyncCodec.encode(state.day.history.sorted{$0.id<$1.id})
+        precondition(state.day.activityPlans?.sorted{$0.id<$1.id}==baselinePlans && adoptedHistory==baselineHistory)
+        precondition(!state.acceptDurationEstimate(estimate,expected:expected,workspace:scope))
+        PlanMock.status = .free
+        await state.refreshProEntitlement(force:true)
+        precondition(!state.hasPro && !state.acceptDurationEstimate(estimate,expected:expected,workspace:scope))
+        print("PASS AppKit card, empty, light, dark, smart plan click, exact future shelf duration adoption, unchanged calendar, Free gate")
+    }
+
+    static func renderProgress(_ state:AppState,_ folder:URL) async throws {
+        for dark in [false,true] {
+            let size=CGSize(width:1020,height:840)
+            let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+            let view=NSHostingView(rootView:WorkspaceView(state:state)
+                .environment(\.colorScheme,dark ? .dark : .light).frame(width:size.width,height:size.height))
+            window.contentView=view
+            window.orderFront(nil)
+            try await Task.sleep(for:.milliseconds(750))
+            try capture(view,folder.appendingPathComponent("integrated-"+(dark ? "dark" : "light")+".png"))
+            precondition(window.attachedSheet==nil)
+            window.orderOut(nil)
+        }
     }
 
     static func render(_ state:AppState,_ folder:URL,_ scenario:String,_ dark:Bool) async throws {
@@ -72,8 +114,15 @@ import SwiftUI
         try await Task.sleep(for:.milliseconds(200))
         try capture(host,folder.appendingPathComponent("advanced-"+scenario+".png"))
         if scenario != "empty" {
-            PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:48))
-            try await Task.sleep(for:.milliseconds(250))
+            // The CTA is the last control, with 18pt card padding and 12pt
+            // outer padding. Use the actual window coordinate and give the
+            // newly contextual route time to publish.
+            PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:46))
+            try await Task.sleep(for:.milliseconds(400))
+            if state.proSheet != .plan {
+                PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:60))
+                try await Task.sleep(for:.milliseconds(300))
+            }
         }
         window.orderOut(nil)
     }

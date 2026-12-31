@@ -9,6 +9,7 @@ struct AdvancedPlanningInsightsCard: View {
     @InsightState private var result: AdvancedPlanningInsights?
     @InsightState private var generation: UUID?
     @InsightState private var refresh = 0
+    @InsightState private var durationNotice = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func t(_ ru:String,_ en:String) -> String { state.language == "ru" ? ru : en }
@@ -25,8 +26,7 @@ struct AdvancedPlanningInsightsCard: View {
                     Image(systemName:"scope")
                     Text(t("Точнее планировать","Plan more accurately")).font(.headline)
                     Spacer(minLength:0)
-                    Text("PRO").font(.system(size:10,weight:.semibold)).padding(.horizontal,7).padding(.vertical,4)
-                        .background(palette.selected,in:Capsule())
+                    ProBadge(palette:palette)
                 }
                 if let result, generation == state.proWorkspaceGeneration {
                     if let estimate = result.estimate { estimateRow(estimate) }
@@ -41,6 +41,7 @@ struct AdvancedPlanningInsightsCard: View {
                     } else {
                         Button {
                             guard state.hasPro, generation == state.proWorkspaceGeneration else { return }
+                            state.plannerDate = .now
                             state.openPro(.plan)
                         } label: {
                             HStack {
@@ -54,10 +55,14 @@ struct AdvancedPlanningInsightsCard: View {
                 } else {
                     Text(t("Проверяем записи…","Checking records…")).font(.callout).foregroundStyle(palette.secondary)
                 }
+                if !durationNotice.isEmpty {
+                    Text(durationNotice).font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }
             }
             .fixedSize(horizontal:false,vertical:true)
             .foregroundStyle(palette.ink).padding(18).frame(maxWidth:.infinity,alignment:.leading)
             .workspacePanel(palette,radius:18)
+            .onChange(of:state.proWorkspaceGeneration) { _,_ in durationNotice="" }
             .onReceive(state.$day.dropFirst()) { _ in refresh += 1 }
             .onReceive(state.$sessions.dropFirst()) { _ in refresh += 1 }
             .onReceive(state.$goals.dropFirst()) { _ in refresh += 1 }
@@ -92,6 +97,17 @@ struct AdvancedPlanningInsightsCard: View {
                  value.error < 0 ? t("Обычно хватает на \(difference) меньше, чем в плане.","Typically takes \(difference) less than planned.") :
                  t("Обычно время совпадает с планом.","Usually matches the plan."))
                 .font(.callout)
+            if let current=state.durationCandidate(for:value) {
+                Button(t("Использовать \(value.suggested) мин для новых занятий","Use \(value.suggested) min for new activities")) {
+                    guard let owner=generation else{return}
+                    durationNotice=state.acceptDurationEstimate(value,expected:current,workspace:owner) ?
+                        t("Длительность в полке обновлена. Существующие планы не изменены.","Shelf duration updated. Existing plans are unchanged.") :
+                        t("Данные изменились. Проверь рекомендацию ещё раз.","Data changed. Check the recommendation again.")
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+                 .accessibilityIdentifier("insights.applyDuration")
+                Text(t("Изменится только длительность новых занятий из полки.","Only the default duration of future activities from the shelf changes."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
         }
     }
 
@@ -127,5 +143,31 @@ struct AdvancedPlanningInsightsCard: View {
             Spacer(minLength:0)
             Text(minutes(amount) + t(" · \(days) дн."," · \(days) d")).monospacedDigit()
         }.font(.caption)
+    }
+}
+
+/// Explicitly adopt a measured estimate for a custom shelf item; never
+/// rewrite existing calendar snapshots, records, goals, or a built-in item.
+@MainActor extension AppState {
+    func durationCandidate(for estimate:AdvancedPlanningInsights.Estimate)->Pastime? {
+        guard hasPro, !dayError, let item=day.own.first(where:{$0.id==estimate.item.id}),
+              abs(Double(item.minutes)-estimate.planned)<=estimate.planned*0.25,
+              abs(item.minutes-estimate.suggested)>=5 else{return nil}
+        return item
+    }
+    @discardableResult
+    func acceptDurationEstimate(_ estimate:AdvancedPlanningInsights.Estimate,expected:Pastime,
+                                workspace:UUID,now:Date = .now)->Bool {
+        guard hasPro,!dayError,workspace==proWorkspaceGeneration,
+              let fresh=AdvancedPlanningInsights.make(book:day,sessions:sessions,goals:goals,
+                activity:goalActivity,now:now).estimate,
+              fresh.item.id==estimate.item.id,fresh.suggested==estimate.suggested,
+              fresh.planned==estimate.planned,fresh.days==estimate.days,
+              let current=durationCandidate(for:fresh),current==expected,
+              (5...1440).contains(fresh.suggested) else{return false}
+        var book=day
+        guard let index=book.own.firstIndex(of:current) else{return false}
+        book.own[index].minutes=fresh.suggested
+        return commitCalendarEdit(book,workspace:workspace)
     }
 }
