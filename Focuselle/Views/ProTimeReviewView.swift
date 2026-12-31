@@ -47,6 +47,7 @@ struct ProTimeReviewCard: View {
     @ObservedObject var tracker:ActivityTracker
     let palette:FocusPalette
     @TimeReviewState private var day=Date()
+    @TimeReviewState private var inspectedTime:Date?
     @TimeReviewState private var review:ProTimeReview?
     @TimeReviewState private var owner:UUID?
     @TimeReviewState private var chosen:[String:String]=[:]
@@ -129,7 +130,8 @@ struct ProTimeReviewCard: View {
                 }
             }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                 .accessibilityIdentifier("progress.pro.timeReview")
-                .onChange(of:state.proWorkspaceGeneration){_,_ in review=nil;chosen=[:];notice="";confirm=nil;day=Date()}
+                .onChange(of:state.proWorkspaceGeneration){_,_ in review=nil;chosen=[:];notice="";confirm=nil;day=Date();inspectedTime=nil}
+                .onChange(of:day){_,_ in inspectedTime=nil}
                 .onReceive(state.$day.dropFirst()){_ in refresh += 1}
                 .onReceive(state.$sessions.dropFirst()){_ in refresh += 1}
                 .onReceive(state.$goals.dropFirst()){_ in refresh += 1}
@@ -225,6 +227,7 @@ struct ProTimeReviewCard: View {
         let duration=max(1,end.timeIntervalSince(start))
         let open=review.groups.flatMap(\.spans)
         return VStack(alignment:.leading,spacing:6) {
+            GeometryReader { geo in
             Canvas {context,size in
                 let base=CGRect(origin:.zero,size:size)
                 context.fill(Path(roundedRect:base,cornerRadius:4),with:.color(palette.elevated))
@@ -235,9 +238,34 @@ struct ProTimeReviewCard: View {
                 }
                 for row in review.timeline {draw(row.start,row.end,color:palette.secondary.opacity(0.45))}
                 for row in open {draw(row.start,row.end,color:palette.accent)}
-            }.frame(height:14).clipShape(RoundedRectangle(cornerRadius:4))
+                if let selected=inspectedTime,selected>=start,selected<end {
+                    let x=max(0,min(size.width-1,size.width*selected.timeIntervalSince(start)/duration))
+                    context.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(palette.ink))
+                }
+            }.clipShape(RoundedRectangle(cornerRadius:4)).contentShape(Rectangle())
+             .gesture(DragGesture(minimumDistance:0).onChanged {value in
+                 let fraction=max(0,min(0.999999,Double(value.location.x/max(1,geo.size.width))))
+                 inspectedTime=start.addingTimeInterval(fraction*duration)
+             })
+            }.frame(height:22)
               .accessibilityLabel(t("Шкала зафиксированного времени","Timeline of recorded activity"))
             HStack {Text("00:00");Spacer();Text("12:00");Spacer();Text("00:00")}.font(.caption.monospacedDigit()).foregroundStyle(palette.secondary)
+            if let selected=inspectedTime,selected>=start,selected<end {
+                let row=review.timeline.first(where:{$0.start<=selected && selected<$0.end})
+                HStack(spacing:8) {
+                    Text(selected.formatted(.dateTime.locale(state.locale).hour().minute())).font(.caption.monospacedDigit())
+                    if let row {
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(ActivityView.name(row.bundleID)).font(.callout.weight(.medium)).lineLimit(1)
+                            Text(row.start.formatted(.dateTime.locale(state.locale).hour().minute())+"–"+row.end.formatted(.dateTime.locale(state.locale).hour().minute())+" · "+state.actualActivityTime(row.duration))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                    } else {Text(t("Нет записи в это время","No record at this time")).font(.caption).foregroundStyle(palette.secondary)}
+                    Spacer(minLength:4)
+                    Button {inspectedTime=nil} label:{Image(systemName:"xmark").frame(width:24,height:24)}.buttonStyle(WorkspaceRowStyle(palette:palette))
+                }.padding(8).background(palette.elevated,in:RoundedRectangle(cornerRadius:8))
+                .accessibilityIdentifier("progress.apps.timelineDetail")
+            }
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:12){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
                 VStack(alignment:.leading,spacing:5){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}

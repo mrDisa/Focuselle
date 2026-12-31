@@ -139,7 +139,7 @@ struct CalendarImportPanel: View {
             LazyVStack(alignment:.leading,spacing:11) {
                 Text(t("Проверка перед импортом","Review import")).font(.headline)
                 Text((state.displayedName ?? "")+" · "+r.zone).font(.caption).foregroundStyle(palette.secondary)
-                Text(t("Добавятся планы и отметки календаря. Фактическое время не начисляется.","Schedules and calendar markers only. No time will be logged.")).font(.callout)
+                Text(t("Занятия попадут в план статистики. Фактическое время появится после отметки выполнения; события на весь день часов не начисляют.","Activities appear in planned statistics. Actual time appears after review; all-day markers add no hours.")).font(.callout)
                 if r.allDay>0 {Text(t("На весь день · \(r.allDay). Отметки без плановых минут.","All day · \(r.allDay). Markers without planned time."))}
                 if r.split>0 {Text(t("Разделены по дням или границам периода · \(r.split)","Split by day or range boundary · \(r.split)"))}
                 if r.rounded>0 {Text(t("Округлены до целых минут · \(r.rounded)","Rounded to minute boundaries · \(r.rounded)"))}

@@ -168,6 +168,14 @@ import SwiftUI
         precondition(withMarker.remaining == baseline.remaining && withMarker.freeNow == baseline.freeNow)
         print("PASS synced all-day marker, mixed agenda, zero marker plan/actual, no attendance or capacity impact")
         precondition((try? restored.applyCalendarImport(again,accountID:SupabaseAuthMock.id)) == nil)
+        // A past imported event is only actual time after an explicit review,
+        // and the manual time appears on the original day, not the import date.
+        guard let imported=restored.day.pendingReview(on:date,now:Date()).first else {preconditionFailure("Imported activity not available for review")}
+        precondition(restored.reviewActivities([ReviewChange(plan:imported,outcome:.done,minutes:25)],workspace:restored.proWorkspaceGeneration))
+        let recordedReport=ProAnalytics.report(dayBook:restored.day,goals:[],sessions:[],endingAt:date,dayCount:7)
+        precondition(recordedReport.current.plannedMinutes==150 && recordedReport.current.actualMinutes==25 && recordedReport.current.manualMinutes==25)
+        precondition(restored.day.history.first?.planID==imported.id && LocalDay.string(restored.day.history.first!.start)==LocalDay.string(date))
+        print("PASS imported past activity review records actual minutes on the original day")
         await restored.account.logout()
         SupabaseAuthMock.accessToken = "other_test_token"
         SupabaseAuthMock.handler = { request,_ in

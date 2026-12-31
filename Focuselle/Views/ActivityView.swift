@@ -15,6 +15,7 @@ struct ActivityView: View {
     @ActivityViewState<DataAction?> private var pendingDataAction = nil
     @ActivityViewState<LimitTarget?> private var limitTarget = nil
     @ActivityViewState<Int> private var limitMinutes = 30
+    @ActivityViewState private var selectedCategory:ActivityCategory?
     private struct LimitTarget: Identifiable { let id: String }
     private enum DataAction { case export, delete }
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
@@ -60,6 +61,8 @@ struct ActivityView: View {
         }
         .foregroundStyle(palette.ink)
         .controlSize(.regular)
+        .onChange(of:state.reportRange){_,_ in selectedCategory=nil}
+        .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil}
         .sheet(item: $limitTarget) { target in AppRestrictionEditor(state: state, tracker: tracker, bundleID: target.id) { limitTarget = nil } }
         .sheet(isPresented: $consentOpen) { ActivityConsentPrompt(state: state, tracker: tracker) }
         .sheet(isPresented: $settingsOpen) { notificationSheet }
@@ -157,22 +160,29 @@ struct ActivityView: View {
                     GeometryReader {proxy in
                         HStack(spacing:0) {
                             ForEach(categories,id:\.self) {category in
-                                Rectangle().fill(categoryInk(category))
+                                Button {selectCategory(category)} label:{
+                                    Rectangle().fill(categoryInk(category)).opacity(selectedCategory==nil || selectedCategory==category ? 1:0.35)
+                                }.buttonStyle(.plain)
                                     .frame(width:proxy.size.width*categoryTotal(category,in:day)/total)
+                                    .accessibilityLabel(state.text(category.textKey))
                             }
                         }.clipShape(RoundedRectangle(cornerRadius:6))
-                    }.frame(height:22).accessibilityHidden(true)
+                    }.frame(height:22)
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:130),alignment:.leading)],alignment:.leading,spacing:12) {
                         ForEach(categories,id:\.self) {category in
+                            Button {selectCategory(category)} label:{
                             VStack(alignment:.leading,spacing:5) {
                                 HStack(spacing:6) {
                                     Circle().fill(categoryInk(category)).frame(width:9,height:9)
                                     Text(state.text(category.textKey)).font(.caption).foregroundStyle(palette.secondary)
                                 }
                                 Text(time(categoryTotal(category,in:day))).font(.system(size:17,weight:.medium)).monospacedDigit()
-                            }
+                            }.frame(maxWidth:.infinity,alignment:.leading).padding(6)
+                            .background(selectedCategory==category ? palette.elevated:.clear,in:RoundedRectangle(cornerRadius:8))
+                            }.buttonStyle(.plain).accessibilityAddTraits(selectedCategory==category ? .isSelected:[])
                         }
                     }
+                    if let category=selectedCategory, categories.contains(category) {categoryDetail(category,day:day)}
                 }
                 Divider().overlay(palette.border)
                 ViewThatFits(in: .horizontal) {
@@ -181,6 +191,25 @@ struct ActivityView: View {
                 }.font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
+    }
+    private func selectCategory(_ category:ActivityCategory){
+        withAnimation(.focuselle(0.15)){selectedCategory=selectedCategory==category ? nil:category}
+    }
+    private func categoryDetail(_ category:ActivityCategory,day:ActivityDay)->some View {
+        let apps=day.applications.filter{tracker.category(for:$0.key)==category}.sorted{$0.value>$1.value}
+        return VStack(alignment:.leading,spacing:9) {
+            HStack {
+                Text(state.text(category.textKey)).font(.callout.weight(.semibold))
+                Spacer()
+                Button {selectedCategory=nil} label:{Image(systemName:"xmark").frame(width:24,height:24)}
+                    .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.language=="ru" ? "Все приложения":"All apps")
+            }
+            ForEach(Array(apps.prefix(6)),id:\.key){row in
+                HStack {Text(Self.name(row.key)).lineLimit(1);Spacer();Text(time(row.value)).monospacedDigit()}.font(.caption)
+            }
+            if apps.count>6 {Text(state.language=="ru" ? "+ ещё \(apps.count-6) в списке ниже":"+ \(apps.count-6) more below").font(.caption).foregroundStyle(palette.secondary)}
+        }.padding(10).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+         .accessibilityIdentifier("progress.apps.categoryDetail")
     }
     @ViewBuilder private func secondaryMetrics(_ day: ActivityDay) -> some View {
         Text(state.text("activityIdle") + " · " + time(day.idle))
@@ -858,18 +887,20 @@ struct DistractionSetupButton: View {
     private func t(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
     var body:some View {
         Button {showing=true} label:{
-            HStack(spacing:11) {
-                Image(systemName:"scope").font(.system(size:18,weight:.medium))
-                    .frame(width:33,height:33).background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
-                VStack(alignment:.leading,spacing:3) {
-                    Text(t("Настроить отвлечения","Configure distractions")).font(.system(size:14,weight:.medium))
-                    Text(count>0 ? t("Отмечено приложений: ","Apps marked: ")+String(count):t("Выбрать отвлекающие приложения","Choose distracting apps"))
-                        .font(.caption).foregroundStyle(palette.secondary)
-                }
+            HStack(spacing:10) {
+                Image(systemName:"bell.slash").font(.system(size:16,weight:.medium))
+                Text(t("Отвлекающие приложения","Distracting apps")).font(.system(size:14,weight:.medium)).lineLimit(2)
                 Spacer(minLength:4)
-                Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4).contentShape(Rectangle())
+                Text(String(count)).font(.caption.weight(.semibold)).monospacedDigit()
+                    .padding(.horizontal,7).padding(.vertical,4).background(palette.ink.opacity(0.09),in:Capsule())
+                Image(systemName:"slider.horizontal.3").font(.system(size:15,weight:.medium))
+                    .foregroundStyle(palette.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,12).padding(.vertical,10)
+            .background(palette.elevated,in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette:palette))
+         .help(t("Выбрать и настроить отвлекающие приложения","Choose and configure distracting apps"))
+         .accessibilityLabel(t("Настроить отвлечения","Configure distractions"))
+         .accessibilityValue(String(count))
          .accessibilityIdentifier("activity.distractions.open")
          .sheet(isPresented:$showing) {
              DistractionSetupSheet(state:state,tracker:tracker,palette:palette)

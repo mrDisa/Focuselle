@@ -620,6 +620,7 @@ struct TodayView: View {
     let wide: Bool
     let contentHeight: CGFloat
     @DayState private var showingRecords = false
+    @DayState private var showingDaySummary=false
     @DayState private var selectedPlan: String?
     @DayState private var showsActivityPicker = false
     @DayState private var loggingUnplanned = false
@@ -673,7 +674,6 @@ struct TodayView: View {
                     }
                     queueGroup(later, "desktopPlannerNoTime")
                 }
-                TodaySummaryView(state: state, palette: palette, now: now, agenda: agenda)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $moving) { plan in
@@ -683,6 +683,7 @@ struct TodayView: View {
             TodayActivityPicker(state: state, listHeight: max(172, min(188, contentHeight - 200)))
         }
         .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
+        .sheet(isPresented:$showingDaySummary) {TodaySummarySheet(state:state,palette:palette)}
         .sheet(item: $recording) { PlanLogEditor(state: state, plan: $0) }
         .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
             get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
@@ -716,6 +717,14 @@ struct TodayView: View {
                     .foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
             }.layoutPriority(1)
             Spacer(minLength: 0)
+            Button {showingDaySummary=true} label:{
+                if wide {
+                    Label(state.language=="ru" ? "Итоги дня":"Day summary",systemImage:"chart.bar.xaxis")
+                } else {Image(systemName:"chart.bar.xaxis").font(.system(size:16))}
+            }.buttonStyle(WorkspaceActionStyle(palette:palette))
+             .accessibilityLabel(state.language=="ru" ? "Итоги дня":"Day summary")
+             .help(state.language=="ru" ? "Итоги дня":"Day summary")
+             .disabled(state.dayError || !state.storageReady)
             Button { loggingUnplanned = true } label: {
                 if wide {
                     Label(state.text("taskTimeEntry"), systemImage: "square.and.pencil")

@@ -7,6 +7,7 @@ struct TodaySummaryView: View {
     let palette: FocusPalette
     let now: Date
     let agenda: DayAgenda
+    var onOpenCalendar:(()->Void)? = nil
 
     private var ru: Bool { state.language == "ru" }
     private func duration(_ seconds: TimeInterval) -> String {
@@ -85,6 +86,7 @@ struct TodaySummaryView: View {
                 Button {
                     state.openTodayPlan()
                     state.highlightedPlanID = next?.id
+                    onOpenCalendar?()
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar").foregroundStyle(palette.secondary)
@@ -113,6 +115,27 @@ struct TodaySummaryView: View {
             Text(label).font(.caption).foregroundStyle(palette.secondary)
             Text(duration(seconds)).font(.title3.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+}
+
+
+/// One focused destination for daily review rather than repeating the metrics on Today.
+struct TodaySummarySheet: View {
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        TimelineView(.periodic(from:Date(),by:30)) { _ in
+            let now=Date()
+            VStack(alignment:.trailing,spacing:10) {
+                Button {dismiss()} label:{Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(palette.secondary)}
+                    .buttonStyle(.plain).accessibilityLabel(state.language=="ru" ? "Закрыть":"Close")
+                ScrollView {
+                    TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{dismiss()})
+                }.scrollBounceBehavior(.basedOnSize)
+            }.padding(18).frame(width:510).frame(minHeight:300,maxHeight:680)
+                .background(palette.background).foregroundStyle(palette.ink)
         }
     }
 }

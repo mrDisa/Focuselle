@@ -37,7 +37,7 @@ enum AccountSyncStatus: Equatable {
 }
 enum SyncFailure: Error { case invalid, unavailable }
 
-#if os(macOS)
+#if os(macOS) && !ACCOUNT_SYNC_MODEL_TEST
 struct SyncScope: Equatable {
     let projectHost: String
     let accountID: String
@@ -207,7 +207,7 @@ enum SyncMerge {
 
 // Native authentication/network and SQLite adapter remain macOS-only. The
 // exact record validation and merge engines above/below are portable.
-#if os(macOS)
+#if os(macOS) && !ACCOUNT_SYNC_MODEL_TEST
 final class AccountSyncClient {
     private let project: SupabaseProject
     private let network: URLSession

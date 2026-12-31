@@ -249,7 +249,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
     let dark=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
     let selected=state.reportRange
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("goals.png"))
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("goals.png"),click:CGPoint(x:530,y:430))
     state.progressSection = isProReview ? .analysis : .activities
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("progress.png"))
     if isProReview {
@@ -267,13 +267,14 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.selectReportPeriod(.sevenDays)
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("activities-progress.png"))
     state.progressSection = .focus
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("focus-progress.png"))
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("focus-progress.png"),click:CGPoint(x:510,y:585))
     state.screen = .focus
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("focus.png"))
     state.screen = .activity
     state.progressSection = .apps
     state.selectReportPeriod(.today)
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"))
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"),click:CGPoint(x:300,y:470))
+    await captureProReview(TodaySummaryView(state:state,palette:dark,now:.now,agenda:DayAgenda(state.day,date:.now,now:.now)).padding(18).background(dark.background),size:CGSize(width:510,height:500),to:output.appendingPathComponent("today-summary.png"))
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
     state.plannerDate=Date()
@@ -281,7 +282,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
 }
 
-@MainActor private func captureProReview<V:View>(_ view:V,size:CGSize,to url:URL) async {
+@MainActor private func captureProReview<V:View>(_ view:V,size:CGSize,to url:URL,click:CGPoint?=nil) async {
     let host=NSHostingView(rootView:view.environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))
     let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
     window.appearance=NSAppearance(named:.darkAqua)
@@ -292,6 +293,16 @@ private final class ProReviewRejectNetwork: URLProtocol {
     if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
         host.cacheDisplay(in:host.bounds,to:bitmap)
         try? bitmap.representation(using:.png,properties:[:])?.write(to:url)
+    }
+    if let click {
+        PlanNavigationTests.click(window,at:click)
+        try? await Task.sleep(for:.milliseconds(500))
+        host.layoutSubtreeIfNeeded()
+        if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+            host.cacheDisplay(in:host.bounds,to:bitmap)
+            let selected=url.deletingPathExtension().lastPathComponent+"-selected.png"
+            try? bitmap.representation(using:.png,properties:[:])?.write(to:url.deletingLastPathComponent().appendingPathComponent(selected))
+        }
     }
     window.orderOut(nil)
 }
