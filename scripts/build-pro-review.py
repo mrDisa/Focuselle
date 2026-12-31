@@ -20,7 +20,7 @@ spec.loader.exec_module(isolated)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tier", choices=("free","pro"), default="pro")
-parser.add_argument("--screen", choices=("protection","weekly"), default="protection")
+parser.add_argument("--screen", choices=("protection","weekly","today"), default="protection")
 args = parser.parse_args()
 tier = args.tier
 app_name = "Focuselle "+tier.capitalize()+" Review"
@@ -154,6 +154,12 @@ private final class ProReviewRejectNetwork: URLProtocol {
             book.history.append(DayEntry(item:montage,start:start,end:end,goalID:edit.id,planID:plan.id))
             let studyStart=end.addingTimeInterval(10*60),studyEnd=studyStart.addingTimeInterval(20*60)
             book.history.append(DayEntry(item:study,start:studyStart,end:studyEnd,goalID:english.id))
+        }
+        // A missed small task in the synthetic Today's queue, no fact recorded.
+        if REVIEW_TODAY && currentMinute >= 160 {
+            let missed=Pastime(id:"review-missed",category:"learn",minutes:20,energy:1,resource:"paper",name:"Повторить слова")
+            book.own.append(missed)
+            book.activityPlans?.append(ActivityPlan(item:missed,day:LocalDay.string(today),startMinute:currentMinute-150))
         }
         book.dayEndMinutes=23*60
         let calendarDemo=isProReview && currentMinute>15 && currentMinute+45<book.dayEndMinutes
@@ -407,6 +413,12 @@ private final class ProReviewRejectNetwork: URLProtocol {
         state.activity.pause()
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-weekly-review.png"))
     }
+    if REVIEW_TODAY {
+        state.workspaceModal=nil
+        state.screen = .home
+        state.activity.pause()
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-today-review.png"))
+    }
     if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
@@ -571,7 +583,7 @@ private func widthSafe(_ width:CGFloat)->CGFloat {width-45}
     }
     window.orderOut(nil)
 }
-""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false")
+""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false").replace("REVIEW_TODAY","true" if args.screen == "today" else "false")
 entry=root/"FocuselleApp.swift"
 entry.write_text(source)
 sources=sorted(str(p) for p in (repo/"Focuselle").rglob("*.swift") if p!=repo/"Focuselle/App/FocuselleApp.swift")

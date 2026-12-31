@@ -45,7 +45,7 @@ import SwiftUI
             accountSessionStore:MemoryAccountSessionStore(),
             accountSyncClient:AccountSyncClient(project:project,protocolClasses:[AccountSyncMock.self]),
             proEntitlementClient:ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]),
-            activityTracker:tracker)
+            activityTracker:tracker,allowBrowserHostInstallation:false)
         state.closeOnboarding()
         state.language = "ru"
         tracker.browserSnapshot = { id, _ in id == browser ? sample.host : nil }
@@ -61,12 +61,26 @@ import SwiftUI
             $0.work.websites = ["video.invalid","feed.invalid"]
         })
         precondition(!tracker.enabled && !tracker.consented)
+        precondition(tracker.timerProtection(at:sample.date)?.phase == .unavailable)
+        let owner = state.proWorkspaceGeneration
+        let prior = tracker.ledger.categories[dummy]
+        let edit = tracker.editCategory(.distracting,for:dummy,workspace:owner)!
+        precondition(tracker.ledger.categories[dummy] == .distracting)
+        precondition(!tracker.undoCategory(edit,workspace:UUID()))
+        precondition(tracker.undoCategory(edit,workspace:owner))
+        precondition(tracker.ledger.categories[dummy] == prior)
+        precondition(!tracker.undoCategory(edit,workspace:owner))
+        print("PASS category correction and single undo; stale workspace blocked; automatic classification restored")
         state.toggleTimer()
         precondition(tracker.blockedAppID == nil)
         tracker.start()
         precondition(tracker.proShieldActive && tracker.blockedAppID == dummy)
+        precondition(tracker.timerProtection(at:sample.date)?.phase == .running)
+        precondition(tracker.timerProtection(at:sample.date)?.applications == [dummy])
         state.toggleTimer()
         precondition(!tracker.proShieldActive && tracker.blockedAppID == nil)
+        precondition(tracker.timerProtection(at:sample.date)?.phase == .ready)
+        print("PASS timer protection status: unavailable, running, paused timer and configured app count")
         precondition(tracker.updateProProtection(accountID:account) { $0.work.strict = true })
         try await inlineScreens(state,output)
         state.toggleTimer()

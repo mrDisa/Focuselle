@@ -380,7 +380,7 @@ struct ActivityView: View {
             Spacer(minLength: 0)
             Button(undo) {
                 withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
-                    tracker.undoCategory(edit, workspace: state.proWorkspaceGeneration)
+                    _ = tracker.undoCategory(edit, workspace: state.proWorkspaceGeneration)
                 }
             }
             .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 30, compact: true))
