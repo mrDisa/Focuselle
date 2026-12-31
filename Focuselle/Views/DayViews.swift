@@ -1520,6 +1520,7 @@ private struct PlannerCalendarTimeline: View {
     let onRecord:(ActivityPlan,Date)->Void
     let onRemove:(ActivityPlan,Date)->Void
     let onDropPlan:(ActivityPlan,Date,Int)->Bool
+    var proPreview:ProWorkspacePlan? = nil
     private struct DragPreview:Equatable {
         let planID:String
         let dayIndex:Int
@@ -1642,6 +1643,12 @@ private struct PlannerCalendarTimeline: View {
         let placements=PlannerCalendarGeometry.placements(plans)
         let manualGaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now,displayPlans:plans)
         let missedIDs=Set(agenda.missed.map(\.id))
+        let preview=proPreview.flatMap { draft in
+            !draft.proposal.errors.isEmpty || LocalDay.string(draft.date) != LocalDay.string(date) ? nil : draft
+        }
+        let moved=Set(preview?.proposal.blocks.compactMap { block in
+            block.candidateID.flatMap{preview?.sources[$0]?.planID}
+        } ?? [])
         return ZStack(alignment:.topLeading) {
             (chosen ? palette.ink.opacity(0.022):Color.clear)
             PlannerCalendarDaySurface(state:state,date:date,width:width,hourHeight:hourHeight,
@@ -1655,9 +1662,30 @@ private struct PlannerCalendarTimeline: View {
                 let h=max(3,CGFloat(placement.end-placement.start)/60*hourHeight-2)
                 let missed=missedIDs.contains(placement.id)
                 event(placement.plan,date:date,height:h,width:max(8,laneWidth-3),columnWidth:width,missed:missed)
-                    .opacity(dragPreview?.planID==placement.id ? 0.30:1)
+                    .opacity(dragPreview?.planID==placement.id || moved.contains(placement.id) ? 0.30:1)
                     .frame(width:max(8,laneWidth-3),height:h,alignment:.topLeading)
                     .offset(x:3+CGFloat(placement.lane)*laneWidth,y:CGFloat(placement.start)/60*hourHeight+1)
+            }
+            if let preview {
+                ForEach(Array(preview.proposal.blocks.enumerated()),id:\.offset) { _,block in
+                    let label = block.candidateID.flatMap{preview.sources[$0]}.map{state.title($0.item)} ??
+                        block.title ?? (state.language=="ru" ? "Отдых" : "Break")
+                    let h=max(3,CGFloat(block.minutes)/60*hourHeight-2)
+                    RoundedRectangle(cornerRadius:5)
+                        .fill(palette.accent.opacity(0.08))
+                        .overlay(alignment:.leading) {
+                            HStack(spacing:5) {
+                                Image(systemName:"plus").font(.system(size:10,weight:.semibold))
+                                Text(label).font(.system(size:11,weight:.medium)).lineLimit(1)
+                                Spacer(minLength:0)
+                                if h>=24 {Text(state.language=="ru" ? "Предложение" : "Proposed").font(.system(size:10)).foregroundStyle(palette.secondary)}
+                            }.foregroundStyle(palette.ink).padding(.horizontal,6)
+                        }
+                        .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(palette.secondary,style:StrokeStyle(lineWidth:1,dash:[4,3])))
+                        .frame(width:max(8,width-6),height:h)
+                        .offset(x:3,y:CGFloat(block.startMinute)/60*hourHeight+1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
             if today {
                 HStack(spacing:0) {
@@ -1897,6 +1925,7 @@ struct ActivityPlannerView: View {
     @DayState private var addingWithoutTime=false
     @DayState private var calendarMode: PlannerCalendarMode
     @DayState private var showUnscheduled = false
+    @DayState private var proDraft:ProWorkspacePlan?
     @DayState private var reviewRoute: EveningReviewRoute?
     private struct CalendarNotice:Identifiable,Equatable {
         let id=UUID();let text:String
@@ -1965,9 +1994,11 @@ struct ActivityPlannerView: View {
         }
         .onAppear {consumeCreateRequest()}
         .onChange(of:state.proSheet) { _,page in
+            proDraft=nil
             if page?.belongsToCalendar == true { calendarMode = .day }
         }
         .onChange(of:state.plannerDate) { _,date in
+            proDraft=nil
             if LocalDay.string(date) < LocalDay.string(.now), state.proSheet?.belongsToCalendar == true {state.proSheet=nil}
         }
         .onChange(of:state.plannerCreateRequested){_, requested in
@@ -2132,7 +2163,13 @@ struct ActivityPlannerView: View {
                             .frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
                     if let page {
-                        CalendarProTools(state:state,palette:palette,page:page,compact:!split)
+                        CalendarProTools(state:state,palette:palette,page:page,compact:!split,onPreview:{ draft in
+                            if let draft, state.proSheet==page,
+                               draft.input.workspaceGeneration==state.proWorkspaceGeneration,
+                               LocalDay.string(draft.date)==LocalDay.string(state.plannerDate) {
+                                proDraft=draft
+                            } else if state.proSheet==page {proDraft=nil}
+                        })
                             .frame(width:split ? min(420,available.size.width*0.43) : nil)
                             .transition(.opacity.combined(with:.offset(x:reduceMotion ? 0 : 8)))
                     }
@@ -2152,7 +2189,8 @@ struct ActivityPlannerView: View {
                     onDate:{state.plannerDate=$0},onAdded:{plan,date in state.plannerDate=date;state.highlightedPlanID=plan.id},
                     onOpen:openCalendarEvent,onMove:{p,d in state.plannerDate=d;moving=p},
                     onRecord:{p,d in state.plannerDate=d;recording=p},
-                    onRemove:{p,d in state.plannerDate=d;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=p},onDropPlan:dropCalendarPlan)
+                    onRemove:{p,d in state.plannerDate=d;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=p},onDropPlan:dropCalendarPlan,
+                    proPreview:state.hasPro && state.proSheet?.belongsToCalendar == true ? proDraft : nil)
             }
         }.id(gridKey).transition(.opacity)
             .animation(reduceMotion ? nil:.focuselle(0.18),value:gridKey)

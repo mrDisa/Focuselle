@@ -83,6 +83,14 @@ struct NativeProPlanningTests {
         precondition(rerun.sources.values.allSatisfy{$0.item.id != linkB.id && $0.item.id != "pro-goal-g"})
         precondition(applied.plans(on:now).filter{$0.item.id=="pro-goal-g"}.count==1)
         do{_ = try apply(smart,rerun,applied);preconditionFailure("Reapply accepted")}catch ProWorkspaceFailure.stale{}
+        var conflictBook=book
+        let actualStart=calendar.startOfDay(for:now).addingTimeInterval(495*60)
+        conflictBook.history.append(DayEntry(item:linkA,start:actualStart,end:actualStart.addingTimeInterval(30*60)))
+        precondition(NativeProPlanning.scheduleConflicts(book:conflictBook,sessions:[],date:now,now:now)==[past.id])
+        conflictBook.history.removeLast()
+        conflictBook.history.append(DayEntry(item:linkA,start:actualStart,end:actualStart.addingTimeInterval(30*60),loggedMinutes:30))
+        precondition(NativeProPlanning.scheduleConflicts(book:conflictBook,sessions:[],date:now,now:now).isEmpty)
+        precondition(NativeProPlanning.scheduleConflicts(book:conflictBook,sessions:[],date:tomorrow,now:now).isEmpty)
         let defaultAdapt=try build(book,adaptive:true)
         precondition(defaultAdapt.proposal.blocks.isEmpty && defaultAdapt.sources["0-plan-past"]==nil)
         let explicit=try build(book,budget:20,adaptive:true,moves:[past.id])

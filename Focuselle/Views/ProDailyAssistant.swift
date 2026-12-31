@@ -43,6 +43,7 @@ struct ProDailyAssistant: View {
 
     var body: some View {
         let pending=state.day.pendingReview(on:now,now:now).filter{!$0.item.id.hasPrefix("pro-rest-")}
+        let conflicts=NativeProPlanning.scheduleConflicts(book:state.day,sessions:state.sessions,date:now,now:now)
         let blocks=draft?.proposal.blocks.filter{$0.kind=="activity"} ?? []
         let deferred=draft?.proposal.deferred.filter{$0.reason=="no-time"}.count ?? 0
         Group {
@@ -72,7 +73,10 @@ struct ProDailyAssistant: View {
                     Label(text("Не всё помещается в доступное время","Not everything fits today"),systemImage:"clock")
                         .font(.callout).foregroundStyle(palette.secondary)
                 }
-                if !pending.isEmpty {
+                if !conflicts.isEmpty {
+                    Label(text("Проверь занятия, пересёкшиеся с учтённым временем: ","Review activities that overlap recorded time: ")+String(conflicts.count),systemImage:"clock.badge.exclamationmark")
+                        .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                } else if !pending.isEmpty {
                     Text(text("Есть прошедшие занятия без отметки: ","Past activities to review: ")+String(pending.count) +
                          text(". Если не успел, предложим новый срок."," . If unfinished, choose a new time."))
                         .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)

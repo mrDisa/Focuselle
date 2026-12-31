@@ -288,6 +288,29 @@ enum NativeProPlanning {
         }
     }
 
+    /// Only actual recorded intervals (never duration-only manual entries)
+    /// can identify an overlap. An overlap is evidence to review a plan, not
+    /// proof that the activity was missed or permission to move it.
+    static func scheduleConflicts(book:DayBook,sessions:[FocusSession],date:Date,now:Date)->Set<String> {
+        let calendar=Calendar.current
+        guard LocalDay.string(date)==LocalDay.string(now) else{return []}
+        let start=calendar.startOfDay(for:date)
+        let actual=book.history.filter{$0.loggedMinutes==nil && $0.start<$0.end && $0.end<=now}
+            .map{($0.start,$0.end)} +
+            sessions.filter{!$0.isManual}.flatMap{session in
+                (session.focusSpans ?? []).filter{$0.start<$0.end && $0.end<=now}.map{($0.start,$0.end)}
+            }
+        return Set(movablePlans(book:book,date:date,now:now).compactMap{plan in
+            guard let minute=plan.startMinute,
+                  let a=calendar.date(byAdding:.minute,value:minute,to:start),
+                  let b=calendar.date(byAdding:.minute,value:minute+plan.item.minutes,to:start) else{return nil}
+            let enough=actual.contains { recorded in
+                min(b,recorded.1).timeIntervalSince(max(a,recorded.0)) >= Double(min(5,plan.item.minutes)*60)
+            }
+            return enough ? plan.id:nil
+        })
+    }
+
     static func build(book: DayBook, goals: [PersonalGoal], sessions: [FocusSession],
                       goalActivity: [GoalActivitySegment], items: [Pastime],
                       title: (Pastime)->String, workspace: UUID,

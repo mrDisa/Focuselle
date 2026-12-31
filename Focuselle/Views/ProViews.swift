@@ -342,6 +342,7 @@ struct CalendarProTools: View {
     let palette: FocusPalette
     let page: ProPage
     var compact: Bool
+    var onPreview: (ProWorkspacePlan?) -> Void = { _ in }
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:8) {
@@ -363,7 +364,7 @@ struct CalendarProTools: View {
                         .padding(14).frame(maxWidth:.infinity,alignment:.leading)
                 }.scrollBounceBehavior(.basedOnSize)
             } else {
-                ProPlannerPanel(state:state,palette:palette,adaptive:page == .adapt,embedded:true)
+                ProPlannerPanel(state:state,palette:palette,adaptive:page == .adapt,embedded:true,onPreview:onPreview)
             }
         }
         .foregroundStyle(palette.ink).background(palette.background)
@@ -452,6 +453,7 @@ struct ProPlannerPanel: View {
     let adaptive:Bool
     var expandControls: Bool = false
     var embedded: Bool = false
+    var onPreview: (ProWorkspacePlan?) -> Void = { _ in }
     @ProViewState<Int> private var budget = 120
     @ProViewState<Bool> private var limitBudget = false
     @ProViewState<Bool> private var includeHabits = true
@@ -496,7 +498,16 @@ struct ProPlannerPanel: View {
     private var requestedStart:Int? {customStart ? startMinute:nil}
     private var moveOptions:[ActivityPlan] {
         guard adaptive else{return []}
-        return NativeProPlanning.movablePlans(book:state.day,date:date,now:Date())
+        let options=NativeProPlanning.movablePlans(book:state.day,date:date,now:Date())
+        let affected=affectedPlans
+        return options.sorted { a,b in
+            if affected.contains(a.id) != affected.contains(b.id) {return affected.contains(a.id)}
+            if a.startMinute != b.startMinute {return (a.startMinute ?? 1440)<(b.startMinute ?? 1440)}
+            return a.id<b.id
+        }
+    }
+    private var affectedPlans:Set<String> {
+        NativeProPlanning.scheduleConflicts(book:state.day,sessions:state.sessions,date:date,now:Date())
     }
     private func calculate(){
         calculationTask?.cancel();calculationTask=nil;calculating=false
@@ -629,7 +640,8 @@ struct ProPlannerPanel: View {
             if suppressMoveRecalculation {suppressMoveRecalculation=false}
             else {calculateIfChanged()}
         }
-        .onDisappear{calculationTask?.cancel()}
+        .onChange(of:draft){_,proposal in onPreview(proposal)}
+        .onDisappear{calculationTask?.cancel();onPreview(nil)}
         .onChange(of:state.day.plans(on:date)){_,_ in
             if workspace==state.proWorkspaceGeneration {calculate()}
         }
@@ -674,6 +686,10 @@ struct ProPlannerPanel: View {
                                 Text(state.title(plan.item)).font(.callout)
                                 if let start=plan.startMinute {
                                     Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+(plan.elapsed(at:Date()) ? text("Не отмечено","Unmarked"):text("Запланировано","Scheduled")))
+                                        .font(.caption).foregroundStyle(palette.secondary)
+                                }
+                                if affectedPlans.contains(plan.id) {
+                                    Label(text("Пересечение с учтённым временем","Overlaps recorded time"),systemImage:"clock.badge.exclamationmark")
                                         .font(.caption).foregroundStyle(palette.secondary)
                                 }
                             }
@@ -819,7 +835,7 @@ struct ProPlannerPanel: View {
         if calculating {return text("Обновляем предложение…","Updating proposal…")}
         if let updatedAt, let draft, draft.proposal.errors.isEmpty {
             let time=updatedAt.formatted(.dateTime.locale(state.locale).hour().minute().second())
-            return unchanged ? text("Без изменений · ","Unchanged · ")+time : text("Обновлено в ","Updated at ")+time
+            return text("Предпросмотр · ","Preview · ")+time
         }
         return text("План пока не изменён","Calendar unchanged")
     }
