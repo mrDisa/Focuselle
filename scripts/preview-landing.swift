@@ -43,7 +43,9 @@ import SwiftUI
         let goal = PersonalGoal(title: "Работа над проектом", targetMinutes: 60)
         let goal2 = PersonalGoal(title: "Учиться каждый день", targetMinutes: 30)
         precondition(state.saveGoal(goal) && state.saveGoal(goal2))
-        state.link(design, to: goal.id); state.link(reading, to: goal2.id); state.link(english, to: goal2.id)
+        precondition(state.link(design,to:goal.id,replacing:nil,workspace:state.proWorkspaceGeneration))
+        precondition(state.link(reading,to:goal2.id,replacing:nil,workspace:state.proWorkspaceGeneration))
+        precondition(state.link(english,to:goal2.id,replacing:nil,workspace:state.proWorkspaceGeneration))
         for i in 0..<84 {
             if i > 6 && i % 9 == 0 { continue }
             let minutes = i == 0 ? 65 : 20 + (i * 17) % 70
