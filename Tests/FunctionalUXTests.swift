@@ -16,7 +16,7 @@ import SwiftUI
             source:{ActivitySample(date:Date(),uptime:0,status:"unknown",bundleID:nil)},systemEvents:false)
         let state=AppState(defaults:defaults,storageURL:dir.appendingPathComponent("guest.sqlite"),
             resourceBundle:Bundle(url:root.appendingPathComponent(".build/Focuselle.app"))!,
-            accountConfiguration:nil,supabaseProject:nil,activityTracker:tracker)
+            accountConfiguration:nil,supabaseProject:nil,accountSessionStore:MemoryAccountSessionStore(),activityTracker:tracker)
         state.closeOnboarding();state.language="ru";state.soundEnabled=false
         let item=Pastime(id:"fixture-manual-read",category:"learn",minutes:25,energy:1,resource:"book",name:"Чтение")
         let day=Calendar.current.date(byAdding:.day,value:-1,to:Date())!
@@ -24,12 +24,24 @@ import SwiftUI
         var book=state.day;book.own=[item];book.activityPlans=[plan]
         precondition(state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration))
         // Show a real native manual log editor using isolated data.
-        let parent=NSHostingView(rootView:ManualLogFixture(state:state,plan:plan).environment(\.colorScheme,.dark))
-        let parentWindow=window(parent,dark:true,size:NSSize(width:440,height:430))
-        for _ in 0..<40 where parentWindow.attachedSheet==nil {
-            try await Task.sleep(for:.milliseconds(50))
+        let parentWindow:NSWindow
+        let manualWindow:NSWindow
+        if ProcessInfo.processInfo.environment["FOCUSELLE_DIRECT_EDITOR"] == "1" {
+            // Hosts with no sheet presentation service can still exercise the actual controls.
+            let host=NSHostingView(rootView:PlanLogEditor(state:state,plan:plan).environment(\.colorScheme,.dark))
+            parentWindow=window(host,dark:true,size:host.fittingSize)
+            manualWindow=parentWindow
+            print("LIMIT direct editor host, no sheet presentation")
+        } else {
+            let parent=NSHostingView(rootView:ManualLogFixture(state:state,plan:plan).environment(\.colorScheme,.dark))
+            parentWindow=window(parent,dark:true,size:NSSize(width:440,height:430))
+            for _ in 0..<40 where parentWindow.attachedSheet==nil {
+                try await Task.sleep(for:.milliseconds(50))
+            }
+            guard let sheet=parentWindow.attachedSheet else { fatalError("Manual editor sheet did not attach") }
+            manualWindow=sheet
         }
-        guard let manualWindow=parentWindow.attachedSheet,let manual=manualWindow.contentView else{throw CocoaError(.fileReadUnknown)}
+        guard let manual=manualWindow.contentView else { fatalError("Missing editor content") }
         try await Task.sleep(for:.milliseconds(350))
         try capture(manual,output.appendingPathComponent("manual-before.png"))
         let first=CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 190
