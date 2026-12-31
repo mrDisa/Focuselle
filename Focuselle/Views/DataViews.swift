@@ -905,7 +905,9 @@ struct ReviewView: View {
                     }
                 }
             }
-            if current != .apps && !state.dayError && state.storageReady {
+            // The Focus tab already has its own detailed free daily chart.
+            // Avoid duplicating it with the combined activity/focus summary.
+            if current != .apps && current != .focus && !state.dayError && state.storageReady {
                 let range = state.reportRange
                 RecordedTimeCard(state:state,palette:palette,range:range)
                     .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
@@ -1667,6 +1669,16 @@ private struct RecordedTimeCard: View {
                     Spacer()
                     Text(day.actualMinutes>0 ? minutes(day.actualMinutes):text("Нет записей","No records"))
                         .font(.callout.weight(.medium)).monospacedDigit()
+                    Button {
+                        if let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) {
+                            state.selectReportRange(start:date,end:date)
+                            state.progressSection = .activities
+                        }
+                    } label:{
+                        Label(text("Открыть день","Open day"),systemImage:"chevron.right").labelStyle(.iconOnly)
+                            .frame(width:24,height:24)
+                    }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                    .accessibilityLabel(text("Открыть записи за выбранный день","Open selected day's records"))
                 }
             } else {
                 Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из "," of ")+String(report.days.count))

@@ -254,6 +254,12 @@ struct FocusProtectionCard: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("focus.protection.rules")
                 Text(summary(settings,mode)).font(.callout).foregroundStyle(palette.secondary)
                     .fixedSize(horizontal:false,vertical:true)
+                if !tracker.enabled && (state.screen != .activity || state.progressSection != .apps) {
+                    Button(text("Настроить учёт времени","Set up time tracking")) {
+                        state.screen = .activity
+                        state.progressSection = .apps
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+                }
                 if tracker.strictProfileRunning {
                     Text(text("Исключения недоступны. Поставь фокус на паузу или заверши занятие, чтобы снять защиту.",
                               "No exceptions. Pause focus or finish the activity to release protection."))

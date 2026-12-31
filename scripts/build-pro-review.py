@@ -3,6 +3,7 @@
 This script never changes production entitlements, payment flags, or the user's account.
 The generated entry and test transports are compiled into a separate review bundle only.
 """
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -16,17 +17,21 @@ spec = importlib.util.spec_from_file_location("isolated_review", repo/"scripts/b
 isolated = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(isolated)
 
-root = repo/".build"/("pro-review-"+uuid.uuid4().hex)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--tier", choices=("free","pro"), default="pro")
+tier = parser.parse_args().tier
+app_name = "Focuselle "+tier.capitalize()+" Review"
+root = repo/".build"/(tier+"-review-"+uuid.uuid4().hex)
 root.mkdir(parents=True)
 data = root/"data"
 data.mkdir()
-identity = "dev.focuselle.review.pro."+uuid.uuid4().hex
+identity = "dev.focuselle.review."+tier+"."+uuid.uuid4().hex
 suite = identity+".data"
-app = root/"Focuselle Pro Review.app"
+app = root/(app_name+".app")
 shutil.copytree(repo/".build/Focuselle.app", app, symlinks=True)
 info_path = app/"Contents/Info.plist"
 info = isolated.isolated_info(plistlib.loads(info_path.read_bytes()), identity)
-info.update(CFBundleName="Focuselle Pro Review", CFBundleDisplayName="Focuselle Pro Review")
+info.update(CFBundleName=app_name, CFBundleDisplayName=app_name)
 info_path.write_bytes(plistlib.dumps(info))
 source = isolated.isolated_entry_source((repo/"Focuselle/App/FocuselleApp.swift").read_text(), suite, data)
 old = "return AppState(defaults: defaults, storageURL: root.appendingPathComponent(\"focuselle.sqlite\"),\n                    accountConfiguration: nil, supabaseProject: nil, activityTracker: tracker,"
@@ -52,10 +57,11 @@ private final class ProReviewRejectNetwork: URLProtocol {
     override func startLoading() {client?.urlProtocol(self,didFailWithError:URLError(.notConnectedToInternet))}
 }
 @MainActor private func prepareProReview(_ state:AppState) async {
-    if state.hasPro {return}
+    if state.accountSyncEnabled && state.account.session != nil {return}
+    let isProReview = REVIEW_TIER
     _ = URLProtocol.registerClass(ProReviewRejectNetwork.self)
     SupabaseAuthMock.reset()
-    PlanMock.status = .active
+    PlanMock.status = isProReview ? .active : .free
     PlanMock.leaseSeconds = 30 * 86400
     state.closeOnboarding()
     state.language = "ru"
@@ -64,16 +70,16 @@ private final class ProReviewRejectNetwork: URLProtocol {
         await state.account.authenticate(username:SupabaseAuthMock.email,password:"tested-password",register:false)
     }
     for _ in 0..<100 {
-        if state.proVerified && !state.account.busy {break}
+        if (isProReview ? state.proVerified : state.planStatus == .free) && !state.account.busy {break}
         try? await Task.sleep(for:.milliseconds(50))
     }
-    guard state.proVerified, state.enableAccountSync(importExisting:false) else {return}
+    guard (isProReview ? state.proVerified : state.planStatus == .free), state.enableAccountSync(importExisting:false) else {return}
     state.syncAccountNow()
     for _ in 0..<100 {
-        if state.hasPro && state.accountSyncStatus == .synced {break}
+        if state.hasPro == isProReview && state.accountSyncStatus == .synced {break}
         try? await Task.sleep(for:.milliseconds(50))
     }
-    guard state.hasPro else{return}
+    guard state.hasPro == isProReview, state.accountSyncStatus == .synced else{return}
     let cal=Calendar.current
     let today=cal.startOfDay(for:.now)
     let target=cal.date(byAdding:.day,value:1,to:today)!
@@ -100,16 +106,25 @@ private final class ProReviewRejectNetwork: URLProtocol {
         for offset in 1...4 {
             let previous=cal.date(byAdding:.day,value:-offset,to:today)!
             let start=cal.date(bySettingHour:9,minute:0,second:0,of:previous)!
-            book.history.append(DayEntry(item:montage,start:start,end:start.addingTimeInterval(Double((45+offset*5)*60)),goalID:edit.id))
+            let end=start.addingTimeInterval(Double((45+offset*5)*60))
+            var plannedMontage=montage;plannedMontage.minutes=30
+            let plan=ActivityPlan(item:plannedMontage,day:LocalDay.string(previous),startMinute:9*60,completedAt:end)
+            book.activityPlans?.append(plan)
+            book.history.append(DayEntry(item:montage,start:start,end:end,goalID:edit.id,planID:plan.id))
+            let readingStart=cal.date(bySettingHour:13,minute:0,second:0,of:previous)!
+            let readingEnd=readingStart.addingTimeInterval(20*60)
+            let readingPlan=ActivityPlan(item:bible,day:LocalDay.string(previous),startMinute:13*60,completedAt:readingEnd)
+            book.activityPlans?.append(readingPlan)
+            book.history.append(DayEntry(item:bible,start:readingStart,end:readingEnd,goalID:reading.id,planID:readingPlan.id))
         }
         guard state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration) else{return}
     }
     state.screen = .home
     state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
-    try? Data("PRO_REVIEW_READY".utf8).write(to:ready,options:.atomic)
+    try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
 }
-""".replace("READY_PATH",json.dumps(str(data/"ready.txt")))
+""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false")
 entry=root/"FocuselleApp.swift"
 entry.write_text(source)
 sources=sorted(str(p) for p in (repo/"Focuselle").rglob("*.swift") if p!=repo/"Focuselle/App/FocuselleApp.swift")
@@ -122,5 +137,5 @@ subprocess.run(["codesign","--force","--sign","-",str(app)],check=True)
 subprocess.run(["codesign","--verify","--deep","--strict",str(app)],check=True)
 receipt={"app":str(app),"data_root":str(data),"defaults_suite":suite,"ready_file":str(data/"ready.txt"),
     "mode":"In-process mock entitlement and sync only; all other endpoints unavailable; no real checkout."}
-(repo/".build/pro-review-latest.json").write_text(json.dumps(receipt,indent=2))
+(repo/".build"/(tier+"-review-latest.json")).write_text(json.dumps(receipt,indent=2))
 print(json.dumps(receipt,indent=2))
