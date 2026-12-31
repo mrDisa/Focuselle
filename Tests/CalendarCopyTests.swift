@@ -68,6 +68,7 @@ import SwiftUI
         state.day.activityPlans = original
         let args = CommandLine.arguments.dropFirst().compactMap {Double($0)}
         for dark in [false,true] {
+            state.workspaceModal=nil
             let width:CGFloat = dark ? 490:760
             let theme = dark ? "dark":"light"
             let window = NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:width,height:700),styleMask:[.borderless],backing:.buffered,defer:false)
@@ -75,6 +76,7 @@ import SwiftUI
             let palette = FocusPalette(phase:.focus,dark:dark)
             let host = NSHostingView(rootView:ActivityPlannerView(state:state,contentHeight:680,wide:false,catalogWidth:290,initialMode:.day)
                 .padding(12).frame(width:width,height:700).foregroundStyle(palette.ink).background(palette.background)
+                .workspaceModalHost(state:state,palette:palette)
                 .environment(\.colorScheme,dark ? .dark:.light))
             window.contentView=host
             window.orderFront(nil)
@@ -85,11 +87,11 @@ import SwiftUI
             try await shot("entry")
             PlanNavigationTests.click(window,at:NSPoint(x:width-(args.first ?? 245),y:700-(args.dropFirst().first ?? (dark ? 162:125))))
             try await shot("choose")
-            PlanNavigationTests.click(window,at:NSPoint(x:104,y:args.dropFirst(2).first ?? 48))
+            PlanNavigationTests.click(window,at:NSPoint(x:(width-min(550,width-32))/2+90,y:args.dropFirst(2).first ?? 76))
             try await shot("preview")
             precondition(state.day.history.isEmpty && state.day.activityPlans?.count == 3 && original.allSatisfy { state.day.activityPlans!.contains($0) })
             if dark {
-                PlanNavigationTests.click(window,at:NSPoint(x:width-80,y:args.dropFirst(3).first ?? 48))
+                PlanNavigationTests.click(window,at:NSPoint(x:width-(width-min(550,width-32))/2-60,y:args.dropFirst(3).first ?? 76))
                 try await shot("result")
             }
             window.orderOut(nil)

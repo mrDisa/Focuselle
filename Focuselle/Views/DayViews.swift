@@ -620,7 +620,6 @@ struct TodayView: View {
     let wide: Bool
     let contentHeight: CGFloat
     @DayState private var showingRecords = false
-    @DayState private var showingDaySummary=false
     @DayState private var selectedPlan: String?
     @DayState private var showsActivityPicker = false
     @DayState private var loggingUnplanned = false
@@ -683,7 +682,6 @@ struct TodayView: View {
             TodayActivityPicker(state: state, listHeight: max(172, min(188, contentHeight - 200)))
         }
         .sheet(isPresented: $loggingUnplanned) { PlanLogEditor(state: state, plan: nil) }
-        .sheet(isPresented:$showingDaySummary) {TodaySummarySheet(state:state,palette:palette)}
         .sheet(item: $recording) { PlanLogEditor(state: state, plan: $0) }
         .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
             get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
@@ -717,7 +715,7 @@ struct TodayView: View {
                     .foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
             }.layoutPriority(1)
             Spacer(minLength: 0)
-            Button {showingDaySummary=true} label:{
+            Button {state.workspaceModal = .daySummary} label:{
                 if wide {
                     Label(state.language=="ru" ? "Итоги дня":"Day summary",systemImage:"chart.bar.xaxis")
                 } else {Image(systemName:"chart.bar.xaxis").font(.system(size:16))}
@@ -1986,20 +1984,8 @@ struct ActivityPlannerView: View {
         self.state=state;self.contentHeight=contentHeight;self.wide=wide;self.catalogWidth=catalogWidth
         _calendarMode=DayState(initialValue:initialMode ?? (state.proSheet?.belongsToCalendar == true ? .day : wide ? .week:.day))
     }
-    @DayState private var transfer: CalendarTransfer?
     @DayState private var markerMenuID:String?
-    var body: some View {
-        Group {
-            if transfer == .copy && state.hasPro {
-                CalendarCopyPanel(state:state,palette:palette,close:{ transfer=nil })
-                    .id(state.proWorkspaceGeneration)
-            } else if transfer == .ics {
-                CalendarImportPanel(state:state,palette:palette,close:{ transfer=nil })
-            } else {
-                plannerBody
-            }
-        }.animation(reduceMotion ? nil : .focuselle(0.18),value:transfer)
-    }
+    var body: some View { plannerBody }
     private var plannerBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             StorageStatusView(state: state)
@@ -2198,7 +2184,7 @@ struct ActivityPlannerView: View {
                 if !agenda.past && agenda.remaining<0 {Image(systemName:"exclamationmark.circle").foregroundStyle(palette.secondary).help(state.text("dayOverloadHelp"))}
                 Spacer(minLength:0)
                 if state.hasPro && !agenda.plans.isEmpty {
-                    Button { transfer = .copy } label: {
+                    Button { state.workspaceModal = .calendarCopy } label: {
                         if wide {Label(state.language=="ru" ? "Повторить день":"Repeat day",systemImage:"doc.on.doc").fixedSize()}
                         else {Image(systemName:"doc.on.doc").frame(width:18,height:18)}
                     }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
@@ -2206,7 +2192,7 @@ struct ActivityPlannerView: View {
                         .accessibilityLabel(state.language == "ru" ? "Скопировать день" : "Copy day")
                         .accessibilityIdentifier("calendar.copy")
                 }
-                Button { transfer = .ics } label: {
+                Button { state.workspaceModal = .calendarImport } label: {
                     if wide {Label(state.language=="ru" ? "Импорт":"Import",systemImage:"square.and.arrow.down").fixedSize()}
                     else {Image(systemName:"square.and.arrow.down").frame(width:18,height:18)}
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))

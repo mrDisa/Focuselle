@@ -124,17 +124,17 @@ struct TodaySummaryView: View {
 struct TodaySummarySheet: View {
     @ObservedObject var state:AppState
     let palette:FocusPalette
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     var body:some View {
         TimelineView(.periodic(from:Date(),by:30)) { _ in
             let now=Date()
             VStack(alignment:.trailing,spacing:10) {
-                Button {dismiss()} label:{Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(palette.secondary)}
+                Button {close()} label:{Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(palette.secondary)}
                     .buttonStyle(.plain).accessibilityLabel(state.language=="ru" ? "Закрыть":"Close")
                 ScrollView {
-                    TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{dismiss()})
+                    TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{close()})
                 }.scrollBounceBehavior(.basedOnSize)
-            }.padding(18).frame(width:510).frame(minHeight:300,maxHeight:680)
+            }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
                 .background(palette.background).foregroundStyle(palette.ink)
         }
     }

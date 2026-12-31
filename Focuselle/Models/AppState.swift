@@ -184,8 +184,12 @@ final class AppState: ObservableObject {
         defaults.set(next.map(\.rawValue), forKey: "navigationOrder.v1")
     }
 
+    enum WorkspaceModal: Equatable { case daySummary, calendarImport, calendarCopy }
+    @Published var workspaceModal: WorkspaceModal?
+
     @Published var screen: Screen = .home {
         didSet {
+            workspaceModal = nil
             proSheet = nil
             showsPlanComparison = false
             showsAccountAuth = false

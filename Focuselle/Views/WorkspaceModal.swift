@@ -1,0 +1,65 @@
+import SwiftUI
+
+/// The scrim is a sibling, not an ancestor gesture. The card consumes its
+/// entire rectangle independently of its buttons, including empty padding.
+struct WorkspaceModalBackdrop<Content: View>: View {
+    let palette: FocusPalette
+    let preferredWidth: CGFloat
+    let preferredHeight: CGFloat
+    let canDismiss: Bool
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(palette.dark ? 0.60 : 0.36)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if canDismiss { close() } }
+                    .accessibilityHidden(true)
+                ZStack {
+                    RoundedRectangle(cornerRadius:20)
+                        .fill(palette.background)
+                        .contentShape(Rectangle())
+                        .onTapGesture {}
+                    content()
+                }
+                .frame(width:max(1,min(preferredWidth,geo.size.width-32)),
+                       height:max(1,min(preferredHeight,geo.size.height-32)))
+                .background(palette.background,in:RoundedRectangle(cornerRadius:20))
+                .clipShape(RoundedRectangle(cornerRadius:20))
+                .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(palette.border,lineWidth:1).allowsHitTesting(false))
+                .shadow(color:.black.opacity(0.23),radius:20,y:6)
+                .accessibilityElement(children:.contain)
+            }
+        }
+        .onExitCommand { if canDismiss { close() } }
+    }
+}
+
+extension View {
+    @MainActor func workspaceModalHost(state:AppState,palette:FocusPalette)->some View {
+        let close={state.workspaceModal=nil}
+        return self
+            .allowsHitTesting(state.workspaceModal == nil)
+            .accessibilityHidden(state.workspaceModal != nil)
+            .onChange(of:state.hasPro) { _, pro in
+                if !pro && state.workspaceModal == .calendarCopy { close() }
+            }
+            .overlay {
+                switch state.workspaceModal {
+                case .daySummary:
+                    WorkspaceModalBackdrop(palette:palette,preferredWidth:510,preferredHeight:650,canDismiss:true,close:close) {
+                        TodaySummarySheet(state:state,palette:palette,close:close)
+                    }
+                case .calendarImport:
+                    CalendarImportPanel(state:state,palette:palette,close:close)
+                case .calendarCopy:
+                    if state.hasPro {
+                        CalendarCopyPanel(state:state,palette:palette,close:close)
+                            .id(state.proWorkspaceGeneration)
+                    }
+                case nil: EmptyView()
+                }
+            }
+    }
+}

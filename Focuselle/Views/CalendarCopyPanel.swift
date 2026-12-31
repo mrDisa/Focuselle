@@ -27,7 +27,15 @@ struct CalendarCopyPanel: View {
         }
     }
 
+    private var defaultCandidate:Date {
+        let calendar=Calendar.current
+        let base=max(calendar.startOfDay(for:Date()),calendar.startOfDay(for:state.plannerDate))
+        return calendar.date(byAdding:.day,value:1,to:base) ?? base
+    }
     var body: some View {
+        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:620,canDismiss:preview == nil && weeks == 1 && chosen == [defaultCandidate] && Calendar.current.isDate(candidate,inSameDayAs:defaultCandidate),close:close) { panel }
+    }
+    private var panel: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
                 Text(t("Копировать день","Copy day")).font(.title2.bold())
@@ -78,8 +86,7 @@ struct CalendarCopyPanel: View {
             if !error.isEmpty { Text(error).font(.callout) }
         }.padding(18).background(palette.panel,in:RoundedRectangle(cornerRadius:20))
             .onAppear {
-                let base = max(Calendar.current.startOfDay(for:Date()),Calendar.current.startOfDay(for:state.plannerDate))
-                candidate = Calendar.current.date(byAdding:.day,value:1,to:base) ?? base
+                candidate = defaultCandidate
                 chosen = [candidate]
             }
     }

@@ -1664,7 +1664,6 @@ private struct RecordedTimeCard: View {
     @PlannerState private var insight: ProgressInsight?
     @PlannerState private var selectedDay: String?
     @PlannerState private var review: EveningReviewRoute?
-    @PlannerState private var showSummary=false
     @PlannerState private var refresh = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1703,7 +1702,7 @@ private struct RecordedTimeCard: View {
                         else if let day=insight.report.days.first {
                             if day.actualMinutes>0 || day.plannedMinutes>0 {dayDetail(day)}
                             if range.calendar.isDateInToday(range.start) {
-                                Button {showSummary=true} label:{Label(text("Итоги дня","Day summary"),systemImage:"chart.bar.xaxis")}
+                                Button {state.workspaceModal = .daySummary} label:{Label(text("Итоги дня","Day summary"),systemImage:"chart.bar.xaxis")}
                                     .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
                             }
                         }
@@ -1757,7 +1756,6 @@ private struct RecordedTimeCard: View {
             insight = result
         }
         .sheet(item:$review) { EveningReviewView(state:state,route:$0) }
-        .sheet(isPresented:$showSummary) { TodaySummarySheet(state:state,palette:palette) }
     }
 
     private func dayDetail(_ day:ProAnalyticsDay)->some View {

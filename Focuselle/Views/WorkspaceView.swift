@@ -137,6 +137,7 @@ struct WorkspaceView: View {
                 }
             }
         }
+        .workspaceModalHost(state:state,palette:palette)
         .controlSize(.regular).tint(palette.accent)
         .frame(minWidth: 340, minHeight: 400)
         .overlay(alignment:.top) {

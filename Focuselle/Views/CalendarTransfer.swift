@@ -35,7 +35,17 @@ struct CalendarImportPanel: View {
     #endif
     private func t(_ ru:String,_ en:String)->String {state.language == "ru" ? ru:en}
 
+    private var datesUnchanged:Bool {
+        let calendar=Calendar.current
+        let now=Date()
+        return calendar.isDate(from,inSameDayAs:calendar.date(byAdding:.day,value:-30,to:now) ?? now)
+            && calendar.isDate(through,inSameDayAs:calendar.date(byAdding:.day,value:30,to:now) ?? now)
+    }
+
     var body: some View {
+        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:620,canDismiss:!loading && !showPicker && (completed || (preview == nil && datesUnchanged)),close:close) { panel }
+    }
+    private var panel: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
                 Text(t("Импорт календаря","Import calendar")).font(.title2.weight(.semibold))
