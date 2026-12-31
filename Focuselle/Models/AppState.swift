@@ -13,7 +13,7 @@ enum Screen: String, CaseIterable, Identifiable {
     var titleKey: String {
         switch self { case .home: "todayTitle"; case .planner: "calendar"; case .activity: "progressTitle"; default: rawValue }
     }
-    static let navigation = allCases.filter { $0 != .settings }
+    static let navigation: [Screen] = [.home, .planner, .activity, .focus]
     // Keep settings and the profile fixed; discard unknown/duplicated entries
     // and append newly introduced navigation destinations after an update.
     static func navigationOrder(_ raw: [String]?) -> [Screen] {

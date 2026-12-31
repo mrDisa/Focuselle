@@ -96,7 +96,7 @@ import SwiftUI
             try await shot("entry")
             PlanNavigationTests.click(window,at:NSPoint(x:width-(args.first ?? 177),y:700-(args.dropFirst().first ?? (dark ? 162:125))))
             try await shot("choose")
-            PlanNavigationTests.click(window,at:NSPoint(x:(width-min(550,width-32))/2+100,y:700-(args.dropFirst(2).first ?? (dark ? 288:264))))
+            PlanNavigationTests.click(window,at:NSPoint(x:(width-min(550,width-32))/2+100,y:700-(args.dropFirst(2).first ?? (dark ? 418:394))))
             try await shot("preview")
             precondition(state.day.history.isEmpty && (state.day.activityPlans ?? []).isEmpty)
             if dark {

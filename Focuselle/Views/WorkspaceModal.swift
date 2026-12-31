@@ -62,7 +62,7 @@ extension View {
             .overlay {
                 switch state.workspaceModal {
                 case .daySummary:
-                    WorkspaceModalBackdrop(palette:palette,preferredWidth:510,preferredHeight:650,canDismiss:true,close:close) {
+                    WorkspaceModalBackdrop(palette:palette,preferredWidth:510,preferredHeight:340,canDismiss:true,close:close) {
                         TodaySummarySheet(state:state,palette:palette,close:close)
                     }
                 case .calendarImport:

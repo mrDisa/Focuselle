@@ -20,8 +20,10 @@ struct AppearanceTests {
         let bundle = Bundle(path: ProcessInfo.processInfo.environment["FOCUS_BUILD_APP"] ?? root.appendingPathComponent(".build/Focuselle.app").path)!
         try testWelcome(bundle: bundle, temporary: temporary)
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
-        precondition(Screen.navigation == [.home, .planner, .focus, .activity])
-        precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+        precondition(Screen.navigation == [.home, .planner, .activity, .focus])
+        precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘4", "⌘3"])
+        precondition(Screen.navigationOrder(nil) == [.home,.planner,.activity,.focus])
+        precondition(Screen.navigationOrder(["home","planner","focus","activity"]) == [.home,.planner,.focus,.activity])
         precondition(Screen.navigationOrder(["activity","focus","activity","settings","unknown"]) == [.activity,.focus,.home,.planner])
         precondition(Screen.navigationDestination(.home,displacement:73,rowHeight:48,in:Screen.navigation)==2)
         precondition(Screen.navigationDestination(.activity,displacement:-999,rowHeight:48,in:Screen.navigation)==0)

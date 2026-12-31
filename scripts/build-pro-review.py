@@ -351,7 +351,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     }
     mouse(.leftMouseUp,top-96)
     try? await Task.sleep(for:.milliseconds(300))
-    let reordered=state.navigationOrder == [.planner,.focus,.home,.activity]
+    let reordered=state.navigationOrder == [.planner,.activity,.home,.focus]
     let dragDidNotNavigate=state.screen == .home
     host.layoutSubtreeIfNeeded()
     if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {

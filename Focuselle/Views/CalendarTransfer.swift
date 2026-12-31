@@ -43,7 +43,7 @@ struct CalendarImportPanel: View {
     }
 
     var body: some View {
-        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:620,canDismiss:!loading && !showPicker && (completed || (preview == nil && datesUnchanged)),discardPrompt:(loading || showPicker) ? nil : t("Выбранные даты и просмотр будут сброшены. В календарь ничего не добавится.","The selected dates and preview will be discarded. Nothing will be added to your calendar."),discardTitle:t("Закрыть без сохранения?","Close without saving?"),discardAction:t("Закрыть","Discard"),cancelAction:t("Отмена","Cancel"),close:close) { panel }
+        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:state.calendarImportAccount == nil ? 220 : (completed ? 280 : (preview == nil ? (message.isEmpty ? 360 : 415) : 620)),canDismiss:!loading && !showPicker && (completed || (preview == nil && datesUnchanged)),discardPrompt:(loading || showPicker) ? nil : t("Выбранные даты и просмотр будут сброшены. В календарь ничего не добавится.","The selected dates and preview will be discarded. Nothing will be added to your calendar."),discardTitle:t("Закрыть без сохранения?","Close without saving?"),discardAction:t("Закрыть","Discard"),cancelAction:t("Отмена","Cancel"),close:close) { panel }
     }
     private var panel: some View {
         VStack(alignment:.leading,spacing:14) {
