@@ -23,9 +23,10 @@ struct CalendarReminderSettings: View {
                         Text(lead.title(russian: ru)).tag(lead)
                     }
                 }
-            Text(ru ? "Только для занятий со временем начала. Можно настроить отдельно в карточке занятия. Пропущенные уведомления не присылаются задним числом." :
-                "Only activities with a start time. You can customize each activity; missed reminders won’t be sent retroactively.")
+            Text(ru ? "Для занятий со временем начала; отдельный интервал можно выбрать в карточке занятия. В уведомлении есть кнопка отложить на 5 мин." :
+                "For timed activities; customize each activity in its editor. Snooze a reminder for five minutes from its notification.")
                 .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            if compact {notificationPreview}
             if reminders.preferences.lead != .off {
                 Divider()
                 SettingsSwitch(title: ru ? "Показывать название занятия" : "Show activity name", isOn: Binding(
@@ -40,6 +41,31 @@ struct CalendarReminderSettings: View {
                 }
             }
         }.padding(.vertical, 4)
+    }
+
+    private var notificationPreview:some View {
+        let enabled=reminders.preferences.lead != .off
+        return VStack(alignment:.leading,spacing:9) {
+            HStack(spacing:10) {
+                Image(systemName:enabled ? "bell.fill":"bell.slash")
+                    .font(.system(size:19,weight:.medium)).frame(width:36,height:36)
+                    .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                VStack(alignment:.leading,spacing:4) {
+                    Text(enabled ? (ru ? "Пример уведомления":"Example notification") : (ru ? "Напоминания выключены":"Reminders off"))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                    Text(enabled ? (reminders.preferences.revealNames ? (ru ? "Монтаж ролика":"Edit a video"):(ru ? "Запланированное занятие":"Scheduled activity")) : (ru ? "Включи их в любой момент":"Enable them whenever you need"))
+                        .font(.system(size:14,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                    if enabled {Text(ru ? "Начало по плану: 15:00":"Scheduled for 15:00").font(.caption).foregroundStyle(palette.secondary)}
+                }
+                Spacer(minLength:0)
+            }
+            if enabled {
+                Text(ru ? "Напомнить через 5 мин":"Snooze 5 min")
+                    .font(.caption.weight(.medium)).padding(.horizontal,9).padding(.vertical,5)
+                    .background(palette.elevated,in:RoundedRectangle(cornerRadius:6))
+            }
+        }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:14)
+         .accessibilityElement(children:.combine).accessibilityLabel(ru ? "Пример напоминания":"Reminder preview")
     }
 
     @ViewBuilder private var permissionStatus: some View {

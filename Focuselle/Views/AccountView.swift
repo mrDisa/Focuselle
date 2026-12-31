@@ -740,7 +740,7 @@ private struct ProfileActivityCard: View, Equatable {
         if palette.style == .midnight && palette.dark {
             return palette.midnightContribution(level == 3 ? 4 : level)
         }
-        switch level {
+        return switch level {
         case 1: palette.ink.opacity(palette.dark ? 0.30 : 0.27)
         case 2: palette.ink.opacity(0.61)
         case 3: palette.ink
