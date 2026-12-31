@@ -304,6 +304,18 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:860,height:620),to:output.appendingPathComponent("welcome-reminders.png"))
     await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:360,height:620),to:output.appendingPathComponent("welcome-reminders-compact.png"))
     state.calendarReminders.chooseLead(.off)
+    state.screen = .home
+    state.workspaceModal = .daySummary
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:780),to:output.appendingPathComponent("modal-day-summary.png"),click:CGPoint(x:960,y:600))
+    let summaryDismissed = state.workspaceModal == nil
+    state.screen = .planner
+    state.workspaceModal = .calendarImport
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:780),to:output.appendingPathComponent("modal-calendar-import.png"),click:CGPoint(x:960,y:600))
+    let importDismissed = state.workspaceModal == nil
+    state.workspaceModal = nil
+    state.openAccountProfile()
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("profile-sync.png"))
+    await checkNavigationRail(state,output:output,summaryDismissed:summaryDismissed,importDismissed:importDismissed)
     state.screen = .activity
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
@@ -311,6 +323,45 @@ private final class ProReviewRejectNetwork: URLProtocol {
     if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
+}
+
+@MainActor private func checkNavigationRail(_ state:AppState,output:URL,summaryDismissed:Bool,importDismissed:Bool) async {
+    state.screen = .home
+    for (index,screen) in Screen.navigation.enumerated() {state.moveNavigation(screen,to:index)}
+    let size=CGSize(width:1020,height:760)
+    let host=NSHostingView(rootView:WorkspaceView(state:state).environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))
+    let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.appearance=NSAppearance(named:.darkAqua)
+    window.contentView=host;window.orderFront(nil)
+    try? await Task.sleep(for:.milliseconds(500))
+    host.layoutSubtreeIfNeeded()
+    let x:CGFloat=28,top:CGFloat=size.height-28
+    func mouse(_ type:NSEvent.EventType,_ y:CGFloat) {
+        if let event=NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,eventNumber:9,clickCount:1,pressure:type == .leftMouseUp ? 0:1) {window.sendEvent(event)}
+    }
+    PlanNavigationTests.click(window,at:CGPoint(x:x,y:top-48))
+    try? await Task.sleep(for:.milliseconds(200))
+    let clickOpened=state.screen == .planner
+    state.screen = .home
+    mouse(.leftMouseDown,top)
+    try? await Task.sleep(for:.milliseconds(440))
+    for step in 1...8 {
+        mouse(.leftMouseDragged,top-CGFloat(step)*12)
+        try? await Task.sleep(for:.milliseconds(45))
+    }
+    mouse(.leftMouseUp,top-96)
+    try? await Task.sleep(for:.milliseconds(300))
+    let reordered=state.navigationOrder == [.planner,.focus,.home,.activity]
+    let dragDidNotNavigate=state.screen == .home
+    host.layoutSubtreeIfNeeded()
+    if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try? bitmap.representation(using:.png,properties:[:])?.write(to:output.appendingPathComponent("rail-reordered.png"))
+    }
+    let verdict="summary outside=\\(summaryDismissed) import outside=\\(importDismissed) rail click=\\(clickOpened) rail drag=\\(reordered) no navigation on drag=\\(dragDidNotNavigate) order=\\(state.navigationOrder.map(\\.rawValue))"
+    try? Data(verdict.utf8).write(to:output.appendingPathComponent("rail-modal-check.txt"))
+    window.orderOut(nil)
+    for (index,screen) in Screen.navigation.enumerated() { state.moveNavigation(screen,to:index) }
 }
 
 @MainActor private func captureProReview<V:View>(_ view:V,size:CGSize,to url:URL,click:CGPoint?=nil) async {
