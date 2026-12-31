@@ -790,7 +790,8 @@ struct DayAgenda {
                   DayBook.safeItem(plan.item),plan.item.minutes<=1440-time else { continue }
             let finish = time + plan.item.minutes
             if earlier || (same && finish <= minute) {
-                late.append(plan)
+                // Calendar imports have no attendance evidence. Keep them available for review.
+                if !plan.id.hasPrefix("ics-") { late.append(plan) }
                 continue
             }
             if time <= minute && same { running = plan }

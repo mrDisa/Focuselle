@@ -1977,7 +1977,20 @@ struct ActivityPlannerView: View {
         self.state=state;self.contentHeight=contentHeight;self.wide=wide;self.catalogWidth=catalogWidth
         _calendarMode=DayState(initialValue:initialMode ?? (state.proSheet?.belongsToCalendar == true ? .day : wide ? .week:.day))
     }
+    @DayState private var transfer: CalendarTransfer?
     var body: some View {
+        Group {
+            if transfer == .copy && state.hasPro {
+                CalendarCopyPanel(state:state,palette:palette,close:{ transfer=nil })
+                    .id(state.proWorkspaceGeneration)
+            } else if transfer == .ics {
+                CalendarImportPanel(state:state,palette:palette,close:{ transfer=nil })
+            } else {
+                plannerBody
+            }
+        }.animation(reduceMotion ? nil : .focuselle(0.18),value:transfer)
+    }
+    private var plannerBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             StorageStatusView(state: state)
             // The calendar always retains identical bounds and identity.
@@ -2128,6 +2141,20 @@ struct ActivityPlannerView: View {
                 if total>0 {Text(state.text("desktopMVPPlanShort")+" · "+state.actualActivityTime(Double(total*60))).font(.system(size:12,weight:.medium).monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1)}
                 if !agenda.past && agenda.remaining<0 {Image(systemName:"exclamationmark.circle").foregroundStyle(palette.secondary).help(state.text("dayOverloadHelp"))}
                 Spacer(minLength:0)
+                if state.hasPro && !agenda.plans.isEmpty {
+                    Button { transfer = .copy } label: {
+                        Image(systemName:"doc.on.doc").frame(width:18,height:18)
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                        .help(state.language == "ru" ? "Скопировать день" : "Copy day")
+                        .accessibilityLabel(state.language == "ru" ? "Скопировать день" : "Copy day")
+                        .accessibilityIdentifier("calendar.copy")
+                }
+                Button { transfer = .ics } label: {
+                    Image(systemName:"square.and.arrow.down").frame(width:18,height:18)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                    .help(state.language == "ru" ? "Импорт календаря .ics" : "Import .ics calendar")
+                    .accessibilityLabel(state.language == "ru" ? "Импорт календаря" : "Import calendar")
+                    .accessibilityIdentifier("calendar.import")
                 Button {showUnscheduled=true} label:{
                     HStack(spacing:6) {
                         Image(systemName:"tray")

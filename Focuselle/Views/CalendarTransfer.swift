@@ -1,0 +1,178 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+private typealias TransferState<T> = SwiftUI.State<T>
+enum CalendarTransfer: Equatable { case ics, copy }
+
+#if CALENDAR_TRANSFER_TEST
+struct ImportFixtureKey: EnvironmentKey {
+    static let defaultValue: Data? = nil
+}
+extension EnvironmentValues {
+    var importFixture:Data? {
+        get { self[ImportFixtureKey.self] }
+        set { self[ImportFixtureKey.self] = newValue }
+    }
+}
+#endif
+
+struct CalendarImportPanel: View {
+    @ObservedObject var state: AppState
+    let palette:FocusPalette
+    let close:()->Void
+    @TransferState private var from = Calendar.current.date(byAdding:.day,value:-30,to:Date()) ?? Date()
+    @TransferState private var through = Calendar.current.date(byAdding:.day,value:30,to:Date()) ?? Date()
+    @TransferState private var showPicker = false
+    @TransferState private var preview:CalendarImport.Preview?
+    @TransferState private var loading = false
+    @TransferState private var message = ""
+    @TransferState private var completed = false
+    @TransferState private var review:EveningReviewRoute?
+    @TransferState private var job:Task<Void,Never>?
+    @TransferState private var token = UUID()
+    #if CALENDAR_TRANSFER_TEST
+    @Environment(\.importFixture) private var fixture
+    #endif
+    private func t(_ ru:String,_ en:String)->String {state.language == "ru" ? ru:en}
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text(t("Импорт календаря","Import calendar")).font(.title2.weight(.semibold))
+                Spacer()
+                Button { close() } label:{Image(systemName:"xmark.circle.fill").font(.title3)}
+                    .buttonStyle(.plain).foregroundStyle(palette.secondary).accessibilityLabel(t("Закрыть","Close"))
+            }
+            if let id = state.calendarImportAccount {
+                if completed, let preview {
+                    success(preview)
+                } else if let preview {
+                    summary(preview)
+                    HStack {
+                        Button(t("Назад","Back")) {self.preview=nil;message=""}
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,compact:true))
+                        Spacer()
+                        Button(t("Добавить","Add")+" (\(preview.additions.count))") {
+                            do {
+                                try state.applyCalendarImport(preview,accountID:id)
+                                completed=true;message=""
+                            } catch { message=t("Не удалось применить. Проверь синхронизацию, заверши активную сессию и повтори просмотр.","Check sync, end any running session and preview again.") }
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,compact:true))
+                            .disabled(preview.additions.isEmpty || state.hasOpenInterval || state.day.active != nil)
+                    }
+                } else {
+                    setup
+                }
+                if !message.isEmpty { Text(message).font(.callout).fixedSize(horizontal:false,vertical:true) }
+            } else {
+                Text(t("Для импорта войди в аккаунт и включи синхронизацию. Гостевой план не переносится автоматически. Если есть конфликт синхронизации, сначала разреши его.",
+                       "Sign in and enable sync for import. Guest plans are not transferred automatically. Resolve any sync conflict first."))
+                Button(t("Открыть профиль","Open profile")) {close();state.openAccountProfile()}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+            }
+            Spacer(minLength:0)
+        }.padding(18).foregroundStyle(palette.ink).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .workspacePanel(palette,radius:18)
+            .onChange(of:state.proWorkspaceGeneration) { _,_ in close() }
+            .onChange(of:state.calendarImportAccount) { _,_ in close() }
+            .onDisappear { token=UUID();job?.cancel() }
+            .sheet(item:$review) { EveningReviewView(state:state,route:$0) }
+    }
+
+    private var setup:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                Text(t("Перенеси планы из Google Calendar или Apple Calendar. Распакуй ZIP и выбери один файл .ics.",
+                       "Export Google Calendar or Apple Calendar. Unzip the archive and select one .ics file."))
+                Text(t("Сначала проверь даты","Choose your dates")).font(.headline)
+                DatePicker(t("С","From"),selection:$from,displayedComponents:.date).datePickerStyle(.field)
+                DatePicker(t("По","Through"),selection:$through,displayedComponents:.date).datePickerStyle(.field)
+                Text(t("До 366 дней · до 8 МБ · до 2 000 частей событий","Up to 366 days · 8 MB · 2,000 event segments"))
+                    .font(.caption).foregroundStyle(palette.secondary)
+                Button {
+                    #if CALENDAR_TRANSFER_TEST
+                    if let fixture { load(nil,fixture);return }
+                    #endif
+                    showPicker=true
+                } label: {Label(t("Выбрать файл .ics","Choose .ics file"),systemImage:"folder")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(loading)
+                if loading { Text(t("Читаем календарь…","Reading calendar…")) }
+                Text(t("Файл обрабатывается на Mac. После подтверждения названия, даты и длительности попадут в план аккаунта. Участники, ссылки из описания и место не переносятся.",
+                       "The file stays on this Mac. After confirmation, titles, dates and durations sync with your account. Attendees, descriptions and locations are omitted."))
+                    .font(.callout).foregroundStyle(palette.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+        }.disabled(loading)
+            .fileImporter(isPresented:$showPicker,allowedContentTypes:[UTType(filenameExtension:"ics") ?? .data]) { value in
+                if case .success(let url) = value {load(url,nil)}
+            }
+    }
+
+    private func load(_ url:URL?,_ fixture:Data?) {
+        let start=from,end=through,scope=state.proWorkspaceGeneration,owner=state.calendarImportAccount
+        let request=UUID()
+        token=request;message="";loading=true
+        job=Task {
+            let worker = Task.detached(priority:.userInitiated) {
+                let data:Data
+                if let url {
+                    let access=url.startAccessingSecurityScopedResource()
+                    defer { if access {url.stopAccessingSecurityScopedResource()} }
+                    data=try CalendarImport.read(url)
+                } else if let fixture { data=fixture }
+                else {throw CalendarImport.Failure.file}
+                return try CalendarImport.parse(data,from:start,through:end)
+            }
+            defer {if token == request {loading=false}}
+            do {
+                let parsed = try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                guard !Task.isCancelled,token==request,owner==state.calendarImportAccount,scope==state.proWorkspaceGeneration else {return}
+                preview=CalendarImport.preview(parsed,book:state.day,workspace:scope)
+            } catch CalendarImport.Failure.dates {message=t("Выбери от 1 до 366 дней.","Select 1–366 days.")}
+            catch CalendarImport.Failure.limit {message=t("Слишком большой календарь. Сократи период или экспортируй один календарь.","Reduce the range or export a smaller calendar.")}
+            catch {message=t("Не удалось прочитать файл. Нужен распакованный .ics в UTF-8.","Choose an unzipped UTF-8 .ics file.")}
+        }
+    }
+
+    private func summary(_ p:CalendarImport.Preview)->some View {
+        let r=p.parsed
+        return ScrollView {
+            LazyVStack(alignment:.leading,spacing:11) {
+                Text(t("Проверка перед импортом","Review import")).font(.headline)
+                Text((state.displayedName ?? "")+" · "+r.zone).font(.caption).foregroundStyle(palette.secondary)
+                Text(t("Добавятся только планы. Фактическое время не начисляется.","Plans only. No time will be logged.")).font(.callout)
+                if r.allDay>0 {Text(t("На весь день · \(r.allDay). Без времени начала, по 24 ч плана за день.","All day · \(r.allDay). Untimed, 24 planned hours per day."))}
+                if r.split>0 {Text(t("Разделены по дням или границам периода · \(r.split)","Split by day or range boundary · \(r.split)"))}
+                if r.rounded>0 {Text(t("Округлены до целых минут · \(r.rounded)","Rounded to minute boundaries · \(r.rounded)"))}
+                if p.duplicates+r.repeated>0 {Text(t("Повторы и ранее перенесённые события · ","Duplicates and prior imports · ")+String(p.duplicates+r.repeated))}
+                if r.cancelled+r.outside>0 {Text(t("Исключены, отменены или вне периода · ","Excluded, cancelled or outside range · ")+String(r.cancelled+r.outside))}
+                if !r.warnings.isEmpty {
+                    Text(t("Не поддерживаются или повреждены · \(r.warnings.count)","Unsupported or invalid · \(r.warnings.count)")).font(.headline)
+                    ForEach(r.warnings.indices,id:\.self){ i in Text(r.warnings[i].isEmpty ? t("Без названия","Untitled"):r.warnings[i]) }
+                }
+                if !p.conflicts.isEmpty {
+                    Text(t("Пропустим пересечения · ","Conflicts to skip · ")+String(p.conflicts.count)).font(.headline)
+                    ForEach(p.conflicts) { row($0) }
+                }
+                Divider()
+                Text(t("Новые занятия · ","New activities · ")+String(p.additions.count)).font(.headline)
+                ForEach(p.additions) { row($0) }
+            }.frame(maxWidth:.infinity,alignment:.leading).font(.callout)
+        }
+    }
+    private func row(_ plan:ActivityPlan)->some View {
+        VStack(alignment:.leading,spacing:3) {
+            Text(state.title(plan.item)).fontWeight(.medium)
+            Text(plan.day+" · "+(plan.startMinute.map(plannedTime) ?? t("Весь день","All day"))+" · \(plan.item.minutes) "+t("мин","min"))
+                .font(.caption).foregroundStyle(palette.secondary)
+        }
+    }
+    @ViewBuilder private func success(_ value:CalendarImport.Preview)->some View {
+        Text(t("Добавлено на этом Mac · ","Added on this Mac · ")+String(value.additions.count)).font(.headline)
+        Text(t("Для переноса на другие устройства сервер должен поддерживать синхронизацию календаря. Прошедшие занятия остаются без отметок.","Transfer to other devices requires calendar sync support on the server. Past activities remain unmarked."))
+        if let plan=value.additions.last(where:{$0.elapsed(at:Date())}),let date=LocalDay.date(plan.day) {
+            Button(t("Подвести итоги за ","Review ")+plan.day) {review=EveningReviewRoute(state,date:date)}
+                .buttonStyle(WorkspaceActionStyle(palette:palette))
+        }
+        Button(t("В календарь","Back to calendar")) {close()}.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+    }
+}
