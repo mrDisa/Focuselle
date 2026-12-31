@@ -1217,12 +1217,38 @@ private struct CalendarRepeatFields: View {
     }
 }
 
-@MainActor private func repeatSummary(_ pending:CalendarRecurrence.Pending,state:AppState)->String {
-    let ru=state.language=="ru"
-    let preview=pending.preview
-    let added=preview.added.map(\.day).joined(separator:", ")
-    let skipped=preview.skipped.map{row in row.day+" · "+(row.duplicate ? (ru ? "уже есть":"already scheduled"):(ru ? "занято":"unavailable"))}.joined(separator:"\n")
-    return (ru ? "Будет добавлено: ":"Will add: ")+String(preview.added.count)+"\n"+added+(skipped.isEmpty ? "":"\n\n"+(ru ? "Пропустим:":"Skip:")+"\n"+skipped)
+private struct CalendarRepeatPreview:View {
+    let state:AppState
+    let palette:FocusPalette
+    let pending:CalendarRecurrence.Pending
+    let back:()->Void
+    let apply:()->Void
+    private var ru:Bool{state.language=="ru"}
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(ru ? "Проверка повтора":"Review repeat").font(.title2.weight(.semibold))
+            Text((ru ? "Добавим: ":"Will add: ")+String(pending.preview.added.count)).font(.callout.weight(.medium))
+            ScrollView {
+                VStack(alignment:.leading,spacing:6) {
+                    ForEach(pending.preview.added){plan in
+                        Label(plan.day,systemImage:"checkmark.circle").foregroundStyle(palette.ink)
+                    }
+                    ForEach(pending.preview.skipped,id:\.day){row in
+                        Label(row.day+" · "+(row.duplicate ? (ru ? "уже есть":"already scheduled"):(ru ? "занято":"unavailable")),systemImage:"minus.circle")
+                            .foregroundStyle(palette.secondary)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }.frame(maxHeight:200).scrollBounceBehavior(.basedOnSize)
+            HStack {
+                Button(state.text("back"),action:back).buttonStyle(WorkspaceActionStyle(palette:palette))
+                Spacer()
+                Button(ru ? "Добавить":"Add",action:apply)
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                    .accessibilityIdentifier("calendar.repeat.apply")
+            }
+        }
+        .accessibilityIdentifier("calendar.repeat.preview")
+    }
 }
 
 struct CalendarQuickEditor: View {
@@ -1275,7 +1301,11 @@ struct CalendarQuickEditor: View {
         return CalendarQuickPlan.canMake(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:14) {
+        Group {
+            if let pending=repeatPending {
+                CalendarRepeatPreview(state:state,palette:palette,pending:pending,back:{repeatPending=nil},apply:{applyRepeat(pending)})
+            } else {
+                VStack(alignment:.leading,spacing:14) {
             HStack(spacing:8) {
                 Image(systemName:"calendar.badge.plus").font(.system(size:16,weight:.medium)).foregroundStyle(palette.secondary)
                 Text(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
@@ -1368,13 +1398,13 @@ struct CalendarQuickEditor: View {
                 Button(state.text(untimed ? "desktopPlannerConfirmAdd":"saveItem"),action:save).buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
                     .keyboardShortcut(.defaultAction).disabled(!canSave)
             }
+                        }
+            }
         }.padding(16).frame(width:342).foregroundStyle(palette.ink).tint(palette.accent)
+            .workspaceDraftDirty(validTitle || timeChanged || repeatCount>1 || untimedMinutes != "25")
             .focusellePanelEntrance()
-             .onAppear {DispatchQueue.main.async{nameFocused=true}}
-            .alert(state.language=="ru" ? "Проверка повтора":"Review repeat",isPresented:Binding(get:{repeatPending != nil},set:{if !$0 {repeatPending=nil}}),presenting:repeatPending){pending in
-                Button(state.text("cancel"),role:.cancel){}
-                Button(state.language=="ru" ? "Добавить":"Add"){applyRepeat(pending)}
-            } message:{pending in Text(repeatSummary(pending,state:state))}
+            .onAppear {DispatchQueue.main.async{nameFocused=true}}
+
     }
 
     private func timeField(_ label:String,value:Binding<String>,isEnd:Bool)->some View {
@@ -1414,7 +1444,7 @@ struct CalendarQuickEditor: View {
     private func applyRepeat(_ pending:CalendarRecurrence.Pending) {
         guard !saving, openedWorkspace==state.proWorkspaceGeneration,!state.dayError,
               let next=CalendarRecurrence.apply(pending,book:state.day,now:Date()),
-              state.commitCalendarEdit(next,workspace:openedWorkspace) else {failed=true;return}
+              state.commitCalendarEdit(next,workspace:openedWorkspace) else {repeatPending=nil;failed=true;return}
         saving=true;repeatPending=nil
         onSave(pending.base);dismiss()
     }
@@ -3026,7 +3056,11 @@ struct ActivityPlanEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        Group {
+            if let pending=repeatPending {
+                CalendarRepeatPreview(state:state,palette:palette,pending:pending,back:{repeatPending=nil},apply:{applyRepeat(pending)})
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
             if showsCalendar {
                 VStack(alignment:.leading,spacing:16) {
                     heading(state.text("desktopPlannerDate"))
@@ -3047,6 +3081,8 @@ struct ActivityPlanEditor: View {
                 Label(state.text("daySlotChanged"),systemImage:"exclamationmark.circle").font(.callout)
                     .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
+                        }
+            }
         }.padding(20).frame(minWidth: 300, idealWidth: 500, maxWidth: 500)
             .workspaceDraftDirty(draftChanged)
             .onChange(of:date){_,_ in draftChanged=true}
@@ -3057,10 +3093,7 @@ struct ActivityPlanEditor: View {
             .onChange(of:reminderLead){_,_ in draftChanged=true}
             .onChange(of:repeatCount){_,_ in draftChanged=true}
             .onChange(of:repeatCadence){_,_ in draftChanged=true}
-            .alert(state.language=="ru" ? "Проверка повтора":"Review repeat",isPresented:Binding(get:{repeatPending != nil},set:{if !$0 {repeatPending=nil}}),presenting:repeatPending){pending in
-                Button(state.text("cancel"),role:.cancel){}
-                Button(state.language=="ru" ? "Добавить":"Add"){applyRepeat(pending)}
-            } message:{pending in Text(repeatSummary(pending,state:state))}
+
             .animation(reduceMotion ? nil:.focuselle(0.22),value:showsCalendar)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
@@ -3318,7 +3351,7 @@ struct ActivityPlanEditor: View {
     private func applyRepeat(_ pending:CalendarRecurrence.Pending) {
         guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError,
               let next=CalendarRecurrence.apply(pending,book:state.day,now:Date()),
-              state.commitCalendarEdit(next,workspace:openedWorkspace) else {commitFailed=true;return}
+              state.commitCalendarEdit(next,workspace:openedWorkspace) else {repeatPending=nil;commitFailed=true;return}
         saving=true;repeatPending=nil
         for plan in pending.preview.added where plan.startMinute != nil {state.calendarReminders.setOverride(reminderLead,for:plan.id)}
         state.plannerDate=date;state.highlightedPlanID=pending.base.id;dismiss()

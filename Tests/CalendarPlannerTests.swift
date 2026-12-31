@@ -174,7 +174,7 @@ import SwiftUI
             let editor=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:slot,palette:palette,initialTitle:"анг"){_ in}
             try await render(editor.background(palette.panel),size:CGSize(width:342,height:390),dark:dark,to:out.appendingPathComponent("calendar-quick-\(dark ? "dark":"light").png"))
             let unscheduled=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:0,palette:palette,initialTitle:"Подготовить материалы",untimed:true){_ in}
-            try await render(unscheduled.background(palette.panel),size:CGSize(width:342,height:310),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
+            try await render(unscheduled.background(palette.panel),size:CGSize(width:342,height:386),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
         }
         let fresh=CalendarQuickPlan.makeUntimed(name:"Проверка без времени",selectedID:nil,duration:25,date:tomorrow,book:book,items:all,now:Date(),title:state.title)!
         precondition(fresh.plan.startMinute==nil && fresh.plan.item.minutes==25 && fresh.book.own.contains(fresh.plan.item))

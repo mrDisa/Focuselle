@@ -1358,6 +1358,9 @@ enum CalendarRecurrence {
     private static func build(base:ActivityPlan,expected:ActivityPlan?,own:Pastime?,cadence:Cadence,count:Int,limit:Int?,book:DayBook,now:Date)->(DayBook,Preview)? {
         guard (2...12).contains(count),let first=LocalDay.date(base.day),
               var next=book.editingFuturePlan(base,replacing:expected,dayLimit:limit,now:now) else{return nil}
+        if expected==nil && book.scheduledPlans.contains(where:{
+            !$0.isCalendarMarker && $0.day==base.day && $0.item.id==base.item.id && $0.startMinute==base.startMinute
+        }) {return nil}
         if let own {
             guard own.id==base.item.id,!next.own.contains(where:{$0.id==own.id}) else{return nil}
             next.own.insert(own,at:0)
@@ -1368,7 +1371,16 @@ enum CalendarRecurrence {
             guard let date=cal.date(byAdding:.day,value:offset*cadence.rawValue,to:first) else{return nil}
             let day=LocalDay.string(date)
             // Existing copies, including completed plans, are not recreated.
-            let id=base.id+"-r-"+day
+            let suffix="-r-"+day
+            // Legacy IDs may be up to 128 bytes; retain a bounded stable
+            // prefix with a deterministic hash if the original won't fit.
+            let prefix:String
+            if base.id.utf8.count+suffix.utf8.count<=128 {prefix=base.id}
+            else {
+                let hash=base.id.utf8.reduce(UInt64(14695981039346656037)) {($0 ^ UInt64($1)) &* 1099511628211}
+                prefix="repeat-"+String(hash,radix:16)
+            }
+            let id=prefix+suffix
             let candidate=ActivityPlan(id:id,item:base.item,day:day,startMinute:base.startMinute)
             let duplicate=next.scheduledPlans.contains{p in
                 p.id==id || (!p.isCalendarMarker && p.day==day && p.item.id==base.item.id && p.startMinute==base.startMinute)

@@ -42,6 +42,11 @@ struct DayBookTests {
         let weeklySaved=CalendarRecurrence.apply(weekly,book:DayBook(),now:now)!
         precondition(weeklySaved.own==[item] && weeklySaved.scheduledPlans.count==3)
         precondition(CalendarRecurrence.prepare(base:untimed,expected:nil,cadence:.weekly,count:13,book:DayBook(),now:now)==nil)
+        var duplicate=untimed;duplicate.id="another-base"
+        precondition(CalendarRecurrence.prepare(base:duplicate,expected:nil,cadence:.weekly,count:2,book:weeklySaved,now:now)==nil)
+        var legacy=untimed;legacy.id=String(repeating:"x",count:128)
+        let long=CalendarRecurrence.prepare(base:legacy,expected:nil,cadence:.weekly,count:2,book:DayBook(),now:now)!
+        precondition(long.preview.added.allSatisfy{$0.id.utf8.count<=128})
         // Moving one generated instance must not change its siblings.
         let original=weeklySaved.scheduledPlans.first{$0.id=="read-r-2027-03-14"}!
         var moved=original; moved.day="2027-03-15";moved.startMinute=720
