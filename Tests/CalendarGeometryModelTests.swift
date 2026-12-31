@@ -85,6 +85,9 @@ import Foundation
         let new=CalendarQuickPlan.make(name:" english ",selectedID:nil,start:720,end:750,date:tomorrow,book:book,items:[queued.item],now:now,title:{$0.name ?? $0.id})!
         precondition(new.plan.id==queued.id && new.plan.item.minutes==30 && new.book.own.isEmpty)
         precondition(CalendarQuickPlan.make(name:"New",selectedID:nil,start:730,end:760,date:tomorrow,book:new.book,items:[queued.item],now:now,title:{$0.name ?? $0.id})==nil)
+        let study=CalendarQuickPlan.make(name:"Japanese",selectedID:nil,start:800,end:845,date:tomorrow,book:book,items:[queued.item],now:now,newCategory:"learn",title:{$0.name ?? $0.id})!
+        precondition(study.plan.item.category=="learn" && study.book.own.contains{$0.id==study.plan.item.id && $0.category=="learn"})
+        precondition(CalendarQuickPlan.make(name:"Invalid",selectedID:nil,start:800,end:845,date:tomorrow,book:book,items:[],now:now,newCategory:"bad",title:{$0.name ?? $0.id})==nil)
         precondition(CalendarQuickPlan.endMinute("00:00")==1440 && CalendarQuickPlan.displayTime(1440)=="00:00")
         precondition(CalendarQuickPlan.formatTyping("17",previous:"1")=="17:")
         precondition(CalendarQuickPlan.formatTyping("17",previous:"17:")=="17" && CalendarQuickPlan.formatTyping("905")=="09:05")

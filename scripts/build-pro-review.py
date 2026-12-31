@@ -154,11 +154,17 @@ private final class ProReviewRejectNetwork: URLProtocol {
             book.history.append(DayEntry(item:study,start:studyStart,end:studyEnd,goalID:english.id))
         }
         book.dayEndMinutes=23*60
-        let upcoming=((currentMinute+29)/15)*15
+        let calendarDemo=isProReview && currentMinute>15 && currentMinute+45<book.dayEndMinutes
+        let upcoming=((currentMinute+(calendarDemo ? 59:29))/15)*15
         if upcoming+60<book.dayEndMinutes {
             book.activityPlans?.append(ActivityPlan(item:meeting,day:LocalDay.string(today),startMinute:upcoming))
         }
-        book.activityPlans?.append(ActivityPlan(item:study,day:LocalDay.string(today)))
+        if calendarDemo {
+            var scheduledStudy=study;scheduledStudy.minutes=45
+            book.activityPlans?.append(ActivityPlan(item:scheduledStudy,day:LocalDay.string(today),startMinute:currentMinute-5))
+        } else {
+            book.activityPlans?.append(ActivityPlan(item:study,day:LocalDay.string(today)))
+        }
         book.activityPlans?.append(ActivityPlan(item:bible,day:LocalDay.string(today)))
         let routineDay=cal.date(byAdding:.day,value:2,to:today)!
         let routineKey=LocalDay.string(routineDay)
@@ -349,9 +355,24 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await checkRecordDialog(state,output:output)
     state.screen = .activity
     state.visualStyle = .classic
-    if isProReview,let week=ProWeeklyPeriod.range() {
-        state.progressSection = .analysis
-        state.selectReportRange(start:week.start,end:week.end)
+    if isProReview,let account=state.activity.proProtectionSettings?.accountID {
+        // Only a synthetic account/sample. No live foreground app or system
+        // notifications are read and no real applications can be blocked.
+        _=state.activity.updateProProtection(accountID:account){
+            $0.timerMode = .study
+            $0.study.enabled=true;$0.study.calendarEnabled=true
+            $0.study.applications=["com.valvesoftware.steam"]
+            $0.study.websites=["tiktok.com"]
+        }
+        let p=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
+        await captureProReview(ScrollView{ProProtectionView(state:state,tracker:state.activity,palette:p).padding(20)}.background(p.background),
+            size:CGSize(width:650,height:860),to:output.appendingPathComponent("scheduled-protection-rules.png"))
+        state.activity.start()
+        state.screen = .planner;state.plannerDate = .now
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("scheduled-protection-calendar.png"))
+        await captureProReview(FocusProtectionCard(state:state,tracker:state.activity,palette:p).padding(20).background(p.background),
+            size:CGSize(width:650,height:340),to:output.appendingPathComponent("scheduled-protection-active.png"))
+        state.openPro(.protect)
     } else {
         state.progressSection = .goals
         state.selectReportPeriod(.sevenDays)

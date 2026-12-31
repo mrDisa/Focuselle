@@ -101,6 +101,40 @@ struct ProProtectionTests {
         settings.work.websites = Set((0..<60).map { "example\($0).com" })
         let bounded = settings.sanitized(protected: protected)
         precondition(bounded.work.applications.count == 50 && bounded.work.websites.count == 50)
+        // A traditional timer profile never silently starts calendar protection.
+        settings=ProProtectionSettings(accountID:a)
+        settings.study.enabled=true;settings.study.applications=[app];settings.study.websites=["tiktok.com"]
+        let block=ProScheduledProtectionWindow(planID:"english",title:"English",category:"learn",start:now,end:now.addingTimeInterval(80*60))
+        let scheduled=ProProtectionContext(accountID:a,entitled:true,focused:false,scheduled:[block])
+        precondition(match(app,scheduled)==nil)
+        settings.study.calendarEnabled=true
+        let hit=match(app,scheduled)
+        precondition(hit == .init(mode:.study,rule:.application,scheduledUntil:block.end))
+        precondition(ProProtectionPolicy.decision(base:.init(reason:.paused,until:now.addingTimeInterval(600)),
+            match:hit,now:now,pausedUntil:now.addingTimeInterval(600),proExceptionUntil:now.addingTimeInterval(600)).until==block.end)
+        precondition(match(app,scheduled,tracked:false)==nil)
+        precondition(match(app,.init(accountID:b,entitled:true,focused:false,scheduled:[block]))==nil)
+        precondition(match(app,.init(accountID:a,entitled:false,focused:false,scheduled:[block]))==nil)
+        let web=match(chrome,scheduled,observation:sample(domain:"www.tiktok.com"))
+        precondition(web?.rule == .website("www.tiktok.com") && web?.scheduledUntil==block.end)
+        precondition(match(chrome,scheduled,observation:sample(domain:"tiktok.com",expiry:0))==nil)
+        let finished=ProScheduledProtectionWindow(planID:"old",title:"Old",category:"learn",start:now.addingTimeInterval(-3600),end:now)
+        let futureBlock=ProScheduledProtectionWindow(planID:"future",title:"Future",category:"learn",start:now.addingTimeInterval(1),end:now.addingTimeInterval(3600))
+        precondition(match(app,.init(accountID:a,entitled:true,focused:false,scheduled:[finished,futureBlock]))==nil)
+        settings.work.enabled=true;settings.work.calendarEnabled=true;settings.work.applications=["com.example.work"]
+        let overlap=ProScheduledProtectionWindow(planID:"work",title:"Work",category:"work",start:now,end:now.addingTimeInterval(120*60))
+        let concurrent=ProProtectionContext(accountID:a,entitled:true,focused:false,scheduled:[block,overlap])
+        precondition(match(app,concurrent)?.mode == .study)
+        precondition(match("com.example.work",concurrent)?.scheduledUntil==overlap.end)
+        settings.work.applications.insert(app)
+        precondition(match(app,concurrent)?.scheduledUntil==overlap.end)
+        settings.assignCalendarCategory("learn",to:.rest)
+        precondition(match(app,scheduled)==nil)
+        settings.assignCalendarCategory("learn",to:.study)
+        precondition(match(app,scheduled)?.mode == .study)
+        settings.assignCalendarCategory("learn",to:nil)
+        precondition(match(app,scheduled)==nil)
+        print("PASS calendar opt-in, category mapping, overlap union, strict time bounds, website and entitlement")
         print("Pro protection policy tests passed")
     }
 }

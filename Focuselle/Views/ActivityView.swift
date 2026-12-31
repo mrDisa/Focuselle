@@ -102,7 +102,7 @@ struct ActivityView: View {
                      "Records active apps. Distractions and restrictions are configured separately.")
                     .font(.system(size:13)).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 if tracker.error {Text(state.text("activityStorageError")).font(.callout).foregroundStyle(palette.error)}
-                if tracker.strictProfileRunning {Text(state.language=="ru" ? "Строгая защита активна. Поставь фокус на паузу, чтобы изменить учёт.":"Strict protection is active. Pause focus to change tracking.").font(.caption).foregroundStyle(palette.secondary)}
+                if tracker.strictProfileRunning {Text(!tracker.activeCalendarProtection.isEmpty ? (state.language=="ru" ? "Работает защита по календарю. Останови её в настройках профиля, чтобы изменить учёт.":"Calendar protection is running. Pause it in the profile to change tracking.") : (state.language=="ru" ? "Строгая защита активна. Поставь фокус на паузу, чтобы изменить учёт.":"Strict protection is active. Pause focus to change tracking.")).font(.caption).foregroundStyle(palette.secondary)}
                 Divider()
                 DistractionSetupButton(state:state,tracker:tracker,palette:palette)
             }
@@ -771,8 +771,9 @@ struct ActivityLimitShieldView: View {
                         Text(title).font(.system(size: 23, weight: .semibold))
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                         if pro {
-                            Text(ru ? "Окно закрыто на время фокуса. На паузе защита снимается."
-                                    : "This window is covered during focus. Pause to lift protection.")
+                            let decision=tracker.restrictionState(for:bundleID,at:.now)
+                            Text(decision.until != nil ? (ru ? "Окно закрыто по расписанию. Защита снимется в конце занятия.":"This window is covered by the calendar until the activity ends.") :
+                                (ru ? "Окно закрыто на время фокуса. На паузе защита снимается.":"This window is covered during focus. Pause to lift protection."))
                                 .foregroundStyle(palette.secondary)
                         } else {
                             Text(state.text("restrictionsBlocked"))
@@ -863,7 +864,7 @@ struct AppRestrictionStatusView: View {
                     Text(state.text(key) + " " + until.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(state.locale)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if decision.reason == .proProfile && tracker.strictProfileRunning {
+                if decision.reason == .proProfile && (decision.until != nil || tracker.strictProfileRunning) {
                     Text(state.language == "ru" ? "Строгий режим · без исключений" : "Strict mode · no exceptions")
                         .font(.caption).foregroundStyle(shieldPalette?.secondary ?? Color.secondary)
                 } else if decision.isBlocked || decision.reason == .temporaryException {

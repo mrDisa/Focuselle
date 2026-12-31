@@ -156,7 +156,7 @@ struct PlanComparisonPage: View {
             text("Подробный учёт активных приложений", "Detailed active app tracking"),
             text("Сверка рабочего дня без таймера", "Review your day without a timer"),
             text("Рекомендации по времени на основе истории", "Time recommendations based on history"),
-            text("Персональные режимы и строгая защита фокуса", "Personal modes and strict focus protection"),
+            text("Защита приложений и сайтов по таймеру и календарю", "App and website protection by timer and calendar"),
             text("Дополнительные инструменты календаря", "Additional calendar tools")
         ] : [
             text("Таймер фокуса", "Focus timer"), text("Планировщик дня", "Day planner"),
@@ -206,7 +206,7 @@ struct PlanComparisonPage: View {
                 state.openPro(.report)
             }
             Divider()
-            guideRow("shield",text("Защита фокуса","Focus protection"),text("Фокус · выбери, что будет ограничено","Focus · choose what to restrict")) {
+            guideRow("shield",text("Защита фокуса","Focus protection"),text("Календарь и фокус · выбери приложения и категории","Calendar and focus · choose apps and categories")) {
                 state.openPro(.protect)
             }
         }.padding(16).workspacePanel(palette,radius:14)

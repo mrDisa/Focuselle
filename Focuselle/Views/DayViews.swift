@@ -1285,6 +1285,24 @@ struct CalendarRepeatPreview:View {
     }
 }
 
+/// A short honest preview of the schedule rule when creating or editing a timed event.
+private struct CalendarProtectionHint:View {
+    @ObservedObject var state:AppState
+    let category:String
+    let palette:FocusPalette
+    var body:some View {
+        if state.hasPro,let settings=state.activity.proProtectionSettings,
+           let mode=settings.calendarProtectionMode(for:category),
+           !settings[mode].applications.subtracting(state.activity.ledger.excluded).isEmpty || !settings[mode].websites.isEmpty {
+            let ru=state.language=="ru"
+            let detail=state.activity.enabled ? "" : (ru ? " · включи учёт":" · enable tracking")
+            Label((ru ? "Защита: ":"Protection: ") + mode.title(russian:ru) + detail,systemImage:"shield")
+                .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+}
+
 struct CalendarQuickEditor: View {
     @ObservedObject var state:AppState
     let date:Date
@@ -1297,6 +1315,7 @@ struct CalendarQuickEditor: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @DayState private var title:String
     @DayState private var selectedID:String?
+    @DayState private var newCategory="work"
     @DayState private var startText:String
     @DayState private var endText:String
     @DayState private var timeChanged=false
@@ -1321,7 +1340,11 @@ struct CalendarQuickEditor: View {
     private var end:Int?{CalendarQuickPlan.endMinute(endText)}
     private var duration:Int{if untimed{return Int(untimedMinutes) ?? 0};if let a=start,let b=end,b>a{return b-a};return 0}
     private var suggestions:[Pastime]{CalendarQuickPlan.suggestions(query:title,items:state.pastimes,book:state.day,date:date,now:Date(),title:state.title)}
-    private var matchesExisting:Bool {suggestions.contains{CalendarQuickPlan.canonical(state.title($0))==CalendarQuickPlan.canonical(title)}}
+    private var exactItem:Pastime? {
+        if let selectedID,let item=state.pastimes.first(where:{$0.id==selectedID}) {return item}
+        return suggestions.first{CalendarQuickPlan.canonical(state.title($0))==CalendarQuickPlan.canonical(title)}
+    }
+    private var matchesExisting:Bool {exactItem != nil}
     private var validTitle:Bool{!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     private var pastTime:Bool {
         guard let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) else{return true}
@@ -1330,10 +1353,10 @@ struct CalendarQuickEditor: View {
     private var canSave:Bool {
         guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError,validTitle,!pastTime else{return false}
         if untimed {
-            return CalendarQuickPlan.canMakeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+            return CalendarQuickPlan.canMakeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),newCategory:newCategory,title:state.title)
         }
         guard let a=start,let b=end else{return false}
-        return CalendarQuickPlan.canMake(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+        return CalendarQuickPlan.canMake(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),newCategory:newCategory,title:state.title)
     }
     var body:some View {
         Group {
@@ -1379,6 +1402,21 @@ struct CalendarQuickEditor: View {
                         }.buttonStyle(WorkspaceRowStyle(palette:palette)).help(state.title(item))
                     }
                 }
+            }
+            if validTitle {
+                HStack(spacing:6) {
+                    Image(systemName:categorySymbol(exactItem?.category ?? newCategory)).foregroundStyle(palette.secondary)
+                    Text(state.text("category")).font(.caption).foregroundStyle(palette.secondary)
+                    Spacer(minLength:3)
+                    if let item=exactItem {
+                        Text(state.text(item.category)).font(.callout.weight(.medium))
+                    } else {
+                        ProChoiceMenu(title:state.text("category"),selection:$newCategory,
+                                      options:activityCategories.map{($0,state.text($0))},palette:palette)
+                            .accessibilityIdentifier("calendar.quick.category")
+                    }
+                }
+                if !untimed {CalendarProtectionHint(state:state,category:exactItem?.category ?? newCategory,palette:palette)}
             }
             if untimed {
                 HStack {
@@ -1488,9 +1526,9 @@ struct CalendarQuickEditor: View {
         guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError else {return}
         let result:CalendarQuickPlan.Result?
         if untimed {
-            result=CalendarQuickPlan.makeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+            result=CalendarQuickPlan.makeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),newCategory:newCategory,title:state.title)
         } else if let a=start,let b=end {
-            result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+            result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),newCategory:newCategory,title:state.title)
         } else {result=nil}
         guard let result else{failed=true;return}
         if repeatCount>1 {
@@ -1898,6 +1936,13 @@ private struct PlannerCalendarTimeline: View {
         let subtitle=stamp+"–"+plannedTime(end)
         let status = plan.review?.outcome.label(state.language == "ru") ?? (missed ? state.text("dayMissed") : nil)
         let highlighted=state.highlightedPlanID==plan.id
+        let protectedMode:ProProtectionMode? = {
+            guard state.hasPro,plan.isOpen,plan.startMinute != nil,let settings=state.activity.proProtectionSettings,
+                  let mode=settings.calendarProtectionMode(for:plan.item.category),
+                  !settings[mode].applications.subtracting(state.activity.ledger.excluded).isEmpty || !settings[mode].websites.isEmpty else{return nil}
+            return mode
+        }()
+        let protectionLabel=protectedMode.map{(state.language=="ru" ? " · Защита: ":" · Protection: ")+$0.title(russian:state.language=="ru")} ?? ""
         return Button { onOpen(plan,date) } label: {
             HStack(alignment:.top,spacing:6) {
                 Rectangle().fill(complete ? palette.secondary.opacity(0.55):palette.accent.opacity(missed ? 0.44:0.9)).frame(width:2)
@@ -1915,9 +1960,12 @@ private struct PlannerCalendarTimeline: View {
                     VStack(alignment:.leading,spacing:1) {
                         HStack(alignment:.top,spacing:3) {
                             if !plan.isOpen && width>38 {Image(systemName:plan.review?.outcome.symbol ?? "checkmark").font(.system(size:8,weight:.semibold)).padding(.top,2)}
+                            if protectedMode != nil && width>90 && height>=42 {
+                                Image(systemName:"shield.fill").font(.system(size:9,weight:.medium)).foregroundStyle(palette.secondary).padding(.top,2)
+                            }
                             Text(title).font(.system(size:height<42 ? 10.5:11,weight:.semibold))
                                 .fixedSize(horizontal:false,vertical:true)
-                                .frame(width:max(1,width-13-(complete && width>38 ? 12:0)),alignment:.leading)
+                                .frame(width:max(1,width-13-(complete && width>38 ? 12:0)-(protectedMode != nil && width>90 && height>=42 ? 12:0)),alignment:.leading)
                                 .frame(maxHeight:textHeight,alignment:.topLeading)
                                 .fixedSize(horizontal:false,vertical:true).clipped()
                                 .mask(VStack(spacing:0){Rectangle();LinearGradient(colors:[.black,.clear],startPoint:.top,endPoint:.bottom).frame(height:3)})
@@ -1935,7 +1983,8 @@ private struct PlannerCalendarTimeline: View {
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
          .accessibilityLabel(title+" · "+subtitle+(status.map { " · "+$0 } ?? (complete ? " · "+state.text("dayDone") : "")))
-         .help(title+" · "+subtitle)
+         .help(title+" · "+subtitle+protectionLabel)
+         .accessibilityHint(protectionLabel)
          .contextMenu {
              if !complete && !active {
                  Button(state.text("editItem")){onOpen(plan,date)}
@@ -2422,6 +2471,12 @@ struct ActivityPlannerView: View {
     private func calendarTools(past:Bool)->some View {
         HStack(spacing:4) {
             if !past && state.hasPro {
+                Button {state.openPro(.protect)} label:{
+                    Image(systemName:"shield").font(.system(size:15,weight:.medium)).frame(width:18,height:18)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34,compact:true))
+                    .help(state.language=="ru" ? "Защита по расписанию":"Calendar protection")
+                    .accessibilityLabel(state.language=="ru" ? "Защита по расписанию":"Calendar protection")
+                    .accessibilityIdentifier("calendar.toolbar.protection")
                 Menu {
                     Button {state.openPro(.templates)}label:{Label(state.language=="ru" ? "Шаблоны распорядка":"Day templates",systemImage:"square.stack")}
                     Divider()
@@ -3288,6 +3343,7 @@ struct ActivityPlanEditor: View {
             dateField
             if !moving { durationField }
             startField
+            if hasTime {CalendarProtectionHint(state:state,category:item.category,palette:palette)}
             if existing==nil && !moving { CalendarRepeatFields(state:state,palette:palette,count:$repeatCount,cadre:$repeatCadence) }
             if hasTime { CalendarReminderOverridePicker(state: state, palette: palette, lead: $reminderLead) }
             if !saving && existing != plan && (conflicts || !validTime) {

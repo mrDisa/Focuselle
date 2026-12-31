@@ -158,10 +158,14 @@ final class AppState: ObservableObject {
         showsOnboarding = false
     }
 
-    @Published var dayError = false { didSet { if oldValue != dayError { refreshCalendarReminders() } } }
+    private var protectionCalendarCache: (key:String, windows:[ProScheduledProtectionWindow])?
+    @Published var dayError = false { didSet { if oldValue != dayError {
+        protectionCalendarCache=nil; activity.refreshProProtection(); refreshCalendarReminders()
+    } } }
     @Published var day: DayBook {
         didSet {
-            guard !dayError else { refreshCalendarReminders(); return }
+            protectionCalendarCache=nil
+            guard !dayError else { activity.refreshProProtection(); refreshCalendarReminders(); return }
             do {
                 try saveDayWorkspace()
                 if activeSyncScope != nil { queueAccountSync() }
@@ -169,6 +173,26 @@ final class AppState: ObservableObject {
             activity.refreshProProtection()
             refreshCalendarReminders()
         }
+    }
+
+    /// Reuse precisely the same wall-clock conversion as calendar reminders.
+    /// No time is inferred for undated, skipped, completed or all-day markers.
+    func scheduledProtectionWindows(on now:Date, calendar:Calendar = .current) -> [ProScheduledProtectionWindow] {
+        guard !dayError,storageReady,hasPro else{return []}
+        let local=LocalDay.string(now,timeZone:calendar.timeZone)
+        let key=local+"|"+calendar.timeZone.identifier+"|"+language
+        if let cached=protectionCalendarCache,cached.key==key{return cached.windows}
+        let windows=day.scheduledPlans.compactMap {plan -> ProScheduledProtectionWindow? in
+            guard plan.isOpen,plan.day==local,let minute=plan.startMinute,
+                  (0..<1440).contains(minute),(1...1440-minute).contains(plan.item.minutes) else{return nil}
+            let event=CalendarReminderEvent(id:plan.id,day:plan.day,startMinute:minute,duration:plan.item.minutes,name:title(plan.item))
+            guard let start=CalendarReminderPlanner.start(event,calendar:calendar) else{return nil}
+            let end=CalendarReminderPlanner.end(event,start:start,calendar:calendar)
+            guard end>start else{return nil}
+            return .init(planID:plan.id,title:title(plan.item),category:plan.item.category,start:start,end:end)
+        }.sorted{($0.start,$0.end,$0.planID)<($1.start,$1.end,$1.planID)}
+        protectionCalendarCache=(key,windows)
+        return windows
     }
 
     /// A timetable notification belongs to exactly the current workspace and
@@ -535,6 +559,7 @@ final class AppState: ObservableObject {
         proRefreshGeneration += 1
         proRequestedToken = nil
         proEntitlement = nil
+        protectionCalendarCache=nil
         proUsageBoundary=Date()
         proLoading = false
         proVerificationFailed = account.session != nil
@@ -860,6 +885,7 @@ final class AppState: ObservableObject {
                  focused:(self.timer.isRunning && self.timer.phase == .focus) || activityFocused,
                  activityCategory:activityFocused ? self.day.active?.item.category : nil)
         }
+        activity.proScheduleProvider = { [weak self] now in self?.scheduledProtectionWindows(on:now) ?? [] }
         activity.trackingChanged = { [weak self] value in self?.browser.setActivityEnabled(value) }
         activity.goalAccrual = { [weak self] intervals in
             self?.recordGoalActivity(intervals)

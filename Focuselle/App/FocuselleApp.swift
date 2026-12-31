@@ -503,7 +503,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if let id {
                 self.limitShield.present(id: id, state: state) {
                     self.limitShield.dismiss()
-                    state.screen = .activity
+                    if state.activity.proShieldActive,state.hasPro {
+                        if state.screen != .focus || state.proSheet != .protect {state.openPro(.protect)}
+                    } else {
+                        state.screen = .activity
+                        state.progressSection = .apps
+                    }
                     open()
                 }
             } else { self.limitShield.dismiss() }

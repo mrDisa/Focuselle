@@ -20,7 +20,7 @@ enum ProPage: String, CaseIterable, Identifiable {
         case .plan: return ru ? "Цели, сроки, свободное время и приоритеты." : "Goals, deadlines, free time and priorities."
         case .adapt: return ru ? "Пересчёт дня без удаления существующих занятий." : "Replan without deleting existing activities."
         case .report: return ru ? "План и факт, недельный отчёт, динамика." : "Plan vs. actual, weekly report and trends."
-        case .protect: return ru ? "Профили ограничений для фокус-сессий." : "Restriction profiles for focus sessions."
+        case .protect: return ru ? "Профили ограничений для фокуса и календаря." : "Restriction profiles for focus and calendar."
         case .templates: return ru ? "Повторяемые планы без ручного ввода." : "Reusable plans without re-entering tasks."
         }
     }

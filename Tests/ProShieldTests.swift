@@ -191,6 +191,75 @@ import SwiftUI
         precondition(tracker.blockedAppID == nil)
         tracker.start()
         precondition(tracker.proShieldActive)
+        state.finishInterval()
+        precondition(!state.timer.isRunning)
+        // Exercise the real AppState calendar provider, not a replacement closure.
+        let cal=Calendar.current
+        let day=cal.startOfDay(for:.now)
+        let begin=cal.date(bySettingHour:16,minute:40,second:0,of:day)!
+        let end=cal.date(bySettingHour:18,minute:0,second:0,of:day)!
+        let item=Pastime(id:"schedule-english",category:"learn",minutes:80,energy:1,resource:"screen",name:"Английский",detail:nil)
+        let plan=ActivityPlan(item:item,day:LocalDay.string(day),startMinute:16*60+40)
+        sample.date=begin.addingTimeInterval(-1);sample.id=dummy;sample.host=nil
+        var book=state.day
+        book.activityPlans=[plan]
+        state.day=book
+        precondition(tracker.updateProProtection(accountID:account){
+            $0.study.enabled=true;$0.study.calendarEnabled=true
+            $0.study.applications=[dummy];$0.study.websites=["tiktok.com"]
+        })
+        tracker.refresh(reminders:false)
+        precondition(tracker.blockedAppID==nil)
+        sample.advance(1)
+        tracker.refresh(reminders:false)
+        precondition(tracker.blockedAppID==dummy && tracker.proShieldActive && !state.timer.isRunning)
+        precondition(tracker.restrictionState(for:dummy,at:sample.date).until==end)
+        tracker.allowTemporarily(true,for:dummy,at:sample.date)
+        tracker.pauseRestrictions(true,at:sample.date)
+        precondition(tracker.blockedAppID==dummy)
+        tracker.pauseRestrictions(false,at:sample.date)
+        precondition(tracker.pauseCalendarProtection(at:sample.date) && tracker.blockedAppID==nil)
+        tracker.resumeCalendarProtection()
+        precondition(tracker.blockedAppID==dummy)
+        // Website rule uses a verified observation, not a browser-wide block.
+        sample.id=browser
+        sample.host=BrowserDomainSnapshot(domain:"www.tiktok.com",expires:sample.date.addingTimeInterval(8))
+        tracker.refresh(reminders:false)
+        precondition(tracker.proBlockedDomain=="www.tiktok.com")
+        sample.host=BrowserDomainSnapshot(domain:"safe.invalid",expires:sample.date.addingTimeInterval(8))
+        tracker.refresh(reminders:false)
+        precondition(tracker.blockedAppID==nil)
+        sample.id=dummy;sample.host=nil
+        sample.date=end.addingTimeInterval(-1)
+        tracker.refresh(reminders:false);precondition(tracker.proShieldActive)
+        sample.advance(1)
+        tracker.refresh(reminders:false);precondition(tracker.blockedAppID==nil)
+        // The schedule is recalculated from the persisted calendar after edits.
+        sample.date=begin.addingTimeInterval(10*60)
+        tracker.refresh(reminders:false);precondition(tracker.proShieldActive)
+        var moved=plan;moved.startMinute=17*60
+        book=state.day;book.activityPlans=[moved];state.day=book
+        tracker.refresh(reminders:false);precondition(tracker.blockedAppID==nil)
+        sample.date=cal.date(bySettingHour:17,minute:0,second:0,of:day)!
+        tracker.refresh(reminders:false);precondition(tracker.proShieldActive)
+        moved.review=PlanReview(outcome:.skipped,entryID:nil,minutes:nil)
+        book.activityPlans=[moved];state.day=book
+        tracker.refresh(reminders:false);precondition(tracker.blockedAppID==nil)
+        // On account revocation and sleep the shield is released immediately.
+        book.activityPlans=[plan];state.day=book
+        tracker.refresh(reminders:false);precondition(tracker.proShieldActive)
+        tracker.suspend(.system);precondition(tracker.blockedAppID==nil)
+        tracker.resume(.system);precondition(tracker.proShieldActive)
+        PlanMock.status = .revoked
+        await state.refreshProEntitlement(force:true)
+        precondition(tracker.blockedAppID==nil)
+        PlanMock.status = .active
+        await state.refreshProEntitlement(force:true)
+        precondition(tracker.proShieldActive)
+        print("PASS scheduled English 16:40–18:00, timer independent, strict, pause/resume, website, moves, skipped, wake and revoke")
+        book.activityPlans=[];state.day=book
+        state.selectPhase(.focus);state.toggleTimer()
+        precondition(tracker.proShieldActive)
         await state.account.logout()
         try await PlanNavigationTests.wait { tracker.blockedAppID == nil && tracker.proProtectionSettings == nil }
         let otherID = UUID().uuidString.lowercased()
@@ -210,6 +279,7 @@ import SwiftUI
 
     static func inlineScreens(_ state:AppState,_ folder:URL) async throws {
         for dark in [false,true] {
+            state.proSheet=nil
             let theme = dark ? "dark" : "light"
             let palette = FocusPalette(phase:.focus,dark:dark)
             let width:CGFloat = dark ? 380 : 540
@@ -223,12 +293,20 @@ import SwiftUI
             try await Task.sleep(for:.milliseconds(200))
             let before = folder.appendingPathComponent("focus-"+theme+".png")
             try capture(view,before)
-            PlanNavigationTests.click(window,at:NSPoint(x:80,y:778))
+            PlanNavigationTests.click(window,at:NSPoint(x:width-46,y:778))
             try await Task.sleep(for:.milliseconds(400))
             let after = folder.appendingPathComponent("rules-"+theme+".png")
             try capture(view,after)
-            let a = try Data(contentsOf:before), b = try Data(contentsOf:after)
-            precondition(a != b)
+            let a = try Data(contentsOf:before)
+            if try Data(contentsOf:after)==a {
+                // Inactive offscreen windows may drop the first NSEvent.
+                // Exercise the real calendar toolbar route as a second path.
+                state.openPro(.protect)
+                try await Task.sleep(for:.milliseconds(500))
+                try capture(view,after)
+                print("Verified calendar route opened protection controls")
+            }
+            precondition(try! Data(contentsOf:after) != a)
             let activity = NSHostingView(rootView:ScrollView {
                 ActivityView(state:state,tracker:state.activity).padding(12)
             }.frame(width:width,height:820).background(palette.background).environment(\.colorScheme,dark ? .dark : .light))

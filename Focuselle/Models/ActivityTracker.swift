@@ -67,7 +67,11 @@ final class ActivityTracker: ObservableObject {
     @Published private(set) var proProtectionSettings: ProProtectionSettings?
     @Published private(set) var proShieldActive = false
     @Published private(set) var proBlockedDomain: String?
-    private var lastProProtectionContext: ProProtectionContext?
+    @Published private var lastProProtectionContext: ProProtectionContext?
+    // AppState provides local calendar data, never a remote instruction. Pause
+    // is an explicit, temporary opt-out for exact windows, not a Free limit exception.
+    var proScheduleProvider: ((Date)->[ProScheduledProtectionWindow])? { didSet { refreshProProtection() } }
+    @Published private(set) var pausedCalendarProtection: Set<ProScheduledProtectionWindow> = []
     private struct ProExceptionKey: Hashable {
         let bundleID: String
         let host: String?
@@ -287,8 +291,8 @@ final class ActivityTracker: ObservableObject {
     }
 
     func refresh(reminders: Bool = true) {
-        reconcileProProtectionContext()
-        guard let sample = collectSample() else { return }
+        guard let sample = collectSample() else { reconcileProProtectionContext(); return }
+        reconcileProProtectionContext(at:sample.date)
         let previousBlock = blockedAppID
         enforceLimit(sample)
         let today = ActivityLedger.key(sample.date)
@@ -314,47 +318,107 @@ final class ActivityTracker: ObservableObject {
 
     /// Account changes and focus transitions cancel ephemeral exceptions immediately. No
     /// settings from a previous account are carried forward; invalid data loads as disabled.
+    private func resolvedProtectionContext(at now:Date, includePaused:Bool=false)->ProProtectionContext? {
+        guard var context=proProtectionContext?() else{return nil}
+        if context.entitled {
+            context.scheduled=(proScheduleProvider?(now) ?? []).filter{
+                $0.contains(now) && (includePaused || lastProProtectionContext?.canonicalID != context.canonicalID || !pausedCalendarProtection.contains($0))
+            }
+        } else {context.scheduled=[]}
+        return context
+    }
+
     @discardableResult
-    private func reconcileProProtectionContext() -> Bool {
-        let context = proProtectionContext?()
-        let previous = lastProProtectionContext
-        guard previous != context else { return false }
-        let accountID = context?.canonicalID
-        let previousMode = previous.flatMap { proProtectionSettings?.activeMode(for: $0) }
-        lastProProtectionContext = context
+    private func reconcileProProtectionContext(at now:Date = .now) -> Bool {
+        let previous=lastProProtectionContext
+        let raw=proProtectionContext?()
+        let accountID=raw?.canonicalID
+        let previousMode=previous.flatMap{proProtectionSettings?.activeMode(for:$0)}
+        if previous?.canonicalID != accountID || raw?.entitled != true {
+            if !pausedCalendarProtection.isEmpty {pausedCalendarProtection=[]}
+        } else if !pausedCalendarProtection.isEmpty {
+            let existing=Set(proScheduleProvider?(now) ?? [])
+            let retained=pausedCalendarProtection.filter{$0.end>now && existing.contains($0)}
+            if retained != pausedCalendarProtection {pausedCalendarProtection=retained}
+        }
+        let context=resolvedProtectionContext(at:now)
+        guard previous != context else{return false}
         if accountID != proProtectionSettings?.accountID {
             proProtectionSettings = accountID.flatMap {
-                ProProtectionSettings.load(accountID: $0, defaults: defaults, protected: Self.protectedAppIDs)
+                ProProtectionSettings.load(accountID:$0,defaults:defaults,protected:Self.protectedAppIDs)
             }
         }
-        let mode = context.flatMap { proProtectionSettings?.activeMode(for: $0) }
-        if previous?.canonicalID != accountID || previousMode != mode || context?.entitled != true || context?.focused != true {
+        lastProProtectionContext=context
+        let mode=context.flatMap{proProtectionSettings?.activeMode(for:$0)}
+        if previous?.canonicalID != accountID || previousMode != mode ||
+            previous?.scheduled != context?.scheduled || context?.entitled != true || context?.focused != true {
             proExceptions.removeAll()
         }
         return true
     }
 
-    /// AppState may call this from timer ticks; unchanged context does not acquire another sample.
+    /// AppState calls this on plan changes, timer transitions, and account
+    /// invalidation. Changed windows immediately reevaluate the frontmost app.
     func refreshProProtection() {
-        guard reconcileProProtectionContext() else { return }
-        if enabled && !suspended && !error { refresh(reminders: false) }
-        else if proShieldActive { releaseShield() }
+        let changed=reconcileProProtectionContext()
+        if changed {
+            if enabled && !suspended && !error {refresh(reminders:false)}
+            else if proShieldActive {releaseShield()}
+        }
+        // A newly edited upcoming event may arrive without changing the active
+        // context. Always keep its exact start/end in the polling schedule.
+        if enabled && !suspended && !error {scheduleRefresh(by:nil)}
     }
 
     var proProtectionEntitled: Bool {
-        guard let context = proProtectionContext?(), let id = context.canonicalID else { return false }
-        return context.entitled && id == proProtectionSettings?.accountID
+        guard let context=proProtectionContext?(),let id=context.canonicalID else{return false}
+        return context.entitled && id==proProtectionSettings?.accountID
     }
-
-    var proProtectionActiveMode: ProProtectionMode? {
-        guard enabled, !suspended, !error, let context = proProtectionContext?(), let settings = proProtectionSettings,
-              let mode = settings.activeMode(for: context), settings[mode].enabled else { return nil }
-        return mode
+    func calendarWindows(at now:Date = .now,includePaused:Bool=false)->[ProScheduledProtectionWindow] {
+        guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:now,includePaused:includePaused),let settings=proProtectionSettings else{return []}
+        return settings.scheduledWindows(for:context).filter{window in
+            guard let mode=settings.calendarProtectionMode(for:window.category) else{return false}
+            return !settings[mode].applications.subtracting(ledger.excluded).isEmpty || !settings[mode].websites.isEmpty
+        }
     }
-
+    var activeCalendarProtection:[ProScheduledProtectionWindow] {calendarWindows()}
+    var nextCalendarProtection: ProScheduledProtectionWindow? {
+        let now=Date()
+        guard proProtectionEntitled,let settings=proProtectionSettings else{return nil}
+        return (proScheduleProvider?(now) ?? []).first{window in
+            guard window.start>now,let mode=settings.calendarProtectionMode(for:window.category) else{return false}
+            return !settings[mode].applications.subtracting(ledger.excluded).isEmpty || !settings[mode].websites.isEmpty
+        }
+    }
+    var calendarProtectionPaused:Bool {
+        calendarWindows(includePaused:true).contains{pausedCalendarProtection.contains($0)}
+    }
+    @discardableResult
+    func pauseCalendarProtection(at now:Date = .now)->Bool {
+        guard proProtectionEntitled,!calendarWindows(at:now).isEmpty else{return false}
+        pausedCalendarProtection.formUnion(calendarWindows(at:now))
+        reconcileProProtectionContext(at:now)
+        refresh(reminders:false)
+        return true
+    }
+    func resumeCalendarProtection() {
+        guard proProtectionEntitled,!pausedCalendarProtection.isEmpty else{return}
+        pausedCalendarProtection=[]
+        if enabled && !suspended && !error {refresh(reminders:false)}
+        else {refreshProProtection()}
+    }
+    var proProtectionActiveMode:ProProtectionMode? {
+        guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:.now),let settings=proProtectionSettings else{return nil}
+        if let window=calendarWindows().first {return settings.calendarProtectionMode(for:window.category)}
+        if let mode=settings.timerActiveMode(for:context),settings[mode].enabled{return mode}
+        return nil
+    }
     var strictProfileRunning: Bool {
-        guard let mode = proProtectionActiveMode, let rules = proProtectionSettings?[mode] else { return false }
-        return rules.isStrict && (!rules.applications.isEmpty || !rules.websites.isEmpty)
+        if !activeCalendarProtection.isEmpty {return true}
+        guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:.now),
+              let settings=proProtectionSettings,let mode=settings.timerActiveMode(for:context) else{return false}
+        let rules=settings[mode]
+        return rules.enabled && rules.isStrict && (!rules.applications.isEmpty || !rules.websites.isEmpty)
     }
 
     @discardableResult
@@ -374,7 +438,7 @@ final class ActivityTracker: ObservableObject {
     }
 
     private func profileMatch(for id: String, at date: Date) -> ProProtectionMatch? {
-        ProProtectionPolicy.match(context: proProtectionContext?(), settings: proProtectionSettings,
+        ProProtectionPolicy.match(context: resolvedProtectionContext(at:date), settings: proProtectionSettings,
                                    tracked: enabled && !suspended && !error, bundleID: id,
                                    sample: lastProSample, now: date, protected: Self.protectedAppIDs,
                                    excluded: ledger.excluded)
@@ -388,7 +452,7 @@ final class ActivityTracker: ObservableObject {
         return ProProtectionPolicy.decision(base: base, match: match, now: date,
                                             pausedUntil: ledger.restrictionsPausedUntil,
                                             proExceptionUntil: match.flatMap { proExceptions[ProExceptionKey(id, $0)] },
-                                            strict: strictProfileRunning)
+                                            strict: match.map{$0.scheduledUntil != nil || proProtectionSettings?[$0.mode].isStrict==true} ?? false)
     }
 
     func isLimited(_ id: String, at date: Date) -> Bool { restrictionState(for: id, at: date).isBlocked }
@@ -406,9 +470,10 @@ final class ActivityTracker: ObservableObject {
 
     func allowTemporarily(_ allow: Bool, for id: String, at date: Date = Date()) {
         guard !error, !ledger.excluded.contains(id), !Self.protectedAppIDs.contains(id) else { return }
-        reconcileProProtectionContext()
+        reconcileProProtectionContext(at:date)
         let base = ledger.restrictionState(for: id, at: date)
-        if allow, strictProfileRunning, profileMatch(for:id,at:date) != nil { return }
+        if allow,let match=profileMatch(for:id,at:date),
+           match.scheduledUntil != nil || proProtectionSettings?[match.mode].isStrict==true {return}
         // A configured but unused Free limit must not turn a Pro-only
         // exception into a persisted app-wide permission.
         if base.reason == .available, let match = profileMatch(for: id, at: date) {
@@ -715,7 +780,18 @@ final class ActivityTracker: ObservableObject {
         // A missed activation must not leave a protected app uncovered for
         // the normal ten-second sampling interval. Never extend a Free deadline.
         let retry = proProtectionActiveMode == nil ? Date.distantFuture : now.addingTimeInterval(1)
-        let deadline = min(boundary ?? .distantFuture, retry)
+        var calendarBoundary=Date.distantFuture
+        if proProtectionEntitled,let settings=proProtectionSettings,
+           ProProtectionMode.allCases.contains(where:{settings[$0].runsOnCalendar}) {
+            // Midnight is a boundary too: the next day's first slot must
+            // become eligible even if the device has been open overnight.
+            calendarBoundary=Calendar.current.dateInterval(of:.day,for:now)?.end ?? .distantFuture
+            for window in proScheduleProvider?(now) ?? [] where settings.calendarProtectionMode(for:window.category) != nil {
+                if window.start>now {calendarBoundary=min(calendarBoundary,window.start)}
+                if window.end>now {calendarBoundary=min(calendarBoundary,window.end)}
+            }
+        }
+        let deadline = min(boundary ?? .distantFuture,retry,calendarBoundary)
         // An activation or browser update must not postpone an existing poll.
         if let timer, timer.fireDate.addingTimeInterval(timer.tolerance) <= deadline { return }
         timer?.invalidate()

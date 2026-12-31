@@ -4,7 +4,9 @@ import Foundation
 enum ProProtectionMode: String, Codable, CaseIterable, Identifiable {
     case work, study, rest
     var id: String { rawValue }
-
+    func title(russian:Bool)->String {
+        switch self {case .work:return russian ? "Работа":"Work";case .study:return russian ? "Учёба":"Study";case .rest:return russian ? "Отдых":"Rest"}
+    }
     static func automatic(for category: String?) -> Self? {
         switch category {
         case "work": return .work
@@ -15,12 +17,29 @@ enum ProProtectionMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// The caller supplies live, verified entitlement and actual focus activity, not mere screen state.
+/// One calendar block, using local civil time resolved to actual dates.
+struct ProScheduledProtectionWindow: Hashable {
+    let planID: String
+    let title: String
+    let category: String
+    let start: Date
+    let end: Date
+    func contains(_ now: Date) -> Bool { start <= now && now < end }
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.planID==rhs.planID && lhs.category==rhs.category && lhs.start==rhs.start && lhs.end==rhs.end
+    }
+    func hash(into hasher:inout Hasher) {
+        hasher.combine(planID);hasher.combine(category);hasher.combine(start);hasher.combine(end)
+    }
+}
+
+/// The caller supplies live verified entitlement, actual focus, and current calendar blocks.
 struct ProProtectionContext: Equatable {
     let accountID: String
     let entitled: Bool
     let focused: Bool
     var activityCategory: String? = nil
+    var scheduled: [ProScheduledProtectionWindow] = []
 
     var canonicalID: String? { Self.canonical(accountID) }
     static func canonical(_ id: String) -> String? { UUID(uuidString: id)?.uuidString.lowercased() }
@@ -32,7 +51,10 @@ struct ProProtectionProfile: Codable, Equatable {
     var websites: Set<String> = []
     // Missing in v1 profiles. Never upgrade a user's protection implicitly.
     var strict: Bool? = nil
+    // Opt-in only. Older saved profiles continue to behave exactly as before.
+    var calendarEnabled: Bool? = nil
     var isStrict: Bool { strict == true }
+    var runsOnCalendar: Bool { enabled && calendarEnabled == true }
 }
 
 /// Device-specific choices are scoped by authenticated account UUID, never synced or shared.
@@ -43,6 +65,24 @@ struct ProProtectionSettings: Codable, Equatable {
     var work = ProProtectionProfile()
     var study = ProProtectionProfile()
     var rest = ProProtectionProfile()
+    // Nil migrates to the existing category associations. An empty map means
+    // the user explicitly removed all calendar assignments.
+    var calendarCategoryModes: [String:ProProtectionMode]? = nil
+    static let defaultCalendarModes: [String:ProProtectionMode] = [
+        "work":.work, "learn":.study, "study":.study, "rest":.rest,
+        "move":.rest, "fun":.rest, "social":.rest
+    ]
+    var calendarModes: [String:ProProtectionMode] { calendarCategoryModes ?? Self.defaultCalendarModes }
+    func calendarMode(for category:String) -> ProProtectionMode? { calendarModes[category] }
+    mutating func assignCalendarCategory(_ category:String, to mode:ProProtectionMode?) {
+        var modes=calendarModes
+        modes[category]=mode
+        calendarCategoryModes=modes
+    }
+    func calendarProtectionMode(for category:String) -> ProProtectionMode? {
+        guard let mode=calendarMode(for:category), self[mode].runsOnCalendar else{return nil}
+        return mode
+    }
 
     init(accountID: String) { self.accountID = accountID }
 
@@ -63,9 +103,20 @@ struct ProProtectionSettings: Codable, Equatable {
         }
     }
 
-    func activeMode(for context: ProProtectionContext) -> ProProtectionMode? {
+    func scheduledWindows(for context:ProProtectionContext) -> [ProScheduledProtectionWindow] {
+        guard context.entitled,context.canonicalID==accountID else{return []}
+        return context.scheduled.filter { calendarProtectionMode(for:$0.category) != nil }
+            .sorted{($0.start,$0.end,$0.planID)<($1.start,$1.end,$1.planID)}
+    }
+    func timerActiveMode(for context:ProProtectionContext) -> ProProtectionMode? {
         guard context.entitled, context.focused, context.canonicalID == accountID else { return nil }
         return ProProtectionMode.automatic(for: context.activityCategory) ?? timerMode
+    }
+    // Calendar protection takes precedence for the displayed status. Enforcement
+    // below combines calendar modes and the running timer, without changing either.
+    func activeMode(for context: ProProtectionContext) -> ProProtectionMode? {
+        if let window=scheduledWindows(for:context).first { return calendarProtectionMode(for:window.category) }
+        return timerActiveMode(for:context)
     }
 
     static func defaultsKey(forAccount id: String) -> String? {
@@ -91,6 +142,11 @@ struct ProProtectionSettings: Codable, Equatable {
             profile.websites = Set(profile.websites.sorted().compactMap(ProProtectionPolicy.websiteHost).prefix(50))
             result[mode] = profile
         }
+        if let modes=calendarCategoryModes {
+            result.calendarCategoryModes=Dictionary(uniqueKeysWithValues:modes.keys.sorted().filter {
+                !$0.isEmpty && $0.utf8.count<=64
+            }.prefix(100).compactMap{key in modes[key].map{(key,$0)}})
+        }
         return result
     }
 }
@@ -99,6 +155,7 @@ struct ProProtectionMatch: Equatable {
     enum Rule: Equatable { case application, website(String) }
     var mode: ProProtectionMode
     var rule: Rule
+    var scheduledUntil: Date? = nil
 }
 
 /// Deterministic, local policy. It neither records activity nor touches Free limits.
@@ -130,24 +187,43 @@ enum ProProtectionPolicy {
     static func match(context: ProProtectionContext?, settings: ProProtectionSettings?, tracked: Bool,
                       bundleID: String, sample: ActivitySample?, now: Date,
                       protected: Set<String>, excluded: Set<String>) -> ProProtectionMatch? {
-        guard tracked, let context, let settings, let mode = settings.activeMode(for: context),
+        guard tracked, let context, let settings, context.entitled,context.canonicalID==settings.accountID,
               !protected.contains(where: { $0.caseInsensitiveCompare(bundleID) == .orderedSame }),
               !excluded.contains(bundleID) else { return nil }
-        let profile = settings[mode]
-        guard profile.enabled else { return nil }
-        if profile.applications.contains(bundleID) { return .init(mode: mode, rule: .application) }
-        guard supportedBrowserIDs.contains(bundleID), let sample, sample.bundleID == bundleID,
-              ["active", "idle"].contains(sample.status), now.timeIntervalSince(sample.date) >= -1,
-              now.timeIntervalSince(sample.date) < 10, let expiry = sample.domainExpires, now < expiry,
-              let domain = sample.domain, websiteHost(domain) == domain else { return nil }
-        let matches = profile.websites.contains { domain == $0 || domain.hasSuffix("." + $0) }
-        return matches ? .init(mode: mode, rule: .website(domain)) : nil
+        let domain: String? = {
+            guard supportedBrowserIDs.contains(bundleID),let sample,sample.bundleID==bundleID,
+                  ["active","idle"].contains(sample.status),now.timeIntervalSince(sample.date)>=(-1),
+                  now.timeIntervalSince(sample.date)<10,let expiry=sample.domainExpires,now<expiry,
+                  let domain=sample.domain,websiteHost(domain)==domain else{return nil}
+            return domain
+        }()
+        func rule(_ mode:ProProtectionMode)->ProProtectionMatch.Rule? {
+            let profile=settings[mode]
+            guard profile.enabled else{return nil}
+            if profile.applications.contains(bundleID){return .application}
+            if let domain,profile.websites.contains(where:{domain==$0 || domain.hasSuffix("."+$0)}){return .website(domain)}
+            return nil
+        }
+        // Overlapping imported events are conservative: take the union of
+        // their restrictions. A scheduled match is always strict, and its
+        // latest matching end explains when this calendar rule expires.
+        var scheduled:ProProtectionMatch?
+        for window in settings.scheduledWindows(for:context) where window.contains(now) {
+            guard let mode=settings.calendarProtectionMode(for:window.category),let matched=rule(mode) else{continue}
+            if scheduled==nil || window.end>(scheduled?.scheduledUntil ?? .distantPast) {
+                scheduled = .init(mode:mode,rule:matched,scheduledUntil:window.end)
+            }
+        }
+        if let scheduled {return scheduled}
+        guard let mode=settings.timerActiveMode(for:context),let matched=rule(mode) else{return nil}
+        return .init(mode:mode,rule:matched)
     }
 
     /// Strict protection is independent of Free. A Free pause or exception stays
     /// intact and resumes its normal effect as soon as the focus match ends.
     static func decision(base: AppRestrictionState, match: ProProtectionMatch?, now: Date,
                          pausedUntil: Date?, proExceptionUntil: Date?, strict: Bool = false) -> AppRestrictionState {
+        if let end=match?.scheduledUntil,now<end {return .init(reason:.proProfile,until:end)}
         if strict, match != nil { return .init(reason: .proProfile) }
         guard base.reason == .available, match != nil else { return base }
         if let until = pausedUntil, now < until { return .init(reason: .paused, until: until) }
