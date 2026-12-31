@@ -63,6 +63,9 @@ struct FirstLaunchTests {
             let state = launch()
             precondition(!state.showsInitialAccountAuth && state.showsOnboarding)
             var draft = WelcomeDraft(day: state.day)
+            precondition(draft.step == .tour)
+            draft.advance()
+            precondition(draft.step == .interests)
             draft.skip(day: state.day)
             draft.endMinutes = 1325
             draft.advance()
@@ -75,6 +78,9 @@ struct FirstLaunchTests {
             draft.planned.insert(id)
             draft.linked.insert(id)
             draft.advance()
+            precondition(draft.step == .reminders)
+            draft.skip(day:state.day)
+            precondition(draft.step == .preview)
             var malformed=draft;malformed.window=Int.max
             precondition(!state.finishOnboarding(malformed,now:now) && state.goals.isEmpty && !state.day.configured)
             precondition(!state.finishOnboarding(draft,now:now,workspace:UUID()) && state.goals.isEmpty)

@@ -218,7 +218,7 @@ struct AppearanceTests {
         skipped.window = 5
         skipped.goal.title = "Discard"
         skipped.habits = ["move1"]
-        for _ in 0..<4 { skipped.skip(day: state.day) }
+        for _ in 0..<(WelcomeStep.allCases.count-1) { skipped.skip(day: state.day) }
         precondition(skipped.step == .preview && skipped.interests.isEmpty && skipped.window == state.day.window)
         precondition(skipped.goalTitle.isEmpty && skipped.habits.isEmpty)
         state.closeOnboarding()

@@ -54,9 +54,9 @@ struct OnboardingView: View {
                 HStack(spacing: 12) {
                     if !wide { emblem(size: 46) }
                     Text("Focuselle").font(.system(size: 17, weight: .semibold, design: .rounded))
-                    if wide { Text(stepCount).monospacedDigit().foregroundStyle(palette.secondary) }
+                    Text(stepCount).font(.caption).monospacedDigit().foregroundStyle(palette.secondary)
                     Spacer()
-                    let exit = state.text(step == .interests && !state.day.configured ? "welcomeLater" : "welcomeExit")
+                    let exit = state.text(step == .tour && !state.day.configured ? "welcomeLater" : "welcomeExit")
                     Button { state.closeOnboarding() } label: {
                         Text(exit).font(.system(size:wide ? 14:12,weight:.medium))
                             .lineLimit(1).minimumScaleFactor(0.82).padding(.vertical,8).contentShape(Rectangle())
@@ -70,7 +70,7 @@ struct OnboardingView: View {
                     }
                 }.accessibilityElement(children: .ignore).accessibilityLabel(stepCount)
                 HStack(spacing: 32) {
-                    if wide { emblem(size: min(250, area.size.width * 0.30, area.size.height * 0.52)) }
+                    if wide && step != .tour { emblem(size: min(232, area.size.width * 0.28, area.size.height * 0.52)) }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Text(state.text(step.titleKey))
@@ -80,10 +80,12 @@ struct OnboardingView: View {
                                 .font(.system(size: 14)).foregroundStyle(palette.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             switch step {
+                            case .tour: tour
                             case .interests: interests
                             case .routine: routine
                             case .goal: goal
                             case .habits: habits
+                            case .reminders: CalendarReminderSettings(state:state,palette:palette,compact:true)
                             case .preview: preview
                             }
                         }.padding(4).frame(maxWidth: .infinity, alignment: .leading)
@@ -92,10 +94,10 @@ struct OnboardingView: View {
                 }.frame(maxHeight: .infinity)
                 if failed { Text(state.text("welcomeError")).foregroundStyle(palette.error) }
                 HStack(spacing: 10) {
-                    if step != .interests {
+                    if step != .tour {
                         Button {
                             failed = false
-                            draft.step = WelcomeStep(rawValue: step.rawValue - 1) ?? .interests
+                            draft.step = WelcomeStep(rawValue: step.rawValue - 1) ?? .tour
                         } label: {
                             Image(systemName: "chevron.left").frame(width: 16)
                         }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 40))
@@ -146,6 +148,33 @@ struct OnboardingView: View {
                 .contentTransition(.opacity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step)
         }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+
+    /// Small, concrete examples replace a long feature description. Tour never
+    /// starts a timer, tracking, blocking, or notification permission by itself.
+    private var tour:some View {
+        let items:[(id:String,symbol:String)] = [
+            ("Today","sun.max"),("Calendar","calendar"),("Goals","target"),("Focus","timer"),
+            ("Progress","chart.bar.xaxis"),("Protection","shield.lefthalf.filled"),
+            ("Account","person.crop.circle"),("Pro","clock.arrow.circlepath")
+        ]
+        return LazyVGrid(columns:[GridItem(.adaptive(minimum:215),spacing:12,alignment:.top)],alignment:.leading,spacing:12) {
+            ForEach(items,id:\.id){item in
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(spacing:8) {
+                        Image(systemName:item.symbol).font(.system(size:17,weight:.medium))
+                            .foregroundStyle(palette.ink).frame(width:34,height:34)
+                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                        Text(state.text("welcomeTour"+item.id+"Title")).font(.system(size:14,weight:.semibold))
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
+                    Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12.5))
+                        .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:0)
+                }.padding(12).frame(maxWidth:.infinity,minHeight:116,alignment:.topLeading)
+                 .workspacePanel(palette,radius:14).accessibilityElement(children:.combine)
+            }
+        }.accessibilityIdentifier("welcome.featureTour")
     }
 
     private var interests: some View {

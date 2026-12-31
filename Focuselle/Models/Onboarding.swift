@@ -1,31 +1,35 @@
 import Foundation
 
 enum WelcomeStep: Int, CaseIterable {
-    case interests, routine, goal, habits, preview
+    case tour, interests, routine, goal, habits, reminders, preview
 
     var titleKey: String {
         switch self {
+        case .tour: "welcomeTour"
         case .interests: "welcomeStart"
         case .routine: "welcomeRoutine"
         case .goal: "welcomeGoal"
         case .habits: "welcomeHabits"
+        case .reminders: "welcomeReminders"
         case .preview: "welcomePreview"
         }
     }
 
     var symbol: String {
         switch self {
+        case .tour: "list.bullet.rectangle"
         case .interests: "square.grid.2x2"
         case .routine: "sun.max"
         case .goal: "target"
         case .habits: "repeat"
+        case .reminders: "bell"
         case .preview: "checkmark"
         }
     }
 }
 
 struct WelcomeDraft {
-    var step: WelcomeStep = .interests
+    var step: WelcomeStep = .tour
     var interests: Set<String>
     var endMinutes: Int
     var window: Int
@@ -45,6 +49,7 @@ struct WelcomeDraft {
 
     mutating func skip(day: DayBook) {
         switch step {
+        case .tour, .reminders: break
         case .interests: interests = day.interests
         case .routine: endMinutes = day.dayEndMinutes; window = day.window
         case .goal: goal.title = ""; linked.removeAll()
