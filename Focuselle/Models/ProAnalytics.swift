@@ -110,12 +110,18 @@ struct ProActivityAllocation: Equatable {
 /// the same sweep as the totals, never from a planned start or a day average.
 struct ProWeekDetail:Equatable {
     struct Key:Hashable { let day:String; let activity:String }
-    struct Slice:Equatable { let key:Key; let span:FocusSpan }
+    struct Slice:Equatable {
+        let key:Key
+        let span:FocusSpan
+        let planID:String?
+    }
     struct Cell:Equatable {
         var planned=0.0, actual=0.0, unplaced=0.0, unplanned=0.0
         var comparisons=[Comparison]()
     }
     struct Comparison:Equatable {
+        let planID:String
+        let startMinute:Int?
         let planned:Double
         let actual:Double
         var extra:Double {max(0,actual-planned)}
@@ -123,7 +129,6 @@ struct ProWeekDetail:Equatable {
     struct Pattern:Equatable {
         let count:Int
         let overruns:Int
-        let extra:Double
     }
     var cells=[Key:Cell]()
     var intervals=[Slice]()
@@ -167,9 +172,10 @@ struct ProWeekDetail:Equatable {
             let key=Key(day:day,activity:activity)
             detail.cells[key,default:Cell()].actual+=minutes
             if ids.isEmpty {detail.cells[key,default:Cell()].unplanned+=minutes}
-            if let span {detail.intervals.append(Slice(key:key,span:span))}
+            let linked=entries.allSatisfy({$0.planID==first.planID}) ? first.planID:nil
+            if let span {detail.intervals.append(Slice(key:key,span:span,planID:linked))}
             else {detail.cells[key,default:Cell()].unplaced+=minutes}
-            guard let id=first.planID,entries.allSatisfy({$0.planID==id}),
+            guard let id=linked,
                   let plan=plans[id],plan.day==day,plan.item.id==activity else {
                 invalid.formUnion(ids)
                 return
@@ -182,10 +188,14 @@ struct ProWeekDetail:Equatable {
 
         func finish()->ProWeekDetail {
             var samples=[String:[Comparison]](),days=[String:Set<String>]()
-            for id in recorded.keys.sorted() where !invalid.contains(id) {
+            let ordered=recorded.keys.sorted { a,b in
+                let x=plans[a]?.startMinute ?? 1440,y=plans[b]?.startMinute ?? 1440
+                return x==y ? a<b:x<y
+            }
+            for id in ordered where !invalid.contains(id) {
                 guard let plan=plans[id],plan.isDone,plan.item.minutes>0,
                       let actual=recorded[id],actual>0 else{continue}
-                let comparison=Comparison(planned:Double(plan.item.minutes),actual:actual)
+                let comparison=Comparison(planID:id,startMinute:plan.startMinute,planned:Double(plan.item.minutes),actual:actual)
                 let key=Key(day:plan.day,activity:plan.item.id)
                 detail.cells[key,default:Cell()].comparisons.append(comparison)
                 samples[key.activity,default:[]].append(comparison)
@@ -196,8 +206,7 @@ struct ProWeekDetail:Equatable {
             for (id,values) in samples where (days[id]?.count ?? 0)>=2 {
                 let longer=values.filter{$0.extra>0}
                 if longer.count*2>values.count {
-                    detail.patterns[id]=Pattern(count:values.count,overruns:longer.count,
-                        extra:longer.reduce(0){$0+$1.extra})
+                    detail.patterns[id]=Pattern(count:values.count,overruns:longer.count)
                 }
             }
             return detail

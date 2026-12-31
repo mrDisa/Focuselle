@@ -160,6 +160,7 @@ struct ProWeekObservations:Equatable {
     private(set) var days=[String:Summary]()
     private(set) var activities=[String:Summary]()
     private(set) var cells=[ProWeekDetail.Key:Summary]()
+    private(set) var plans=[String:Summary]()
 
     init(intervals:[ProWeekDetail.Slice],usage:[ProUsageSpan],categories:[String:ActivityCategory],excluded:Set<String>) {
         let samples=ProAttentionInsight.foreground(usage,excluded:excluded)
@@ -171,6 +172,7 @@ struct ProWeekObservations:Equatable {
                 days[slice.key.day,default:Summary()].add(id,seconds,marked)
                 activities[slice.key.activity,default:Summary()].add(id,seconds,marked)
                 cells[slice.key,default:Summary()].add(id,seconds,marked)
+                if let plan=slice.planID {plans[plan,default:Summary()].add(id,seconds,marked)}
             }
         }
     }

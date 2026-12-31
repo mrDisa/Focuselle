@@ -43,7 +43,7 @@ import Foundation
         book.history.append(DayEntry(item:item,start:last,end:last,loggedMinutes:100))
         let week=report()
         precondition(week.cells[a]?.unplaced==40 && week.cells[b]?.actual==50)
-        precondition(week.patterns[item.id] == .init(count:3,overruns:2,extra:30))
+        precondition(week.patterns[item.id] == .init(count:3,overruns:2))
         precondition(week.intervals.count==2)
         let base=book
         append("d",last,5,manual:true)
@@ -70,7 +70,7 @@ import Foundation
         precondition(report([session]).cells[b]?.actual==50,"Simultaneous sources count once")
         book.history.remove(at:1)
         let linked=report([session])
-        precondition(linked.cells[b]?.actual==40 && linked.patterns[item.id]?.extra==20)
+        precondition(linked.cells[b]?.actual==40 && linked.cells[b]?.comparisons.first?.extra==10)
         let sample=ProUsageSpan(bundleID:"video",start:next.addingTimeInterval(-120),end:next.addingTimeInterval(3300))
         let raw=[sample,sample,ProUsageSpan(bundleID:"work",start:next,end:next.addingTimeInterval(60)),
                  ProUsageSpan(bundleID:"video",start:first,end:first.addingTimeInterval(600))]
@@ -84,6 +84,19 @@ import Foundation
         precondition(noLabels.total.observed==2340 && noLabels.total.marked==0)
         let noData=ProWeekObservations(intervals:linked.intervals,usage:[sample],categories:["video":.distracting],excluded:["video"])
         precondition(noData.total.observed==0 && noData.cells.isEmpty)
+        // Same activity, two different scheduled blocks and a third
+        // unscheduled interval. Observations must not migrate between plans.
+        book=base
+        let later=next.addingTimeInterval(7200)
+        append("second",later,35)
+        book.history.append(DayEntry(item:item,start:later.addingTimeInterval(2400),end:later.addingTimeInterval(3000)))
+        let two=report()
+        let exact=[ProUsageSpan(bundleID:"video",start:later,end:later.addingTimeInterval(120)),
+                   ProUsageSpan(bundleID:"video",start:later.addingTimeInterval(2400),end:later.addingTimeInterval(3000))]
+        let repeatedDay=ProWeekObservations(intervals:two.intervals,usage:exact,categories:["video":.distracting],excluded:[])
+        precondition(repeatedDay.cells[b]?.marked==720 && repeatedDay.plans["second"]?.marked==120)
+        precondition(repeatedDay.plans["b"]==nil && two.cells[b]?.unplanned==10)
+        print("PASS per-plan observations stay separate from a second occurrence and unplanned time")
         // Fall-back repeats the hour. Elapsed time across both 01:30s
         // is exactly sixty minutes. Reopening in Hawaii keeps the source label.
         let fall=date("2027-11-07T01:30:00-04:00")

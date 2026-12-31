@@ -163,6 +163,22 @@ struct ProWeekBreakdown:View {
         return (delta>0 ? t("Дольше на ","Over by "):t("Короче на ","Under by "))+time(abs(delta))
     }
 
+    private func comparison(_ attempt:ProWeekDetail.Comparison,usage:ProWeekObservations.Summary?)->some View {
+        let start=attempt.startMinute.map{String(format:"%02d:%02d",$0/60,$0%60)+" · "} ?? ""
+        return VStack(alignment:.leading,spacing:3) {
+            Text(t("План ","Plan ")+start+time(attempt.planned)+" → "+time(attempt.actual)+" · "+difference(attempt.actual-attempt.planned))
+                .foregroundStyle(palette.ink)
+            if let usage {
+                Text(t("Наблюдалось ","Observed ")+state.actualActivityTime(usage.observed)+t(" из "," of ")+time(attempt.actual))
+                ForEach(usage.ranked,id:\.self) { id in
+                    Text(appName(id)+" · "+state.actualActivityTime(usage.apps[id] ?? 0))
+                }
+            } else {
+                Text(t("Нет наблюдений для этой записи","No observations for this record"))
+            }
+        }
+    }
+
     private func breakdown(_ line:Line,data:ProWeekObservations?,ready:Bool)->some View {
         VStack(alignment:.leading,spacing:9) {
             if day==nil,detail.patterns[line.id] != nil {
@@ -179,21 +195,25 @@ struct ProWeekBreakdown:View {
                             Text((cell.planned>0 ? time(cell.planned):"—")+" / "+(cell.actual>0 ? time(cell.actual):"—"))
                                 .monospacedDigit()
                         }
-                        ForEach(cell.comparisons.indices,id:\.self) { i in
-                            let attempt=cell.comparisons[i]
-                            let delta=attempt.actual-attempt.planned
-                            if cell.comparisons.count>1 || cell.actual != attempt.actual || cell.planned != attempt.planned {
-                                Text(time(attempt.planned)+" → "+time(attempt.actual)+" · "+difference(delta))
-                            } else {
-                                Text(difference(delta)).foregroundStyle(palette.ink)
+                        let separate=cell.comparisons.count>1 || cell.comparisons.contains{$0.actual != cell.actual || $0.planned != cell.planned}
+                        ForEach(cell.comparisons,id:\.planID) { attempt in
+                            if separate && ready {
+                                comparison(attempt,usage:data?.plans[attempt.planID])
+                            } else if !separate {
+                                Text(difference(attempt.actual-attempt.planned)).foregroundStyle(palette.ink)
                             }
                         }
                         if cell.unplanned>0 {Text(t("Вне плана: ","Unplanned: ")+time(cell.unplanned))}
                         if cell.actual==0 {Text(t("Нет записи времени","No time logged"))}
                         if cell.unplaced>0 {Text(t("Без точного интервала: ","Without timestamps: ")+time(cell.unplaced))}
-                        if cell.actual>cell.unplaced && ready {
+                        // A manual addendum may change the daily total but it
+                        // cannot supply another observation. Do not repeat the
+                        // exact same app minutes under the daily subtotal.
+                        let shown=separate ? cell.comparisons.reduce(0.0){$0+(data?.plans[$1.planID]?.observed ?? 0)}:0
+                        let observed=data?.cells[key]?.observed ?? 0
+                        if cell.actual>cell.unplaced && ready && (!separate || observed>shown+0.001) {
                             if let usage=data?.cells[key],usage.observed>0 {
-                                Text(t("Наблюдалось ","Apps observed for ")+state.actualActivityTime(usage.observed)+t(" из "," of ")+time(cell.actual-cell.unplaced))
+                                Text((separate ? t("Всего за день · ","Day total · "):"")+t("Наблюдалось ","Apps observed for ")+state.actualActivityTime(usage.observed)+t(" из "," of ")+time(cell.actual-cell.unplaced))
                                 ForEach(usage.ranked,id:\.self) { id in
                                     HStack {
                                         Text(appName(id)).lineLimit(2)

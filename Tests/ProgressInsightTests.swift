@@ -66,6 +66,9 @@ import SwiftUI
             let plan=ActivityPlan(item:design,day:LocalDay.string(date),startMinute:600,completedAt:finish)
             book.activityPlans?.append(plan)
             book.history.append(DayEntry(item:design,start:begin,end:finish,planID:plan.id))
+            if offset==6 {
+                book.history.append(DayEntry(item:design,start:finish,end:finish,loggedMinutes:5))
+            }
             if offset != 4 {
                 let split=begin.addingTimeInterval(600)
                 usage.append(.init(bundleID:"com.google.Chrome",start:begin,end:split))
