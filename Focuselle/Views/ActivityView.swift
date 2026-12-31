@@ -26,6 +26,7 @@ struct ActivityView: View {
         let total = summary.applications.values.reduce(0, +)
         let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
+            if state.hasPro {ProTimeReviewCard(state:state,tracker:tracker,palette:palette)}
             recordingCard
             FocusProtectionCard(state:state,tracker:tracker,palette:palette)
             if !recorded && tracker.enabled {

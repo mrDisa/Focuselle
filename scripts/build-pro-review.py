@@ -183,9 +183,21 @@ private final class ProReviewRejectNetwork: URLProtocol {
             }
         }
     }
+    if isProReview {
+        let now=Date(),m=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
+        if m>250 {
+            func at(_ minutes:Int)->Date{today.addingTimeInterval(Double(minutes*60))}
+            try? state.seedProUsageFixture([
+                .init(bundleID:"com.Adobe.PremierePro",start:at(m-230),end:at(m-185)),
+                .init(bundleID:"com.google.Chrome",start:at(m-180),end:at(m-155)),
+                .init(bundleID:"com.Adobe.PremierePro",start:at(m-150),end:at(m-130)),
+                .init(bundleID:"com.Adobe.PremierePro",start:at(m-90),end:at(m-60))
+            ])
+        }
+    }
     state.screen = .activity
-    state.progressSection = .activities
-    state.selectReportPeriod(.sevenDays)
+    state.progressSection = isProReview ? .apps : .activities
+    state.selectReportPeriod(isProReview ? .today:.sevenDays)
     state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)

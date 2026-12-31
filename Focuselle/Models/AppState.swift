@@ -308,6 +308,100 @@ final class AppState: ObservableObject {
         guard proVerified, accountSyncEnabled, let session=account.session else { return false }
         return activeSyncScope?.accountID == session.account.id.lowercased()
     }
+    @Published private(set) var proUsageRevision=0
+    @Published private(set) var proUsageError=false
+    private var proUsageBoundary=Date()
+    private var proUsageKey:String? {activeSyncScope.map{"proUsage.capture.v1."+$0.identifier}}
+    var proUsageCaptureEnabled:Bool {
+        guard hasPro,let key=proUsageKey else{return false}
+        return defaults.bool(forKey:key)
+    }
+    var proUsageRecording:Bool {proUsageCaptureEnabled && activity.enabled && !activity.error && !proUsageError}
+
+    /// Additional precision is explicitly opt-in per account and device,
+    /// separate from ordinary app totals and already configured goal rules.
+    @discardableResult
+    func setProUsageCapture(_ enabled:Bool)->Bool {
+        guard hasPro,let key=proUsageKey,storageReady,(!enabled || (activity.enabled && !activity.error)) else{return false}
+        activity.settleGoalRules()
+        defaults.set(enabled,forKey:key)
+        proUsageBoundary=Date();proUsageRevision += 1;proUsageError=false
+        return true
+    }
+
+    private func recordProUsage(_ intervals:[ActivityAccrual]) {
+        guard proUsageRecording,activeSyncScope != nil,let store,storageReady else{return}
+        let now=Date()
+        let rows=intervals.compactMap{ value -> ProUsageSpan? in
+            let start=max(value.start,proUsageBoundary),end=min(value.end,now)
+            guard end>start,!ActivityLedger.ignoredAppIDs.contains(value.bundleID),!activity.ledger.excluded.contains(value.bundleID) else{return nil}
+            return .init(bundleID:value.bundleID,start:start,end:end)
+        }
+        guard !rows.isEmpty else{return}
+        do {try store.appendProUsage(rows,now:now);proUsageRevision += 1}
+        catch {proUsageError=true}
+    }
+
+    func proTimeReview(on date:Date,now:Date = .now)->ProTimeReview? {
+        guard hasPro,activeSyncScope != nil,storageReady,!dayError,let store else{return nil}
+        do {
+            return ProTimeReview.make(day:date,now:now,usage:try store.proUsage(on:date,now:now),
+                book:day,sessions:goalSessions,automatic:goalActivity,goals:goals,excluded:activity.ledger.excluded)
+        } catch{return nil}
+    }
+
+    @discardableResult
+    func clearProUsage()->Bool {
+        guard hasPro,let store,activeSyncScope != nil else{return false}
+        activity.settleGoalRules()
+        do{try store.deleteProUsage();proUsageRevision += 1;proUsageBoundary=Date();return true}
+        catch{proUsageError=true;return false}
+    }
+
+    /// Convert only explicitly selected, previously unaccounted intervals
+    /// into normal synced activity records; raw app identifiers stay local.
+    @discardableResult
+    func acceptProUsage(_ expected:ProTimeReview.Group,date:Date,goalID:String,workspace:UUID,
+                        confirmedUntimed:Bool,now:Date = .now)->Bool {
+        guard hasPro,workspace==proWorkspaceGeneration,storageReady,!dayError,
+            !hasOpenInterval,day.active==nil,let goal=goals.first(where:{$0.id==goalID}) else{return false}
+        activity.settleGoalRules()
+        guard let fresh=proTimeReview(on:date,now:now),
+            (!fresh.hasUntimedRecords || confirmedUntimed),
+            let row=fresh.groups.first(where:{$0.id==expected.id}),row==expected,
+            !row.spans.isEmpty,row.spans.count<=500 else{return false}
+        var book=day
+        let category=pastimes.first{day.goalAssignments?[$0.id]==goalID}?.category ?? "work"
+        for span in row.spans {
+            let item=Pastime(id:"pro-reviewed-"+goal.id,category:category,
+                minutes:max(1,min(1440,Int(ceil(span.end.timeIntervalSince(span.start)/60)))),energy:1,resource:"screen",name:goal.title)
+            book.history.append(DayEntry(item:item,start:span.start,end:span.end,goalID:goalID))
+        }
+        guard hasPro,workspace==proWorkspaceGeneration,commitActivityChange(book,checkSyncRecords:true) else{return false}
+        proUsageRevision += 1
+        refreshGoalPlanAfterActivity(on:date)
+        return true
+    }
+
+    @discardableResult
+    func rememberProUsageRule(bundleID:String,goalID:String,workspace:UUID)->Bool {
+        guard hasPro,workspace==proWorkspaceGeneration,storageReady,
+              !ActivityLedger.ignoredAppIDs.contains(bundleID),!activity.ledger.excluded.contains(bundleID),
+              let row=goals.first(where:{$0.id==goalID}),
+              !goals.contains(where:{$0.id != goalID && $0.applicationIDs.contains(bundleID)}) else{return false}
+        guard !row.applicationIDs.contains(bundleID) else{return true}
+        var goal=row;goal.applicationIDs.insert(bundleID)
+        return saveGoal(goal)
+    }
+
+    #if PRO_FLOW_TESTS
+    /// Only compiled in the isolated mock-review executable and native tests.
+    func seedProUsageFixture(_ rows:[ProUsageSpan],now:Date = .now)throws {
+        guard hasPro,let store,activeSyncScope != nil else{throw DatabaseError.invalidData}
+        try store.appendProUsage(rows,now:now);proUsageRevision += 1
+    }
+    #endif
+
     @Published private(set) var showsPlanComparison = false
     var planStatus: PlanStatus {
         guard let session = account.session else { return .guest }
@@ -349,6 +443,7 @@ final class AppState: ObservableObject {
         proRefreshGeneration += 1
         proRequestedToken = nil
         proEntitlement = nil
+        proUsageBoundary=Date()
         proLoading = false
         proVerificationFailed = account.session != nil
         proSheet = nil
@@ -377,10 +472,11 @@ final class AppState: ObservableObject {
         do {
             let result=try await proClient.fetch(session:session)
             guard proRefreshGeneration == generation,account.session?.token==session.token,account.session?.account.id.lowercased()==id else {return}
+            if !hasPro {activity.settleGoalRules();proUsageBoundary=Date()}
             proEntitlement=result;proVerificationFailed=false;proLastChecked = .now
         } catch {
             guard proRefreshGeneration == generation,account.session?.token==session.token else {return}
-            proEntitlement=nil;proVerificationFailed=true;proLastChecked = .now
+            proEntitlement=nil;proUsageBoundary=Date();proVerificationFailed=true;proLastChecked = .now
         }
     }
 
@@ -395,6 +491,7 @@ final class AppState: ObservableObject {
             guard oldValue != activeSyncScope else { return }
             cancelProfileSync()
             proWorkspaceGeneration = UUID()
+            proUsageBoundary=Date();proUsageRevision += 1;proUsageError=false
             proSheet = nil
         }
     }
@@ -662,10 +759,18 @@ final class AppState: ObservableObject {
                  activityCategory:activityFocused ? self.day.active?.item.category : nil)
         }
         activity.trackingChanged = { [weak self] value in self?.browser.setActivityEnabled(value) }
-        activity.goalAccrual = { [weak self] intervals in self?.recordGoalActivity(intervals) }
+        activity.goalAccrual = { [weak self] intervals in
+            self?.recordGoalActivity(intervals)
+            self?.recordProUsage(intervals)
+        }
         activity.goalDataRemoval = { [weak self] id in
             guard let self else { return }
-            self.perform { try self.store?.deleteGoalActivity(bundleID: id); self.goalActivity = try self.store?.goalActivity() ?? [] }
+            self.perform {
+                try self.store?.deleteGoalActivity(bundleID:id)
+                try self.store?.deleteProUsage(bundleID:id)
+                self.goalActivity=try self.store?.goalActivity() ?? []
+                self.proUsageRevision += 1
+            }
         }
         ticker = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }

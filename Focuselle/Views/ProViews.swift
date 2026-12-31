@@ -153,11 +153,11 @@ struct PlanComparisonPage: View {
     private func card(pro: Bool, current: Bool, compact: Bool) -> some View {
         let items = pro ? [
             text("Всё из Free", "Everything in Free"),
-            text("Распределение целей по свободному времени", "Fit goals into free time"),
-            text("Перенос занятий, если день изменился", "Reschedule when your day changes"),
+            text("Подробный учёт активных приложений", "Detailed active app tracking"),
+            text("Сверка рабочего дня без таймера", "Review your day without a timer"),
             text("Рекомендации по времени на основе истории", "Time recommendations based on history"),
-            text("Повторение распорядка в календаре", "Reuse a routine in your calendar"),
-            text("Строгая защита и профили фокуса", "Strict focus protection and profiles")
+            text("Персональные режимы и строгая защита фокуса", "Personal modes and strict focus protection"),
+            text("Дополнительные инструменты календаря", "Additional calendar tools")
         ] : [
             text("Таймер фокуса", "Focus timer"), text("Планировщик дня", "Day planner"),
             text("Привычки", "Habits"), text("Цели", "Goals"),
@@ -194,15 +194,11 @@ struct PlanComparisonPage: View {
     private var usageGuide:some View {
         VStack(alignment:.leading,spacing:4) {
             Text(text("Где найти возможности Pro","Where to find Pro tools")).font(.headline).padding(.bottom,5)
-            guideRow("calendar.badge.clock",text("Умный план","Smart plan"),text("Календарь · найди время для целей","Calendar · find time for goals")) {
-                state.plannerDate = .now;state.openPro(.plan)
+            guideRow("clock.arrow.circlepath",text("Фактический день","Actual day"),text("Прогресс · учти работу, даже если забыл таймер","Progress · log work even if you forgot the timer")) {
+                state.screen = .activity;state.progressSection = .apps;state.selectReportPeriod(.today)
             }
             Divider()
-            guideRow("arrow.triangle.2.circlepath",text("Перенос занятий","Reschedule"),text("Календарь · если день пошёл не по плану","Calendar · when plans change")) {
-                state.plannerDate = .now;state.openPro(.adapt)
-            }
-            Divider()
-            guideRow("square.stack",text("Шаблоны","Templates"),text("Календарь · повтори привычный распорядок","Calendar · reuse your routine")) {
+            guideRow("square.stack",text("Повторить распорядок","Reuse a routine"),text("Календарь · сохрани и повтори расписание","Calendar · save and repeat a routine")) {
                 state.plannerDate = .now;state.openPro(.templates)
             }
             Divider()
@@ -233,7 +229,7 @@ struct PlanComparisonPage: View {
             case .pro:
                 Text(status.detail(ru, state.locale))
                 if state.hasPro {
-                    Button(text("Перейти к плану дня", "Go to today's plan")) { state.openPro(.overview) }
+                    Button(text("Перейти к учёту времени", "Go to time review")) {state.screen = .activity;state.progressSection = .apps;state.selectReportPeriod(.today)}
                         .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
                 } else {
                     Text(text("Для работы с Pro включи синхронизацию в профиле.", "Enable sync in your profile to use Pro tools."))

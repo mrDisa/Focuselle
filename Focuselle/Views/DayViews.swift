@@ -649,7 +649,7 @@ struct TodayView: View {
                 }.padding(wide ? 24 : 16).workspacePanel(palette, radius: 20)
                 if let entry = state.lastActivityResult, !busy { activityReceipt(entry) }
                 if state.hasPro && !busy {
-                    ProDailyAssistant(state:state,palette:palette,now:now)
+                    ProTimeTodayCard(state:state,palette:palette,now:now)
                 }
                 if (!wide && !agenda.plans.isEmpty) || agenda.remaining < 0 || focus > 0 || !records.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
@@ -2229,12 +2229,19 @@ struct ActivityPlannerView: View {
     // calendar does not lose a row of vertical space when Pro is enabled.
     private func calendarTools(past:Bool)->some View {
         HStack(spacing:4) {
-            if !past {
-                calendarTool(.plan,symbol:"calendar.badge.clock",key:"proSmartPlanTitle")
-                if state.hasPro {
-                    calendarTool(.adapt,symbol:"arrow.triangle.2.circlepath",key:"proAdaptiveTitle")
-                    calendarTool(.templates,symbol:"square.stack",key:"proTemplatesTitle")
-                }
+            if !past && state.hasPro {
+                Menu {
+                    Button {state.openPro(.templates)}label:{Label(state.language=="ru" ? "Шаблоны распорядка":"Day templates",systemImage:"square.stack")}
+                    Divider()
+                    Button {state.openPro(.plan)}label:{Label(state.language=="ru" ? "Подобрать время для целей":"Find time for goals",systemImage:"calendar.badge.clock")}
+                    Button {state.openPro(.adapt)}label:{Label(state.language=="ru" ? "Предложить переносы":"Suggest rescheduling",systemImage:"arrow.triangle.2.circlepath")}
+                }label:{
+                    Image(systemName:"ellipsis").font(.system(size:16,weight:.semibold)).frame(width:34,height:34)
+                        .background(palette.elevated,in:Circle())
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(state.language=="ru" ? "Дополнительные инструменты":"Additional tools")
+                    .accessibilityLabel(state.language=="ru" ? "Дополнительные инструменты":"Additional tools")
+                    .accessibilityIdentifier("calendar.toolbar.additional")
             }
             Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{
                 Image(systemName:"books.vertical").font(.system(size:15,weight:.medium))
