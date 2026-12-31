@@ -50,13 +50,28 @@ import SwiftUI
         let item = Pastime(id:"reading",category:"study",minutes:40,energy:1,resource:"none",name:"Чтение")
         var book = state.day
         book.activityPlans = []
-        for (index,n) in [30,56,0,45,24,80,40,30,20,0,0,0,25,10].enumerated() where n > 0 {
+        for (index,n) in [30,56,0,45,24,80,55,30,20,0,0,0,25,10].enumerated() where n > 0 {
             let date = Calendar.current.date(byAdding:.day,value:-index,to:today)!
             let plan = ActivityPlan(item:item,day:LocalDay.string(date),startMinute:nil,completedAt:date)
             book.activityPlans?.append(plan)
             book.history.append(DayEntry(item:item,start:date,end:date,goalID:goal.id,planID:plan.id,loggedMinutes:n))
         }
         book.history.append(DayEntry(item:item,start:today,end:today,loggedMinutes:20))
+        let design=Pastime(id:"design",category:"work",minutes:45,energy:1,resource:"screen",name:"Дизайн")
+        var usage=[ProUsageSpan]()
+        for offset in [2,4,6] {
+            let date=cal.date(byAdding:.day,value:-offset,to:today)!
+            let begin=cal.date(bySettingHour:10,minute:0,second:0,of:date)!
+            let finish=begin.addingTimeInterval(offset==4 ? 2100:3600)
+            let plan=ActivityPlan(item:design,day:LocalDay.string(date),startMinute:600,completedAt:finish)
+            book.activityPlans?.append(plan)
+            book.history.append(DayEntry(item:design,start:begin,end:finish,planID:plan.id))
+            if offset != 4 {
+                let split=begin.addingTimeInterval(600)
+                usage.append(.init(bundleID:"com.google.Chrome",start:begin,end:split))
+                usage.append(.init(bundleID:"com.apple.TextEdit",start:split,end:finish))
+            }
+        }
         state.day = book
         try await render(state,output,"day")
         state.reportPeriod = .sevenDays
@@ -84,11 +99,17 @@ import SwiftUI
         state.syncAccountNow()
         try await AccountSyncTests.wait{state.sessions.contains{$0.id==session.id} && state.accountSyncStatus == .synced}
         tracker.setCategory(.distracting,for:"com.google.Chrome")
-        try state.seedProUsageFixture([
+        try state.seedProUsageFixture(usage+[
             .init(bundleID:"com.google.Chrome",start:start,end:start.addingTimeInterval(7*60)),
             .init(bundleID:"com.apple.TextEdit",start:start.addingTimeInterval(7*60),end:end)
         ])
         state.selectReportRange(start:week.start,end:week.end)
+        let detail=ProAnalytics.activityAllocation(dayBook:state.day,goals:state.goals,sessions:state.sessions,
+                                                  endingAt:week.end,dayCount:7).week!
+        let samples=state.proWeekSamples(detail.intervals)!
+        let observed=ProWeekObservations(intervals:detail.intervals,usage:samples,categories:tracker.ledger.categories,excluded:[])
+        precondition(observed.activities[design.id]?.marked==1200 && observed.total.marked==1620)
+        precondition(observed.activities[item.id]==nil)
         try await render(state,output,"completed-week")
         precondition(state.day.history.count == book.history.count)
         precondition(state.proAttentionInsight(range:week)?.distractingSeconds==420)
@@ -104,9 +125,13 @@ import SwiftUI
         precondition(reviewTimeCeiling(44*60)==60*60)
         precondition(reviewTimeCeiling(121*60)==180*60)
         print("PASS goals, focus and apps native review rendering")
-        PlanMock.status = .free
-        await state.refreshProEntitlement(force:true)
-        precondition(!state.hasPro)
+        state.progressSection = .analysis
+        state.selectReportRange(start:week.start,end:week.end)
+        state.language="en"
+        try await render(state,output,"english-detail")
+        state.language="ru"
+        try await render(state,output,"revoke")
+        precondition(!state.hasPro && state.proWeekSamples(detail.intervals)==nil)
         state.progressSection = .activities
         state.selectReportPeriod(.sevenDays)
         try await render(state,output,"free-week")
@@ -118,6 +143,7 @@ import SwiftUI
 
     static func render(_ state:AppState,_ folder:URL,_ scenario:String) async throws {
         for dark in [false,true] {
+            if dark && scenario=="revoke" {continue}
             let theme = dark ? "dark" : "light"
             let detailed=scenario.hasSuffix("-detail")
             let width:CGFloat = scenario == "completed-week" || detailed ? (dark ? 390:980) : (dark ? 390 : 620)
@@ -133,18 +159,35 @@ import SwiftUI
             window.orderFront(nil)
             try await Task.sleep(for:.milliseconds(scenario=="completed-week" ? 1000:650))
             try capture(view,folder.appendingPathComponent(scenario+"-"+theme+".png"))
-            if scenario == "completed-week" && !dark {
-                PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:height-412))
-                try await Task.sleep(for:.milliseconds(350))
-                let detail=folder.appendingPathComponent("completed-week-selected-light.png")
-                try capture(view,detail)
-                let before=try Data(contentsOf:folder.appendingPathComponent("completed-week-light.png"))
-                let after=try Data(contentsOf:detail)
-                precondition(before != after,"Weekly chart selection must show the selected day")
-                print("PASS native weekly chart selection")
+            if scenario == "completed-week" {
+                var previous=try Data(contentsOf:folder.appendingPathComponent("completed-week-"+theme+".png"))
+                func clickAndCheck(_ x:CGFloat,_ top:CGFloat,_ name:String) async throws {
+                    PlanNavigationTests.click(window,at:NSPoint(x:x,y:height-top))
+                    try await Task.sleep(for:.milliseconds(420))
+                    let detail=folder.appendingPathComponent("completed-week-"+name+"-"+theme+".png")
+                    try capture(view,detail)
+                    let after=try Data(contentsOf:detail)
+                    precondition(previous != after,"Expected native weekly drill-down: "+name+" "+theme)
+                    previous=after
+                }
+                // Open the second activity, then select the sixth day. The
+                // list is filtered and its first row is now that same activity.
+                try await clickAndCheck(90,dark ? 640:590,"activity")
+                try await clickAndCheck(width*0.75,dark ? 400:360,"selected")
+                try await clickAndCheck(90,dark ? 640:590,"selected-activity")
+                precondition(state.progressSection == .analysis && state.reportRange.dayKeys==ProWeeklyPeriod.range()!.dayKeys)
+                print("PASS native weekly activity, day and filtered activity clicks "+theme)
+            }
+            if scenario=="revoke" && !dark {
+                PlanMock.status = .free
+                await state.refreshProEntitlement(force:true)
+                try await PlanNavigationTests.wait{ !state.hasPro && state.progressSection == .activities }
+                try await Task.sleep(for:.milliseconds(450))
+                try capture(view,folder.appendingPathComponent("after-revocation.png"))
+                print("PASS live entitlement revocation leaves the Pro review")
             }
             if scenario == "week" || scenario == "free-week" {
-                PlanNavigationTests.click(window,at:NSPoint(x:width*0.58,y:height-300))
+                PlanNavigationTests.click(window,at:NSPoint(x:width*0.53,y:height-329))
                 try await Task.sleep(for:.milliseconds(350))
                 let detail = folder.appendingPathComponent(scenario+"-selected-"+theme+".png")
                 try capture(view,detail)

@@ -374,27 +374,11 @@ struct ProWeeklyReviewCard:View {
     let range:ReportRange
     let weekly:ProWeeklyReport
     @InsightState private var selectedDay:String?
-    @InsightState private var attention:ProAttentionInsight?
-    @InsightState private var attentionScope:UUID?
+    @InsightState private var goalsExpanded=false
     @InsightState private var reviewRoute:EveningReviewRoute?
     @InsightState private var distractionSetup=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct AttentionRevision:Equatable {
-        let scope:UUID
-        let first:String
-        let last:String
-        let revision:Int
-        let categories:[String:ActivityCategory]
-        let excluded:Set<String>
-        let focusMinutes:Double
-    }
-    private var revision:AttentionRevision {
-        .init(scope:state.proWorkspaceGeneration,first:weekly.report.startDay,last:weekly.report.endDay,
-              revision:state.proUsageRevision,categories:tracker.ledger.categories,excluded:tracker.ledger.excluded,
-              focusMinutes:weekly.report.current.focusMinutes)
-    }
-    private var currentAttention:ProAttentionInsight? {attentionScope==state.proWorkspaceGeneration ? attention:nil}
     private var totals:ProAnalyticsAggregate {weekly.report.current}
     private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
     private func time(_ minutes:Double)->String {state.actualActivityTime(max(0,minutes)*60)}
@@ -449,29 +433,24 @@ struct ProWeeklyReviewCard:View {
                     }
                 }
                 Divider()
-                ViewThatFits(in:.horizontal) {
-                    HStack(alignment:.top,spacing:20) {
-                        activityBreakdown.frame(minWidth:235,maxWidth:.infinity,alignment:.leading)
-                        goalBreakdown.frame(minWidth:235,maxWidth:.infinity,alignment:.leading)
-                    }
-                    VStack(alignment:.leading,spacing:16){activityBreakdown;Divider();goalBreakdown}
+                if let detail=weekly.allocation?.week {
+                    ProWeekBreakdown(state:state,tracker:tracker,palette:palette,weekly:weekly,
+                                     detail:detail,day:$selectedDay,setup:$distractionSetup)
+                }
+                if !weekly.goals.isEmpty {
+                    Divider()
+                    DisclosureGroup(isExpanded:$goalsExpanded) {
+                        goalBreakdown.padding(.top,8)
+                    } label:{
+                        Text(t("Цели за неделю","Weekly goals")).font(.callout.weight(.medium))
+                    }.tint(palette.ink)
                 }
             }
-            Divider()
-            attentionView
         }.foregroundStyle(palette.ink).padding(16).frame(maxWidth:.infinity,alignment:.leading)
         .workspacePanel(palette,radius:18)
         .accessibilityIdentifier("progress.pro.weekly")
-        .task(id:revision) {
-            let requested=revision
-            try? await Task.sleep(for:.milliseconds(250))
-            guard !Task.isCancelled,state.hasPro,requested==revision else{return}
-            let value=state.proAttentionInsight(range:range)
-            guard !Task.isCancelled,requested==revision,state.hasPro else{return}
-            attentionScope=requested.scope;attention=value
-        }
         .onChange(of:state.proWorkspaceGeneration){_,_ in
-            selectedDay=nil;attention=nil;attentionScope=nil;reviewRoute=nil;distractionSetup=false
+            selectedDay=nil;reviewRoute=nil;distractionSetup=false;goalsExpanded=false
         }
         .focuselleSheet(item:$reviewRoute){EveningReviewView(state:state,route:$0)}
         .focuselleSheet(isPresented:$distractionSetup){DistractionSetupSheet(state:state,tracker:tracker,palette:palette)}
@@ -486,7 +465,6 @@ struct ProWeeklyReviewCard:View {
                 }
                 Text(dateLabel(weekly.report.startDay)+" — "+dateLabel(weekly.report.endDay))
                     .font(.caption).foregroundStyle(palette.secondary)
-                Text(t("7 завершённых дней","7 completed days")).font(.caption2).foregroundStyle(palette.secondary)
             }.layoutPriority(1)
             Spacer(minLength:0)
             HStack(spacing:2) {
@@ -505,9 +483,8 @@ struct ProWeeklyReviewCard:View {
     }
     private var overview:some View {
         VStack(alignment:.leading,spacing:9) {
-            Text(t("Учтено занятий и фокуса","Activities and focus logged")).font(.caption).foregroundStyle(palette.secondary)
             HStack(alignment:.firstTextBaseline,spacing:9) {
-                Text(time(totals.actualMinutes)).font(.system(size:32,weight:.semibold)).monospacedDigit()
+                Text(time(totals.actualMinutes)).font(.system(size:28,weight:.semibold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength:4)
                 Text(String(totals.activeDays)+t(" из 7 дней с записями"," of 7 days with records"))
@@ -527,7 +504,7 @@ struct ProWeeklyReviewCard:View {
                 metric(t("Фокус","Focus"),time(totals.focusMinutes))
             }
             if totals.plannedMinutes>0 && totals.actualMinutes>0 {
-                Text(t("По плану: ","Against plan: ")+time(totals.plannedActualMinutes)+t(" · Вне плана: "," · Unplanned: ")+time(totals.unplannedMinutes))
+                Text(t("По записям плана: ","Against plan: ")+time(totals.plannedActualMinutes)+t(" · Вне плана: "," · Unplanned: ")+time(totals.unplannedMinutes))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
             if totals.unplacedMinutes>0 {
@@ -542,14 +519,13 @@ struct ProWeeklyReviewCard:View {
             Text(value).font(.system(size:16,weight:.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.65)
         }.frame(maxWidth:.infinity,alignment:.leading)
-            .padding(8).background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
     }
     private var chart:some View {
         let peak=max(1,weekly.report.days.map{max($0.plannedMinutes,$0.actualMinutes)}.max() ?? 1)
         return VStack(alignment:.leading,spacing:8) {
             HStack(spacing:12) {
-                Label(t("Учтено","Recorded"),systemImage:"minus").foregroundStyle(palette.chartInk)
                 Label(t("План","Plan"),systemImage:"minus").foregroundStyle(palette.chartSecondary)
+                Label(t("Факт","Actual"),systemImage:"minus").foregroundStyle(palette.chartInk)
                 Spacer(minLength:0)
             }.font(.caption)
             GeometryReader {geo in
@@ -601,28 +577,6 @@ struct ProWeeklyReviewCard:View {
         .accessibilityAddTraits(selectedDay==day.day ? .isSelected:[])
         .accessibilityIdentifier("progress.pro.weekly.day."+day.day)
     }
-    private var activityBreakdown:some View {
-        VStack(alignment:.leading,spacing:9) {
-            Text(t("Куда ушло время","Where time went")).font(.headline)
-            if weekly.topActivities.isEmpty {
-                Text(t("Нет времени по занятиям.","No activity time recorded.")).font(.caption).foregroundStyle(palette.secondary)
-            }
-            ForEach(weekly.topActivities){row in
-                let name=row.item.map{state.title($0)} ?? row.title ?? t("Фокус без занятия","Unassigned focus")
-                VStack(alignment:.leading,spacing:4) {
-                    HStack(alignment:.firstTextBaseline) {
-                        Text(name).font(.callout.weight(.medium)).lineLimit(2)
-                        Spacer(minLength:4);Text(time(row.actualMinutes)).font(.caption.weight(.semibold)).monospacedDigit()
-                    }
-                    meter(row.actualMinutes/max(1,totals.actualMinutes))
-                }
-            }
-            if (weekly.allocation?.ambiguousMinutes ?? 0)>0 {
-                Text(t("Часть времени не распределена из-за пересечений.","Some time is unassigned because of overlapping records."))
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-        }.frame(maxWidth:.infinity,alignment:.leading)
-    }
     private var goalBreakdown:some View {
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:6) {
@@ -659,51 +613,7 @@ struct ProWeeklyReviewCard:View {
             }
         }.frame(height:5)
     }
-    private var attentionView:some View {
-        VStack(alignment:.leading,spacing:8) {
-            HStack {
-                Text(t("Что отвлекало","Distractions")).font(.headline)
-                Spacer(minLength:0)
-                if let data=currentAttention,data.observedSeconds>0,data.distractingSeconds>0 {
-                    Button(t("Настроить","Configure")){distractionSetup=true}
-                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
-                }
-            }
-            if let data=currentAttention,data.observedSeconds>0 {
-                let fraction=min(1,data.observedSeconds/max(1,data.focusSeconds))
-                let distracted=min(1,data.distractingSeconds/max(1,data.focusSeconds))
-                HStack(alignment:.firstTextBaseline,spacing:6) {
-                    Text(state.actualActivityTime(data.distractingSeconds)).font(.system(size:22,weight:.semibold)).monospacedDigit()
-                    Text(t("в отмеченных отвлекающих приложениях","in apps marked distracting"))
-                        .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-                }
-                GeometryReader {geo in
-                    ZStack(alignment:.leading){
-                        Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.chartSecondary.opacity(0.7)).frame(width:geo.size.width*fraction)
-                        Capsule().fill(palette.chartInk).frame(width:geo.size.width*distracted)
-                    }
-                }.frame(height:6)
-                Text(t("Наблюдалось ","Observed ")+state.actualActivityTime(data.observedSeconds)+t(" из "," of ")+state.actualActivityTime(data.focusSeconds)+t(" точного фокуса."," exact focus."))
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-                ForEach(Array(data.rows.prefix(2))){row in
-                    HStack {
-                        Text(ActivityLimitShieldView.title(ActivityView.name(row.id),id:row.id,domain:nil,ru:state.language=="ru")).font(.callout).lineLimit(1)
-                        Spacer();Text(state.actualActivityTime(row.seconds)).font(.caption.weight(.semibold)).monospacedDigit()
-                    }
-                }
-            } else if attentionScope == nil {
-                HStack(spacing:6){ProgressView().controlSize(.small);Text(t("Читаем подробный журнал…","Reading detailed journal…"))}
-                    .font(.caption).foregroundStyle(palette.secondary)
-            } else {
-                Text(t("Нет наблюдений приложений во время фокуса за эту неделю. Это не означает, что отвлечений не было.",
-                       "No app observations overlap focus in this week. This does not mean there were no distractions."))
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-            Text(t("Точный журнал хранится на этом Mac 14 дней.","The precise journal is stored on this Mac for 14 days."))
-                .font(.caption2).foregroundStyle(palette.secondary)
-        }
-    }
+
 }
 
 /// A local report of precisely the selected analytics table. Goals and
