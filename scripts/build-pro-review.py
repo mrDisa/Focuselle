@@ -275,9 +275,28 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.selectReportPeriod(.today)
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"),click:CGPoint(x:300,y:470))
     await captureProReview(TodaySummaryView(state:state,palette:dark,now:.now,agenda:DayAgenda(state.day,date:.now,now:.now)).padding(18).background(dark.background),size:CGSize(width:510,height:500),to:output.appendingPathComponent("today-summary.png"))
+    state.visualStyle = .midnight
+    state.screen = .activity
+    state.progressSection = .goals
+    state.selectReportPeriod(.sevenDays)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-goals.png"))
+    state.screen = .focus
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-focus.png"))
+    var welcome=WelcomeDraft(day:state.day)
+    welcome.step = .tour
+    await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:860,height:620),to:output.appendingPathComponent("welcome-tour.png"))
+    await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:360,height:620),to:output.appendingPathComponent("welcome-tour-compact.png"))
+    welcome.step = .reminders
+    // Only the disposable demo preferences are changed; no system notification client.
+    state.calendarReminders.chooseLead(.fiveMinutes)
+    await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:860,height:620),to:output.appendingPathComponent("welcome-reminders.png"))
+    await captureProReview(OnboardingView(state:state,draft:welcome),size:CGSize(width:360,height:620),to:output.appendingPathComponent("welcome-reminders-compact.png"))
+    state.calendarReminders.chooseLead(.off)
+    state.screen = .activity
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
     state.plannerDate=Date()
+    if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
 }
