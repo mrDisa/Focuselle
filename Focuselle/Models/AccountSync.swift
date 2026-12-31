@@ -562,14 +562,28 @@ enum DayCloudCodec {
     // Two clients can have different entry UUIDs for that same completion.
     static func completionKeys(for conflicts: Set<SyncKey>, local: [SyncKey: SyncRecord],
                                remote: [SyncKey: SyncRecord]) throws -> Set<SyncKey> {
-        let plans = Set(conflicts.filter { $0.kind == .plan }.map(\.id))
-        guard !plans.isEmpty else { return conflicts }
-        var keys = conflicts
+        var plans = Set(conflicts.filter { $0.kind == .plan }.map(\.id))
+        // A server-side review-integrity conflict may identify a sent entry or
+        // focus link without the already-existing plan itself. Expand from the
+        // actual linked records on both sides, including deleted local rows.
+        func planID(_ row: SyncRecord) throws -> String? {
+            guard let raw = row.payload else { return nil }
+            switch row.kind {
+            case .entry: return try SyncCodec.decode(DayEntry.self, raw).planID
+            case .focusLink: return try SyncCodec.decode(DayFocusLink.self, raw).planID
+            default: return nil
+            }
+        }
         for rows in [local, remote] {
-            for (key, record) in rows where key.kind == .entry {
-                guard let payload = record.payload,
-                      let id = try SyncCodec.decode(DayEntry.self, payload).planID, plans.contains(id) else { continue }
-                keys.insert(key)
+            for key in conflicts {
+                if let row = rows[key], let id = try planID(row) { plans.insert(id) }
+            }
+        }
+        var keys = conflicts
+        for plan in plans { keys.insert(SyncKey(kind: .plan, id: plan)) }
+        for rows in [local, remote] {
+            for (key, row) in rows where key.kind == .entry || key.kind == .focusLink {
+                if let id = try planID(row), plans.contains(id) { keys.insert(key) }
             }
         }
         return keys

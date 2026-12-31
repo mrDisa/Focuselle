@@ -255,3 +255,35 @@ opt-in, copy versus clean guest, goal/task/session/visit/day snapshots, conflict
 resolution, related-record conflict (new subtask and recorded time versus deleted
 parent), tombstones, logout/disable scope isolation, corrupted destination cache
 fail-closed handling and concurrent changes.
+
+### Calendar workspace migration (v3)
+
+Apply `20261231140000_focuselle_workspace_sync.sql` only after
+`20261228233000_focuselle_account_sync.sql` exists in the dedicated Focuselle
+project. The migration is forward-only and transactional; the previous focus
+RPC and its data are unchanged. v3 covers all native day record types, including
+Pro templates/preferences, and v2 filters them without altering existing Pro
+records. The account-scoped CAS lock and rollback ensure focus/calendar updates
+commit together; review decisions and their associated entries are checked before
+commit. Deterministic imported event/recurrence IDs remain idempotent and deletes
+leave tombstones. Neither guest records nor active timers enter the API.
+
+Verification in SQL Editor (no user rows are read):
+
+```sql
+select to_regprocedure('public.focuselle_workspace_exchange_v3(jsonb,jsonb)') as v3,
+       to_regprocedure('public.focuselle_workspace_exchange(jsonb,jsonb)') as v2,
+       has_function_privilege('authenticated','public.focuselle_workspace_exchange_v3(jsonb,jsonb)','execute') as authenticated_can_call,
+       has_function_privilege('anon','public.focuselle_workspace_exchange_v3(jsonb,jsonb)','execute') as anon_can_call,
+       has_table_privilege('authenticated','public.focuselle_day_sync_records','select') as direct_read;
+```
+
+Expected: both procedures exist, authenticated=true, anon=false, direct_read=false.
+The migration sends `NOTIFY pgrst, 'reload schema'` on commit. Do **not** run
+`tests/workspace-sync.sql` in production: it creates synthetic UUIDs and tests
+mutable data, and is only for a disposable database with fixture `auth.uid()`.
+Actual PostgreSQL 17.12 tests passed all day kinds, Unicode, review related
+records, mixed partition rollback, optimistic revisions, stale resurrection,
+private role grants and separate users. Four simultaneous independent edits
+at the same revision produced one winner and three conflicts. Native portable
+AccountSyncModelTests additionally passed 500 deterministic randomized races.
