@@ -487,6 +487,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var appearanceObservation: NSKeyValueObservation?
     private var dockIcons: [String: NSImage] = [:]
     private var notificationAction: ((String, String?) -> Void)?
+    private var calendarNotificationAction: ((String, CalendarReminderRoute) -> Void)?
+    private var calendarNotificationCurrent: ((CalendarReminderRoute) -> Bool)?
+    private var reminderWakeObservers: [NSObjectProtocol] = []
     func configureNotifications(state: AppState, open: @escaping () -> Void) {
         state.activity.showLimitShield = { [weak self, weak state] id in
             guard let self, let state else { return }
@@ -503,17 +506,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         state.activity.checkNotificationPermission()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        // Review/test bundles never contact native Notification Center for calendar reminders.
+        if Bundle.main.bundleIdentifier == "dev.focuselle.local" {
+            state.calendarReminders.configure(SystemCalendarReminderClient())
+            state.refreshCalendarReminders()
+            if reminderWakeObservers.isEmpty {
+                reminderWakeObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak state] _ in
+                    Task { @MainActor in state?.calendarReminders.refresh() }
+                })
+                for name in [Notification.Name.NSSystemTimeZoneDidChange, Notification.Name.NSSystemClockDidChange, NSApplication.didBecomeActiveNotification] {
+                    reminderWakeObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak state] _ in
+                        Task { @MainActor in state?.calendarReminders.refresh() }
+                    })
+                }
+            }
+        }
+        let calendarSnooze = UNNotificationAction(identifier: CalendarReminderPlanner.snooze,
+                                                   title: state.language == "ru" ? "Напомнить через 5 мин" : "Remind in 5 min", options: [])
         let snooze = UNNotificationAction(identifier: ActivityNotification.snooze,
                                            title: state.text("activitySnooze"), options: [])
         let neutral = UNNotificationAction(identifier: ActivityNotification.neutral,
                                             title: state.text("activityNotDistracting"), options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: ActivityNotification.category,
+        center.setNotificationCategories([UNNotificationCategory(identifier: CalendarReminderPlanner.category, actions: [calendarSnooze], intentIdentifiers: []),
+                                         UNNotificationCategory(identifier: ActivityNotification.category,
                                                                   actions: [snooze, neutral], intentIdentifiers: [],
                                                                   options: [.customDismissAction]),
                                          UNNotificationCategory(identifier: ActivityNotification.testCategory, actions: [], intentIdentifiers: []),
                                          UNNotificationCategory(identifier: ActivityNotification.limitCategory,
                                                                   actions: [snooze], intentIdentifiers: [],
                                                                   options: [.customDismissAction])])
+        calendarNotificationCurrent = { [weak state] route in state?.calendarReminders.accepts(route) ?? false }
+        calendarNotificationAction = { [weak state] action, route in
+            guard let state, state.calendarReminders.accepts(route) else { return }
+            if action == CalendarReminderPlanner.snooze { state.calendarReminders.snooze(route) }
+            else if action == UNNotificationDefaultActionIdentifier, let plan = state.day.scheduledPlans.first(where: { $0.id == route.planID }),
+                    let date = LocalDay.date(plan.day) {
+                state.openPlanner(); state.plannerDate = date; state.highlightedPlanID = plan.id; open()
+            }
+        }
         notificationAction = { [weak state] action, id in
             guard let state else { return }
             switch action {
@@ -531,11 +561,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let category = notification.request.content.categoryIdentifier
+        if category == CalendarReminderPlanner.category {
+            guard let route = CalendarReminderRoute(notification.request.content.userInfo) else { completionHandler([]); return }
+            Task { @MainActor [weak self] in
+                completionHandler(self?.calendarNotificationCurrent?(route) == true ? [.banner, .list, .sound] : [])
+            }
+            return
+        }
         completionHandler([ActivityNotification.category, ActivityNotification.limitCategory, ActivityNotification.testCategory].contains(category) ? [.banner, .list] : [])
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
+        if content.categoryIdentifier == CalendarReminderPlanner.category {
+            let action = response.actionIdentifier
+            if let route = CalendarReminderRoute(content.userInfo) {
+                Task { @MainActor [weak self] in self?.calendarNotificationAction?(action, route) }
+            }
+            completionHandler(); return
+        }
         guard [ActivityNotification.category, ActivityNotification.limitCategory, ActivityNotification.testCategory].contains(content.categoryIdentifier) else {
             completionHandler(); return
         }

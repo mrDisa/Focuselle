@@ -105,6 +105,7 @@ enum AppLanguage: String, CaseIterable {
 @MainActor
 final class AppState: ObservableObject {
     let activity: ActivityTracker
+    let calendarReminders: CalendarReminderController
     let browser: BrowserActivity
     let updates: UpdateController
     let account: AccountController
@@ -128,16 +129,28 @@ final class AppState: ObservableObject {
         showsOnboarding = false
     }
 
-    @Published var dayError = false
+    @Published var dayError = false { didSet { if oldValue != dayError { refreshCalendarReminders() } } }
     @Published var day: DayBook {
         didSet {
-            guard !dayError else { return }
+            guard !dayError else { refreshCalendarReminders(); return }
             do {
                 try saveDayWorkspace()
                 if activeSyncScope != nil { queueAccountSync() }
             } catch { dayError = true }
             activity.refreshProProtection()
+            refreshCalendarReminders()
         }
+    }
+
+    /// A timetable notification belongs to exactly the current workspace and
+    /// one still-open, timed activity; an active/already logged event is not a reminder.
+    func refreshCalendarReminders() {
+        let recorded = Set(day.history.compactMap(\.planID)).union((day.focusLinks ?? [:]).values.compactMap(\.planID))
+        let events: [CalendarReminderEvent] = dayError ? [] : day.scheduledPlans.compactMap { plan in
+            guard plan.isOpen, day.active?.planID != plan.id, !recorded.contains(plan.id), let start = plan.startMinute else { return nil }
+            return CalendarReminderEvent(id: plan.id, day: plan.day, startMinute: start, duration: plan.item.minutes, name: title(plan.item))
+        }
+        calendarReminders.update(workspace: activeSyncScope?.identifier ?? "guest", events: events, language: language)
     }
 
     @Published var screen: Screen = .home {
@@ -254,7 +267,7 @@ final class AppState: ObservableObject {
     @Published var visualStyle: VisualStyle { didSet { defaults.set(visualStyle.rawValue, forKey: "visualStyle") } }
     @Published var timerFace: TimerFace { didSet { defaults.set(timerFace.rawValue, forKey: "timerFace") } }
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
-    @Published var language: String { didSet { defaults.set(language, forKey: "language") } }
+    @Published var language: String { didSet { defaults.set(language, forKey: "language"); refreshCalendarReminders() } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: "soundEnabled") } }
     @Published var systemTransitionSounds: Bool { didSet { defaults.set(systemTransitionSounds,forKey:"systemTransitionSounds") } }
     @Published var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
@@ -511,6 +524,8 @@ final class AppState: ObservableObject {
         didSet {
             guard oldValue != activeSyncScope else { return }
             cancelProfileSync()
+            // Cancel old-scope requests before the replacement DayBook is published.
+            calendarReminders.update(workspace: activeSyncScope?.identifier ?? "guest", events: [], language: language)
             proWorkspaceGeneration = UUID()
             proUsageBoundary=Date();proUsageRevision += 1;proUsageError=false
             proSheet = nil
@@ -721,6 +736,7 @@ final class AppState: ObservableObject {
             .flatMap { NSImage(contentsOf: $0) }
         self.databaseURL = storageURL
         self.defaults = defaults
+        self.calendarReminders = CalendarReminderController(defaults: defaults)
         let decoder = JSONDecoder()
         let data = resourceBundle.url(forResource: "day", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
         let catalog = data.flatMap { try? decoder.decode(DayCatalog.self, from: $0) }
@@ -839,12 +855,14 @@ final class AppState: ObservableObject {
         let syncPoll = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else {return}
+                self.calendarReminders.refresh()
                 self.syncAccountNow()
                 await self.refreshProEntitlement()
             }
         }
         syncTimer = syncPoll
         RunLoop.main.add(syncPoll, forMode: .common)
+        refreshCalendarReminders()
     }
 
     var locale: Locale { Locale(identifier: language) }

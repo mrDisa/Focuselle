@@ -140,6 +140,9 @@ struct SettingsView: View {
                 }
             }
         }
+        SettingsSection(title: state.language == "ru" ? "Напоминания о занятиях" : "Activity reminders", palette: palette) {
+            CalendarReminderSettings(state: state, palette: palette).padding(.vertical, 4)
+        }
         SettingsSection(title: state.text("updates"), palette: palette) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(state.text("updatesDetail")).font(.callout).foregroundStyle(palette.secondary)

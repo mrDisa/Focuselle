@@ -2934,6 +2934,7 @@ struct ActivityPlanEditor: View {
     @DayState private var openedWorkspace:UUID
     @DayState private var commitFailed=false
     @DayState private var saving=false
+    @DayState private var reminderLead: CalendarReminderLead?
     @DayState private var date: Date
     @DayState private var hasTime: Bool
     @DayState private var time: String
@@ -2954,6 +2955,7 @@ struct ActivityPlanEditor: View {
     init(state: AppState, date: Date, existing: ActivityPlan? = nil, item: Pastime? = nil, moving: Bool = false, listHeight: CGFloat = 240, search: String = "", scheduleFirst: Bool = false, initialMinute: Int? = nil,startsUnscheduled:Bool=false) {
         self.state = state
         _openedWorkspace=DayState(initialValue:state.proWorkspaceGeneration)
+        _reminderLead=DayState(initialValue:existing.flatMap { state.calendarReminders.override(for: $0.id) })
         self.existing = existing
         self.moving = moving
         self.listHeight = listHeight
@@ -3157,6 +3159,7 @@ struct ActivityPlanEditor: View {
             dateField
             if !moving { durationField }
             startField
+            if hasTime { CalendarReminderOverridePicker(state: state, palette: palette, lead: $reminderLead) }
             if !saving && existing != plan && (conflicts || !validTime) {
                 Text(state.text(!validMinutes ? "desktopGoalTimeInvalid" : !validTime ? "desktopTimeInvalid" : pastTime ? "plannerCalendarPastTime":"desktopPlannerOverlap"))
                     .foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true)
@@ -3238,6 +3241,7 @@ struct ActivityPlanEditor: View {
             guard state.day.canEditFuturePlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,now:now) else {commitFailed=true;return}
             saving=true;commitFailed=false
             if state.saveCalendarPlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,workspace:openedWorkspace,now:now) {
+                state.calendarReminders.setOverride(reminderLead, for: plan.id)
                 state.plannerDate = date
                 state.highlightedPlanID = plan.id
                 dismiss()

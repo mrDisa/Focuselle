@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/test-restrictions.sh
 ./scripts/test-accounts.sh
+./scripts/test-calendar-reminders.sh
 ./scripts/test-pro.sh
 mkdir -p .build/module-cache
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
