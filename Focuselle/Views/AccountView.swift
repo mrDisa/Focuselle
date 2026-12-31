@@ -460,10 +460,6 @@ struct AccountProfilePage: View {
                     }
                     Divider().padding(.vertical, 12)
                     ProfilePlanRow(state: state, palette: palette)
-                    if account.isCloud && account.session != nil {
-                        Divider().padding(.vertical, 12)
-                        syncPanel
-                    }
                 }
                 Divider()
                 ProfileActivityCard(state: state, visits: state.profileVisitDays, plans: state.dailyGoalPlans,
@@ -482,6 +478,8 @@ struct AccountProfilePage: View {
                     .foregroundStyle(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
+                // Account sync is a device preference, not the primary profile action.
+                if account.isCloud && account.session != nil { syncPanel }
             }
             .foregroundStyle(palette.ink)
             .padding(.horizontal, 28).padding(.vertical, 24)
@@ -559,50 +557,98 @@ struct AccountProfilePage: View {
         }
     }
 
+    private var syncNeedsRetry: Bool {
+        if account.offline { return true }
+        switch state.accountSyncStatus {
+        case .offline, .unavailable, .localFailure: return true
+        case .idle: return state.accountCalendarSyncAvailable == false
+        default: return false
+        }
+    }
+
+    private var syncSymbol: String {
+        if !state.accountSyncEnabled { return "icloud.slash" }
+        switch state.accountSyncStatus {
+        case .synced: return "checkmark.icloud"
+        case .offline: return "icloud.slash"
+        case .unavailable, .localFailure, .conflict: return "exclamationmark.circle"
+        default: return "arrow.triangle.2.circlepath"
+        }
+    }
+
     private var syncPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: state.accountSyncStatus == .synced ? "checkmark.icloud" : "arrow.triangle.2.circlepath")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(palette.secondary)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(state.text("profileSyncTitle")).font(.system(size: 13, weight: .medium))
-                    Text(state.text(syncStatusKey)).font(.system(size: 11)).foregroundStyle(palette.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if state.accountSyncEnabled {
-                        Text(state.text(state.accountCalendarSyncAvailable == true ? "profileCalendarSyncAvailable" :
-                            state.accountCalendarSyncAvailable == false ? "profileCalendarSyncLocal" : "profileCalendarSyncChecking"))
-                            .font(.system(size: 11)).foregroundStyle(palette.secondary)
+        SettingsSection(title: state.text("profileSyncTitle"), palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: syncSymbol)
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(palette.secondary)
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(state.text(state.accountSyncEnabled ? "profileSyncAutomatic" : "profileSyncOff"))
+                            .font(.system(size: 13, weight: .medium))
                             .fixedSize(horizontal: false, vertical: true)
+                        if state.accountSyncEnabled {
+                            Text(state.text(syncStatusKey))
+                                .font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(state.text(state.accountCalendarSyncAvailable == true ? "profileCalendarSyncAvailable" :
+                                state.accountCalendarSyncAvailable == false ? "profileCalendarSyncLocal" : "profileCalendarSyncChecking"))
+                                .font(.system(size: 11)).foregroundStyle(palette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let date = state.accountSyncLastSync {
+                                Text(state.text("profileSyncLast") + " " + date.formatted(.dateTime.day().month().hour().minute().locale(state.locale)))
+                                    .font(.system(size: 11)).foregroundStyle(palette.secondary)
+                            }
+                        } else {
+                            if state.accountSyncStatus == .localFailure {
+                                Text(state.text(syncStatusKey))
+                                    .font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text(state.text("profileSyncAutomaticDetail"))
+                                .font(.system(size: 12)).foregroundStyle(palette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    if let date = state.accountSyncLastSync {
-                        Text(state.text("profileSyncLast") + " " + date.formatted(.dateTime.day().month().hour().minute().locale(state.locale)))
-                            .font(.system(size: 10)).foregroundStyle(palette.secondary)
-                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                // Normal sync requires no clicks. Actions only appear to set up
+                // this device or when a concrete problem needs attention.
                 if !state.accountSyncEnabled {
                     syncAction("profileSyncEnable") { showSyncSetup = true }
                         .disabled(!canSwitchWorkspace || account.offline)
-                } else if state.accountSyncStatus == .conflict {
+                } else if state.accountSyncStatus == .conflict && !account.offline {
                     syncAction("profileSyncResolve") { showSyncConflict = true }
                         .disabled(!canSwitchWorkspace || account.offline)
-                } else {
-                    syncAction("profileSyncNow") {
+                } else if syncNeedsRetry {
+                    syncAction("profileSyncRetry") {
                         Task {
                             if account.offline { await account.restoreOrRefresh() }
                             state.syncAccountNow()
                         }
-                    }.disabled(account.busy || state.accountSyncStatus == .syncing)
+                    }.disabled(!canSwitchWorkspace || state.accountSyncStatus == .syncing)
+                }
+                if state.accountSyncEnabled {
+                    Divider()
+                    Button { showSyncDisable = true } label: {
+                        HStack(spacing: 8) {
+                            Label(state.text("profileSyncDisableOnMac"), systemImage: "icloud.slash")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.secondary)
+                            Spacer(minLength: 0)
+                        }.frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(!canSwitchWorkspace)
+                }
+                if state.hasOpenInterval || state.day.active != nil {
+                    Text(state.text("profileSyncFinishSession")).font(.system(size: 11))
+                        .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if !canSwitchWorkspace && (state.hasOpenInterval || state.day.active != nil) {
-                Text(state.text("profileSyncFinishSession")).font(.system(size: 11))
-                    .foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            .padding(.vertical, 12)
         }
-        .padding(.vertical, 4)
     }
 
     private func syncAction(_ title: String, action: @escaping () -> Void) -> some View {
@@ -631,21 +677,12 @@ struct AccountProfilePage: View {
                     if account.offline || !account.persistent {
                         Text(state.text(account.offline ? "accountOfflineDetail" : "accountMemorySession"))
                             .font(.callout).foregroundStyle(palette.secondary)
-                        if account.offline {
+                        if account.offline && !state.accountSyncEnabled {
                             Button(state.text("accountRetry")) { Task { await account.restoreOrRefresh() } }
                                 .disabled(account.busy)
                         }
                     }
-                    if state.accountSyncEnabled {
-                        Button { showSyncDisable = true } label: {
-                            HStack {
-                                Label(state.text("profileSyncDisable"), systemImage: "icloud.slash")
-                                    .font(.system(size: 13, weight: .medium))
-                                Spacer()
-                            }.frame(minHeight: 34).contentShape(Rectangle())
-                        }.buttonStyle(WorkspaceRowStyle(palette: palette)).disabled(!canSwitchWorkspace)
-                    }
-                    if state.accountSyncEnabled || account.offline || !account.persistent { Divider() }
+                    if account.offline || !account.persistent { Divider() }
                     Button { Task { await account.logout() } } label: {
                         HStack {
                             Label(state.text("accountSignOut"), systemImage: "rectangle.portrait.and.arrow.right")
