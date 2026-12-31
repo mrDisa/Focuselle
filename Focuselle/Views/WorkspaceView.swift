@@ -290,7 +290,7 @@ struct WorkspaceView: View {
                 .scaleEffect(dragging && !reduceMotion ? 1.06 : 1)
                 .contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette: palette))
-            .highPriorityGesture(railReorderGesture(screen))
+            .simultaneousGesture(railReorderGesture(screen))
             .contextMenu {
                 Button(state.text("navigationMoveUp")) { railMove(screen, by: -1) }.disabled(index == 0)
                 Button(state.text("navigationMoveDown")) { railMove(screen, by: 1) }.disabled(index == state.navigationOrder.count - 1)
