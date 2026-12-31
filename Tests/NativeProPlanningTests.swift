@@ -68,6 +68,14 @@ struct NativeProPlanningTests {
         precondition(smart.proposal.blocks.first{$0.candidateID=="1-goal-g"}?.startMinute==740) // cannot divide a linked activity into shorter slots
         precondition(smart.proposal.plannedMinutes==60 && smart.proposal.goalProgress.first?.remainingMinutes==0)
         precondition(smart.proposal.blocks.filter{$0.candidateID=="2-goal-g"}.reduce(0){$0+$1.minutes}==25)
+        var shortGoal=goal;shortGoal.targetMinutes=20
+        let short=try build(book,goals:[shortGoal])
+        precondition(short.sources.values.allSatisfy{$0.item.id != linkA.id && $0.item.id != linkB.id})
+        precondition(short.sources["1-goal-g"]?.item.id=="pro-goal-g" && short.proposal.plannedMinutes==20)
+        var checked=book;checked.habitChecks?[today]=[linkB.id]
+        let avoidsRepeat=try build(checked)
+        precondition(avoidsRepeat.sources.values.allSatisfy{$0.item.id != linkB.id})
+
         let applied=try apply(smart,smart,book)
         precondition(applied.plans(on:now).contains(fixed) && applied.plans(on:now).contains(past) && applied.plans(on:now).contains(completed))
         precondition(applied.plans(on:now).filter{$0.item.id==linkB.id}.count==1)
@@ -177,6 +185,61 @@ struct NativeProPlanningTests {
         urgent.proGoalPreferences=[.init(id:second.id,priority:3,deadlineDay:today)]
         let due=try build(urgent,goals:[goal,second],budget:20)
         precondition(due.proposal.blocks.first?.goalID==second.id && due.proposal.blocks.first?.reasons.contains("deadline")==true)
+        // Goal facts use an optimized interval slice, but must exactly match
+        // the production full report including cross-midnight, explicit
+        // passive attribution, duplicate mirrors outside the selected range,
+        // and a session anchored to a distinct recorded local day.
+        var parity=DayBook();parity.goalAssignments=[linkA.id:goal.id,linkB.id:second.id]
+        let weekStart=calendar.date(byAdding:.day,value:-2,to:calendar.startOfDay(for:now))!
+        let outside=weekStart.addingTimeInterval(-3600)
+        let crossing=DayEntry(id:"cross",item:linkA,start:weekStart.addingTimeInterval(-1800),
+                              end:weekStart.addingTimeInterval(1800),goalID:goal.id)
+        let old=DayEntry(id:"old",item:linkA,start:outside.addingTimeInterval(-3600),end:outside,goalID:goal.id)
+        let conflicting=DayEntry(id:"overlap",item:linkB,start:weekStart,end:weekStart.addingTimeInterval(900),goalID:second.id)
+        let manual=DayEntry(id:"manual",item:linkA,start:now.addingTimeInterval(-600),end:now.addingTimeInterval(-600),
+                            goalID:goal.id,loggedMinutes:15)
+        parity.history=[crossing,old,conflicting,manual]
+        let duplicated=FocusSession(id:"activity-old",taskID:nil,taskTitle:nil,
+            startedAt:now.addingTimeInterval(-1800),endedAt:now,focusSeconds:1800,status:"completed",localDay:today,
+            timeZoneID:TimeZone.current.identifier,goalID:second.id)
+        let anchored=FocusSession(id:"anchor",taskID:nil,taskTitle:nil,startedAt:outside.addingTimeInterval(-3600),endedAt:outside,
+            focusSeconds:3600,status:"completed",localDay:today,timeZoneID:TimeZone.current.identifier,goalID:goal.id,
+            focusSpans:[.init(start:outside.addingTimeInterval(-3600),end:outside)])
+        let automatic=[GoalActivitySegment(goalID:second.id,bundleID:"test",start:weekStart.addingTimeInterval(900),end:weekStart.addingTimeInterval(3600))]
+        let all=ProAnalytics.report(dayBook:parity,goals:[goal,second],sessions:[duplicated,anchored],
+            goalActivity:automatic,endingAt:now,dayCount:3,currentDate:now)
+        let sliced=NativeProPlanning.goalFacts(book:parity,goals:[goal,second],sessions:[duplicated,anchored],
+            goalActivity:automatic,date:now,now:now,dayCount:3)
+        precondition(sliced==Dictionary(uniqueKeysWithValues:all.goals.map{($0.id,$0.days)}))
+        // Exact activity + focus overlap contributes 30 min, not 60.
+        // A manual DayEntry of 15 min and its legacy mirror count once.
+        // Midnight contributes 20 min to this day, 20 to yesterday's fact.
+        // Thus today's direct fact is 65 min and week-to-date is 85 min.
+        var precise=DayBook()
+        let midnight=calendar.startOfDay(for:now)
+        let eight=midnight.addingTimeInterval(8*3600)
+        let eightThirty=eight.addingTimeInterval(1800)
+        let exact=DayEntry(id:"exact",item:linkA,start:eight,end:eightThirty,goalID:goal.id)
+        let manualOnce=DayEntry(id:"manual-once",item:linkA,start:eight,end:eight,goalID:goal.id,loggedMinutes:15)
+        let midnightEntry=DayEntry(id:"midnight",item:linkA,start:midnight.addingTimeInterval(-1200),end:midnight.addingTimeInterval(1200),goalID:goal.id)
+        precise.history=[exact,manualOnce,midnightEntry]
+        let concurrent=FocusSession(id:"concurrent",taskID:nil,taskTitle:nil,startedAt:eight,endedAt:eightThirty,focusSeconds:1800,
+            status:"completed",localDay:today,timeZoneID:TimeZone.current.identifier,goalID:goal.id,focusSpans:[.init(start:eight,end:eightThirty)])
+        let manualMirror=FocusSession(id:"manual-activity-manual-once",taskID:nil,taskTitle:nil,
+            startedAt:eight,endedAt:eight,focusSeconds:900,status:"completed",localDay:today,
+            timeZoneID:TimeZone.current.identifier,goalID:goal.id)
+        let desiredFacts=NativeProPlanning.goalFacts(book:precise,goals:[goal],sessions:[concurrent,manualMirror],
+            goalActivity:[],date:now,now:now,dayCount:3)
+        precondition(desiredFacts[goal.id]?.first{$0.day==today}?.actualMinutes==65)
+        precondition(desiredFacts[goal.id]?.reduce(0.0){$0+$1.actualMinutes}==85)
+        let dayDraft=try NativeProPlanning.build(book:precise,goals:[goal],sessions:[concurrent,manualMirror],goalActivity:[],items:[],
+            title:{$0.id},workspace:scope,date:now,budget:nil,energy:nil,adaptive:false,now:now)
+        let weekDraft=try NativeProPlanning.build(book:precise,goals:[weekGoal],sessions:[concurrent,manualMirror],goalActivity:[],items:[],
+            title:{$0.id},workspace:scope,date:now,budget:nil,energy:nil,adaptive:false,now:now)
+        precondition(dayDraft.input.goals?.first?.completedMinutes==65)
+        precondition(weekDraft.input.goals?.first?.completedMinutes==85)
+
+
 
         // Fixed seed fuzz: independent fixed/closed intervals, unscheduled
         // activities, explicit historical transfer and stale minute. Verify

@@ -121,20 +121,20 @@ enum NativeProPlanning {
             b.samples[key]=sample
             values[item] = b
         }
-        for record in book.history where seen.insert(record.id).inserted && record.end <= now {
+        for record in book.history where record.start>=from && record.start<cutoff && record.end<=now && seen.insert(record.id).inserted {
             observe(record.item.id,key:record.planID.map{"plan:"+$0} ?? "entry:"+record.id,
                     day:LocalDay.string(record.start),seconds:record.duration,
                     spans:record.loggedMinutes == nil ? [FocusSpan(start:record.start,end:record.end)]:[])
         }
         seen.removeAll()
-        for session in sessions where seen.insert(session.id).inserted && session.endedAt <= now {
+        for session in sessions where session.localDay>=lower && session.localDay<upper && session.endedAt<=now && seen.insert(session.id).inserted {
             guard let link = book.focusLinks?[session.id],
                   !session.id.hasPrefix("activity-"), !session.isRecordedActivityTime else { continue }
             observe(link.item.id,key:link.planID.map{"plan:"+$0} ?? link.groupID.map{"group:"+$0} ?? "focus:"+session.id,
                     day:session.localDay,seconds:session.focusSeconds,spans:session.focusSpans ?? [])
         }
         seen.removeAll()
-        for plan in (book.activityPlans ?? []).sorted(by:{$0.id<$1.id}) where plan.day >= lower && plan.day < upper && seen.insert(plan.id).inserted {
+        for plan in (book.activityPlans ?? []).filter({$0.day>=lower && $0.day<upper}).sorted(by:{$0.id<$1.id}) where seen.insert(plan.id).inserted {
             // Closed or explicit marks only; elapsed open plans never enter the denominator.
             if let review=plan.review,review.outcome != .skipped,
                let minutes=review.minutes,(1...1440).contains(minutes) {
@@ -179,7 +179,7 @@ enum NativeProPlanning {
             let minute=(parts.hour ?? 0)*60+(parts.minute ?? 0)
             starts[key]=min(starts[key] ?? minute,minute)
         }
-        for entry in book.history where entry.loggedMinutes == nil && entry.duration >= 60 && entry.end<=now {observe(entry.start)}
+        for entry in book.history where entry.loggedMinutes == nil && entry.start>=lower && entry.start<end && entry.duration>=60 && entry.end<=now {observe(entry.start)}
         for session in sessions where !session.isManual && session.endedAt<=now {
             if let first=session.focusSpans?.map(\.start).min() {observe(first)}
         }
@@ -190,6 +190,53 @@ enum NativeProPlanning {
 
     static func observedStart(book:DayBook,sessions:[FocusSession],before now:Date)->Int? {
         observedStartPattern(book:book,sessions:sessions,before:now)?.minute
+    }
+
+    /// Only the selected goal-days are used here, not the general report's
+    /// previous period or explanatory observations. Cull irrelevant local
+    /// activity intervals before the expensive exact interval sweep, while
+    /// preserving source-local focus session anchors and duplicate suppression.
+    static func goalFacts(book:DayBook,goals:[PersonalGoal],sessions:[FocusSession],
+                          goalActivity:[GoalActivitySegment],date:Date,now:Date,dayCount:Int)->[String:[ProAnalyticsGoalDay]] {
+        guard !goals.isEmpty else{return [:]}
+        let calendar=Calendar.current
+        let last=calendar.startOfDay(for:date)
+        guard let first=calendar.date(byAdding:.day,value:1-dayCount,to:last),
+              let after=calendar.date(byAdding:.day,value:1,to:last),
+              first<=now else{return [:]}
+        // Preserve the full report sweep's surrounding interval context:
+        // an anchored focus session can overlap actual records on a different
+        // civil day. The report admits spans from previous-period start - 2
+        // days through selected end + 2 days. Keeping that exact horizon
+        // preserves conflicting interval attribution, not merely selected facts.
+        let sweepStart=calendar.date(byAdding:.day,value:-(dayCount+2),to:first) ?? first
+        let sweepEnd=calendar.date(byAdding:.day,value:2,to:after) ?? after
+        let firstKey=LocalDay.string(sweepStart),lastKey=LocalDay.string(sweepEnd)
+        func intersects(_ start:Date,_ end:Date)->Bool {start<sweepEnd && max(start,end)>=sweepStart}
+        var local=book
+        var seenHistory=Set<String>()
+        local.history=book.history.filter{seenHistory.insert($0.id).inserted && intersects($0.start,$0.loggedMinutes==nil ? $0.end:$0.start)}
+        let historyIDs=Set(book.history.map(\.id))
+        let directSessions=sessions.filter { record in
+            // Match the exact duplicate rule in the full analytics adapter
+            // even if the original DayEntry is outside the chosen interval.
+            let prefix=record.id.hasPrefix("manual-activity-") ? "manual-activity-" :
+                record.id.hasPrefix("activity-") ? "activity-" : nil
+            if let prefix,historyIDs.contains(String(record.id.dropFirst(prefix.count))) {return false}
+            return true
+        }
+        let referenced=Set(local.history.compactMap(\.planID))
+            .union((book.focusLinks ?? [:]).values.compactMap(\.planID))
+            .union(directSessions.compactMap{$0.taskID.map{"legacy-task-"+$0}})
+        local.activityPlans=(book.activityPlans ?? []).filter{
+            ($0.day>=firstKey && $0.day<=lastKey) || referenced.contains($0.id)
+        }
+        // Explicitly configured automatic goal progress still counts toward
+        // the goal fact. It never becomes habit or motivation evidence.
+        let automatic=goalActivity.filter{intersects($0.start,$0.end)}
+        let report=ProAnalytics.report(dayBook:local,goals:goals,sessions:directSessions,
+            goalActivity:automatic,endingAt:date,dayCount:dayCount,currentDate:now)
+        return Dictionary(uniqueKeysWithValues:report.goals.map{($0.id,$0.days)})
     }
 
     static func build(book: DayBook, goals: [PersonalGoal], sessions: [FocusSession],
@@ -216,8 +263,8 @@ enum NativeProPlanning {
         let weekday=(calendar.component(.weekday,from:date)+5)%7
         // One report across the selected week's elapsed portion (no double
         // calculation); use the matching target-day fact for daily goals.
-        let report = goals.isEmpty ? nil : ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,
-            goalActivity:goalActivity,endingAt:date,dayCount:weekday+1,currentDate:now)
+        let facts=goalFacts(book:book,goals:goals,sessions:sessions,goalActivity:goalActivity,
+                            date:date,now:now,dayCount:weekday+1)
         let evidenceByItem=evidence(book:book,sessions:sessions,date:date,now:now)
         let preferences=book.proGoalPreferences ?? []
         var inputGoals=[ProPlanner.Goal](), fixed=[ProPlanner.Fixed](), candidates=[ProPlanner.Candidate]()
@@ -225,7 +272,7 @@ enum NativeProPlanning {
         for goal in goals {
             let preference=preferences.first { $0.id==goal.id }
             let week=goal.period == .week
-            let rows=report?.goals.first{$0.id==goal.id}?.days ?? []
+            let rows=facts[goal.id] ?? []
             let actual=rows.filter{$0.day<=current && (week || $0.day==target)}.reduce(0.0){$0+$1.actualMinutes}
             let done=Int(max(0,min(100000,actual.rounded(.down))))
             let deadline=preference?.deadlineDay.flatMap { LocalDay.date($0) }.flatMap { calendar.dateComponents([.day],from:calendar.startOfDay(for:date),to:calendar.startOfDay(for:$0)).day }
@@ -263,8 +310,12 @@ enum NativeProPlanning {
         input.workspaceGeneration=workspace
         let queuedGoals=Set(candidates.compactMap(\.goalID))
         let existingItems=Set(plans.map{$0.item.id})
-        let deficits=ProPlanner.goalDeficits(input)
-        let maxWindow=ProPlanner.availableWindows(input).map{$0.endMinute-$0.startMinute}.max() ?? 0
+        let checkedHabits=book.habitChecks?[target] ?? []
+        var windowContext=input
+        windowContext.candidates=[]
+        let deficits=ProPlanner.goalDeficits(windowContext)
+        let availableWindows=ProPlanner.availableWindows(windowContext)
+        let maxWindow=availableWindows.map{$0.endMinute-$0.startMinute}.max() ?? 0
         let singleWindowCapacity=min(maxWindow,budget ?? maxWindow)
         let linkedItems=Dictionary(grouping:items.filter{!book.hidden.contains($0.id) && DayBook.safeItem($0)}){book.goalAssignments?[$0.id] ?? ""}
         for goal in inputGoals where !adaptive && !queuedGoals.contains(goal.id) {
@@ -272,7 +323,14 @@ enum NativeProPlanning {
             // Rank by observed distinct days, confirmed habit checks, sample
             // support, then a stable ID. A user-authored plan is never cloned.
             let genericID="pro-goal-"+goal.id
-            let choices=(linkedItems[goal.id] ?? []).filter{$0.id != genericID && !existingItems.contains($0.id)}.sorted {
+            let choices=(linkedItems[goal.id] ?? []).filter{item in
+                // A checked habit is not known recorded time, but it does not
+                // need to be proposed again today. Nor do we arbitrarily
+                // shorten a concrete (not confirmed divisible) activity to
+                // force it into the goal's remaining target.
+                item.id != genericID && !existingItems.contains(item.id) && !checkedHabits.contains(item.id)
+                    && (evidenceByItem[item.id]?.median ?? item.minutes)<=deficit
+            }.sorted {
                 let a=evidenceByItem[$0.id],b=evidenceByItem[$1.id]
                 let fitsA=min(deficit,a?.median ?? $0.minutes)<=singleWindowCapacity ? 1:0
                 let fitsB=min(deficit,b?.median ?? $1.minutes)<=singleWindowCapacity ? 1:0
@@ -288,7 +346,7 @@ enum NativeProPlanning {
             var linkedLength=0
             if let item=linked {
                 let observed=evidenceByItem[item.id], id="1-goal-"+goal.id
-                linkedLength=min(deficit,observed?.median ?? item.minutes)
+                linkedLength=observed?.median ?? item.minutes
                 candidates.append(.init(id:id,title:title(item),minutes:linkedLength,goalID:goal.id,
                     energy:item.energy,completionRate:observed?.completionRate,splittable:false,goalAction:true))
                 sources[id] = .init(previousStart:nil,item:item,planID:nil,goalID:goal.id,original:nil,evidence:observed)
@@ -305,7 +363,7 @@ enum NativeProPlanning {
             sources[id] = .init(previousStart:nil,item:item,planID:nil,goalID:goal.id,original:nil,evidence:nil)
         }
         input.candidates=candidates
-        let available=ProPlanner.availableWindows(input).reduce(0){$0+$1.endMinute-$1.startMinute}
+        let available=availableWindows.reduce(0){$0+$1.endMinute-$1.startMinute}
         let proposal=ProPlanner.make(input)
         return .init(date:date,budget:budget ?? available,requestedBudget:budget,requestedStart:earliest,
             calendarMinutes:available,windowStart:start,windowEnd:end,startFromHistory:earliest==nil && observed != nil,
