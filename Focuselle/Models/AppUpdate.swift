@@ -2,6 +2,21 @@ import AppKit
 import Combine
 import Sparkle
 
+/// Sparkle refuses to write a translocated application or a read-only volume.
+/// Do not try to move the running app or remove macOS quarantine.
+enum UpdateInstallationIssue:Equatable {
+    case translocated, readOnlyVolume
+    static func detect(path:String,readOnly:Bool?)->Self? {
+        if URL(fileURLWithPath:path).pathComponents.contains("AppTranslocation"){return .translocated}
+        if readOnly==true {return .readOnlyVolume}
+        return nil
+    }
+    static func detect(bundleURL:URL)->Self? {
+        let values=try? bundleURL.resourceValues(forKeys:[.volumeIsReadOnlyKey])
+        return detect(path:bundleURL.path,readOnly:values?.volumeIsReadOnly)
+    }
+}
+
 // Keep discovery separate from presentation so checking never depends on Settings.
 enum UpdateEvent {
     case canCheck(Bool)
@@ -25,6 +40,8 @@ final class UpdateController: ObservableObject {
     static let backgroundInterval: TimeInterval = 5 * 60
     @Published private(set) var availableVersion: String?
     @Published private(set) var canCheckForUpdates = false
+    @Published var showsInstallHelp=false
+    let installationIssue:UpdateInstallationIssue?
     private let backend: UpdateBackend
     private let defaults: UserDefaults
     private let installedBuild: String
@@ -43,8 +60,9 @@ final class UpdateController: ObservableObject {
 
     init(backend: UpdateBackend? = nil, defaults: UserDefaults = .standard,
          installedBuild: String? = nil, now: @escaping () -> Date = Date.init,
-         automaticallyMonitor: Bool = true) {
+         automaticallyMonitor: Bool = true, installationIssue:UpdateInstallationIssue?=nil) {
         self.backend = backend ?? SparkleUpdateBackend()
+        self.installationIssue = installationIssue ?? (backend == nil ? UpdateInstallationIssue.detect(bundleURL:Bundle.main.bundleURL) : nil)
         self.defaults = defaults
         self.installedBuild = installedBuild ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         self.now = now
@@ -68,7 +86,7 @@ final class UpdateController: ObservableObject {
     func start() { start(performInitialCheck: true) }
 
     private func start(performInitialCheck: Bool) {
-        guard !started else { return }
+        guard !started,installationIssue==nil else { return }
         started = true
         backend.start { [weak self] event in self?.receive(event) }
         canCheckForUpdates = backend.canCheck
@@ -94,6 +112,7 @@ final class UpdateController: ObservableObject {
     }
 
     func checkInBackground() {
+        guard installationIssue==nil else{return}
         guard started else { start(); return }
         guard backend.automaticallyChecks else { return }
         if let lastAttempt {
@@ -105,6 +124,7 @@ final class UpdateController: ObservableObject {
     }
 
     func checkForUpdates() {
+        guard installationIssue==nil else{showsInstallHelp=true;return}
         start(performInitialCheck: false)
         pendingUserCheck = true
         drainPendingChecks()

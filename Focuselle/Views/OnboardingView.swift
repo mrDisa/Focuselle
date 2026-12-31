@@ -1,12 +1,17 @@
 import SwiftUI
+import AppKit
 
 private typealias WelcomeState<Value> = SwiftUI.State<Value>
 
 struct FocuselleRoot: View {
     @ObservedObject var state: AppState
+    @ObservedObject private var updates:UpdateController
     @Environment(\.colorScheme) private var scheme
 
+    init(state:AppState){self.state=state;updates=state.updates}
+
     var body: some View {
+        Group {
         if state.showsInitialAccountAuth {
             AccountAuthPage(state: state, account: state.account,
                             palette: FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle),
@@ -17,6 +22,14 @@ struct FocuselleRoot: View {
                 .frame(minWidth: 340, minHeight: 400)
         } else {
             WorkspaceView(state: state)
+        }
+        }.alert(state.language=="ru" ? "Установи Focuselle в «Программы»":"Install Focuselle in Applications",isPresented:$updates.showsInstallHelp) {
+            Button(state.language=="ru" ? "Открыть «Программы»":"Open Applications") {
+                NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications",isDirectory:true))
+            }
+            Button(state.text("cancel"),role:.cancel){}
+        } message:{
+            Text(state.language=="ru" ? "Закрой Focuselle (⌘Q), перетащи Focuselle.app из скачанного образа в «Программы» через Finder, запусти оттуда и повтори обновление." : "Quit Focuselle (⌘Q), drag Focuselle.app from the downloaded disk image into Applications using Finder, reopen that copy and try updating again.")
         }
     }
 }

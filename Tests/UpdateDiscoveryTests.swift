@@ -84,6 +84,14 @@ struct UpdateDiscoveryTests {
         precondition(optedOut.probes == 0)
         manual.checkForUpdates()
         precondition(optedOut.presentations == 1, "Manual checks work when automatic checks are disabled")
+        precondition(UpdateInstallationIssue.detect(path:"/private/var/folders/ab/T/AppTranslocation/uuid/d/Focuselle.app",readOnly:false) == .translocated)
+        precondition(UpdateInstallationIssue.detect(path:"/Volumes/Focuselle/Focuselle.app",readOnly:true) == .readOnlyVolume)
+        precondition(UpdateInstallationIssue.detect(path:"/Applications/Focuselle.app",readOnly:false) == nil)
+        let blockedBackend=TestBackend()
+        let blocked=UpdateController(backend:blockedBackend,defaults:defaults,installedBuild:"5",automaticallyMonitor:false,installationIssue:.translocated)
+        blocked.start();blocked.checkInBackground();blocked.checkForUpdates()
+        precondition(blocked.showsInstallHelp && blockedBackend.starts==0 && blockedBackend.probes==0 && blockedBackend.presentations==0)
+        print("PASS installer location warning before Sparkle, no attempt from translocated/read-only copy")
         print("PASS: launch/background discovery, no unsolicited dialogs, persistent badge, throttling, queued clicks, no-update and installed-build invalidation, automatic-check preference")
     }
 }

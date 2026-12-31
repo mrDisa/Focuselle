@@ -146,6 +146,10 @@ struct SettingsView: View {
         SettingsSection(title: state.text("updates"), palette: palette) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(state.text("updatesDetail")).font(.callout).foregroundStyle(palette.secondary)
+                if state.updates.installationIssue != nil {
+                    Label(state.language=="ru" ? "Для обновления перенеси Focuselle в «Программы» и запусти оттуда." : "Move Focuselle into Applications and open that copy to update.",systemImage:"folder.badge.gearshape")
+                        .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }
                 UpdateCheckButton(state: state, updates: state.updates)
             }.padding(.vertical, 8)
         }
@@ -277,8 +281,8 @@ struct UpdateCheckButton: View {
     @ObservedObject var updates: UpdateController
 
     var body: some View {
-        Button(state.text("checkForUpdates")) { updates.checkForUpdates() }
-            .disabled(!updates.canCheckForUpdates && updates.availableVersion == nil)
+        Button(updates.installationIssue == nil ? state.text("checkForUpdates") : (state.language=="ru" ? "Как обновить приложение":"How to update")) { updates.checkForUpdates() }
+            .disabled(updates.installationIssue==nil && !updates.canCheckForUpdates && updates.availableVersion == nil)
     }
 }
 
