@@ -381,57 +381,133 @@ private struct ProPlannerPanel: View {
     let palette:FocusPalette
     let adaptive:Bool
     @ProViewState<Int> private var budget = 120
+    @ProViewState<Bool> private var limitBudget = false
+    @ProViewState<Bool> private var customStart = false
+    @ProViewState<Int> private var startMinute = 0
+    @ProViewState<Set<String>> private var moves = []
+    @ProViewState<UUID?> private var workspace: UUID? = nil
     @ProViewState<Int> private var energy = -1
     @ProViewState<Date> private var date = Date()
     @ProViewState<ProWorkspacePlan?> private var draft = nil
     @ProViewState<String> private var message = ""
     private var ru:Bool{state.language=="ru"}
     private func text(_ r:String,_ e:String)->String{ru ? r:e}
-    private func time(_ n:Int)->String{String(format:"%02d:%02d",n/60,n%60)}
+    private func time(_ n:Int)->String{String(format:"%02d:%02d",(n%1440)/60,n%60)}
     private func reason(_ code:String)->String{
         switch code {
         case "user-planned":return text("Уже в твоём плане","Already on your plan")
-        case "missed-activity":return text("Неотмеченное занятие","Unmarked activity")
+        case "missed-activity", "selected-reschedule":return text("Выбранный перенос","Selected reschedule")
         case "goal-behind":return text("Вклад в цель","Goal progress")
         case "deadline":return text("Близкий срок","Deadline soon")
         case "priority":return text("Высокий приоритет","High priority")
-        case "history-achievable":return text("По истории выполнения","Based on history")
-        case "history-conservative":return text("Редко отмечалось выполненным","Rarely marked complete")
+        case "history-achievable":return text("По явным отметкам","Based on marked outcomes")
+        case "history-conservative":return text("По явным отметкам","Based on marked outcomes")
         case "energy-fit":return text("Подходит по энергии","Fits energy")
         case "partial":return text("Часть цели","Part of the goal")
         case "rest":return text("Восстановление","Recovery")
         default:return text("Подходит по времени","Fits available time")
         }
     }
+    private var requestedBudget:Int? {limitBudget ? budget:nil}
+    private var requestedStart:Int? {customStart ? startMinute:nil}
+    private var moveOptions:[ActivityPlan] {
+        guard adaptive,Calendar.current.isDateInToday(date) else{return []}
+        return state.day.pendingReview(on:date,now:Date()).filter{!$0.item.id.hasPrefix("pro-rest-")}
+    }
     private func calculate(){
-        do {draft=try state.buildProPlan(date:date,budget:budget,energy:energy<0 ? nil:energy,adaptive:adaptive);message=""}
-        catch {draft=nil;message=text("Заверши активное занятие или проверь свободное время.","Finish the active activity or check available time.")}
+        guard workspace==state.proWorkspaceGeneration,state.hasPro else{
+            draft=nil;message=text("Рабочая область изменилась. Открой план снова.","Workspace changed. Reopen the plan.");return
+        }
+        let eligible=Set(moveOptions.map(\.id))
+        if !moves.isSubset(of:eligible) {
+            moves.formIntersection(eligible)
+            // Do not silently substitute a different transfer after sync.
+            draft=nil;message=text("Выбранные занятия изменились. Проверь выбор и пересчитай.","Selected activities changed. Review your selection and recalculate.")
+            return
+        }
+        do {
+            draft=try state.buildProPlan(date:date,budget:requestedBudget,energy:energy<0 ? nil:energy,
+                adaptive:adaptive,moveIDs:moves,earliest:requestedStart)
+            message=""
+        } catch {draft=nil;message=text("Заверши активное занятие или проверь свободное время.","Finish the active activity or check available time.")}
+    }
+    private func calculateIfChanged() {
+        guard let draft else{calculate();return}
+        if draft.date != date || draft.requestedBudget != requestedBudget ||
+            draft.requestedStart != requestedStart || draft.energy != (energy<0 ? nil:energy) || draft.moveIDs != moves {calculate()}
     }
     private func preference(_ goal:PersonalGoal)->ProGoalPreference {state.day.proGoalPreferences?.first {$0.id==goal.id} ?? .init(id:goal.id)}
+    private func update(_ old:ProGoalPreference,_ new:ProGoalPreference) {
+        guard let workspace,state.updateProGoalPreference(new,workspace:workspace,expected:old) else {
+            draft=nil;message=text("Цель изменилась. Открой план снова.","This goal changed. Reopen the plan.");return
+        }
+        calculate()
+    }
     private func priorityBinding(_ goal:PersonalGoal)->Binding<Int>{
-        Binding(get:{preference(goal).priority},set:{var p=preference(goal);p.priority=$0;state.updateProGoalPreference(p);calculate()})
+        let old=preference(goal)
+        return Binding(get:{old.priority},set:{var p=old;p.priority=$0;update(old,p)})
     }
     private func deadlineBinding(_ goal:PersonalGoal)->Binding<Bool>{
-        Binding(get:{preference(goal).deadlineDay != nil},set:{value in var p=preference(goal);p.deadlineDay=value ? LocalDay.string(date):nil;state.updateProGoalPreference(p);calculate()})
+        let old=preference(goal)
+        return Binding(get:{old.deadlineDay != nil},set:{value in var p=old;p.deadlineDay=value ? LocalDay.string(date):nil;update(old,p)})
     }
     private func deadlineDate(_ goal:PersonalGoal)->Binding<Date>{
-        Binding(get:{preference(goal).deadlineDay.flatMap{LocalDay.date($0)} ?? date},set:{var p=preference(goal);p.deadlineDay=LocalDay.string($0);state.updateProGoalPreference(p);calculate()})
+        let old=preference(goal)
+        return Binding(get:{old.deadlineDay.flatMap{LocalDay.date($0)} ?? date},set:{var p=old;p.deadlineDay=LocalDay.string($0);update(old,p)})
+    }
+    private func moveBinding(_ id:String)->Binding<Bool> {
+        Binding(get:{moves.contains(id)},set:{enabled in
+            if enabled{moves.insert(id)}else{moves.remove(id)}
+        })
     }
     var body:some View {
         VStack(alignment:.leading,spacing:15) {
             Text(adaptive ? text("Перестроить день","Adapt your day"):text("Умный план","Smart day plan")).font(.system(size:26,weight:.semibold))
-            Text(adaptive ? text("Переносим только неотмеченные занятия и занятия без времени. Проверь новое время перед применением.", "Review new times for unmarked and unscheduled activities. Upcoming commitments stay in place.") : text("Учитываем цели и свободные окна. Занятия с указанным временем останутся на месте.", "Plan around your goals and free time. Scheduled activities stay in place.")).font(.callout).foregroundStyle(palette.secondary)
+            Text(adaptive ? text("Занятия без времени получат предложение. Прошедшие неотмеченные занятия можно перенести только по твоему выбору.", "Suggest times for unscheduled activities. Move past unmarked activities only by selecting them.") : text("Учитываем цели и свободные окна. Занятия с указанным временем останутся на месте.", "Plan around your goals and free time. Scheduled activities stay in place.")).font(.callout).foregroundStyle(palette.secondary)
             VStack(alignment:.leading,spacing:10) {
                 ProDateControl(state: state, palette: palette, title: text("День", "Day"), date: $date, earliest: Calendar.current.startOfDay(for: Date()))
-                ProNumberControl(palette: palette, title: text("Свободное время", "Time available"), value: $budget, limits: 5...1440, step: 5, unit: text("мин", "min"))
-                HStack(spacing: 8) {
-                    Text(text("Энергия (необязательно)", "Energy (optional)")).font(.system(size: 13, weight: .medium))
-                    Spacer(minLength: 4)
-                    Picker(text("Энергия (необязательно)","Energy (optional)"),selection:$energy){
-                        Text(text("Не учитывать","Do not use")).tag(-1)
-                        Text(text("Низкая","Low")).tag(0);Text(text("Средняя","Medium")).tag(1);Text(text("Высокая","High")).tag(2)
-                    }.pickerStyle(.menu).labelsHidden().frame(width: 134)
-                }.frame(minHeight: 34)
+                if adaptive && !moveOptions.isEmpty {
+                    VStack(alignment:.leading,spacing:9) {
+                        Text(text("Перенести неотмеченные занятия","Move unmarked activities")).font(.system(size:13,weight:.semibold))
+                        Text(text("Если занятие было выполнено, отметь его в обзоре. Без выбора оно останется на месте.",
+                                  "If completed, mark it in the review. Unselected activities stay in place."))
+                            .font(.caption).foregroundStyle(palette.secondary)
+                        ForEach(moveOptions) {plan in
+                            Toggle(isOn:moveBinding(plan.id)) {
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(state.title(plan.item)).font(.callout)
+                                    if let start=plan.startMinute {
+                                        Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+text("Не отмечено","Unmarked"))
+                                            .font(.caption).foregroundStyle(palette.secondary)
+                                    }
+                                }
+                            }.toggleStyle(.checkbox)
+                        }
+                    }.padding(.vertical,4)
+                }
+                Toggle(text("Ограничить время вручную","Limit time manually"),isOn:$limitBudget)
+                    .font(.system(size:13,weight:.medium))
+                if limitBudget {
+                    ProNumberControl(palette:palette,title:text("Бюджет","Budget"),value:$budget,
+                        limits:5...1440,step:5,unit:text("мин","min"))
+                }
+                DisclosureGroup(text("Дополнительные условия","Additional conditions")) {
+                    Toggle(text("Начать не раньше","Start no earlier than"),isOn:$customStart)
+                    if customStart {
+                        ProNumberControl(palette:palette,title:text("Часы","Hour"),value:Binding(
+                            get:{startMinute/60},set:{startMinute=$0*60+startMinute%60}),limits:0...23)
+                        ProNumberControl(palette:palette,title:text("Минуты","Minute"),value:Binding(
+                            get:{startMinute%60},set:{startMinute=(startMinute/60)*60+$0}),limits:0...59,step:5)
+                    }
+                    HStack(spacing:8) {
+                        Text(text("Энергия (необязательно)", "Energy (optional)")).font(.system(size:13,weight:.medium))
+                        Spacer(minLength:4)
+                        Picker(text("Энергия (необязательно)","Energy (optional)"),selection:$energy){
+                            Text(text("Не учитывать","Do not use")).tag(-1)
+                            Text(text("Низкая","Low")).tag(0);Text(text("Средняя","Medium")).tag(1);Text(text("Высокая","High")).tag(2)
+                        }.pickerStyle(.menu).labelsHidden().frame(width:134)
+                    }.frame(minHeight:34)
+                }
                 if !state.goals.isEmpty {
                     DisclosureGroup(text("Приоритеты и сроки целей","Goal priorities and deadlines")) {
                         ForEach(state.goals) {goal in
@@ -446,9 +522,9 @@ private struct ProPlannerPanel: View {
                         }
                     }
                 }
-                if draft == nil && !message.isEmpty {
-                    Button(text("Пересчитать","Recalculate"),action:calculate).buttonStyle(WorkspaceActionStyle(palette:palette))
-                }
+                Button(text("Пересчитать","Recalculate"),action:calculate)
+                    .buttonStyle(WorkspaceActionStyle(palette:palette))
+                    .disabled(workspace != state.proWorkspaceGeneration || !state.hasPro)
             }.padding(15).workspacePanel(palette,radius:14)
             if !message.isEmpty {Text(message).font(.callout).foregroundStyle(palette.secondary)}
             if let draft {
@@ -456,40 +532,67 @@ private struct ProPlannerPanel: View {
             }
         }
         .onAppear {
-            date = max(state.plannerDate, Calendar.current.startOfDay(for: Date()))
-            calculate()
+            if workspace==nil {
+                workspace=state.proWorkspaceGeneration
+                date=max(state.plannerDate,Calendar.current.startOfDay(for:Date()))
+                calculate()
+            }
         }
-        .onChange(of: date) { _, value in if draft?.date != value { calculate() } }
-        .onChange(of: energy) { _, _ in calculate() }
-        .onChange(of: budget) { _, _ in calculate() }
+        .onChange(of:date){_,_ in
+            moves=[];calculateIfChanged()
+        }
+        .onChange(of:energy){_,_ in calculateIfChanged()}
+        .onChange(of:budget){_,_ in calculateIfChanged()}
+        .onChange(of:limitBudget){_,_ in calculateIfChanged()}
+        .onChange(of:customStart){_,_ in calculateIfChanged()}
+        .onChange(of:startMinute){_,_ in calculateIfChanged()}
+        .onChange(of:moves){_,_ in calculateIfChanged()}
+        .onChange(of:state.proWorkspaceGeneration){_,_ in
+            draft=nil;message=text("Рабочая область изменилась. Открой план снова.","Workspace changed. Reopen the plan.")
+        }
     }
 
     @ViewBuilder private func proposalSection(_ draft: ProWorkspacePlan) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(text("Предпросмотр","Preview")).font(.system(size:18,weight:.semibold)).accessibilityAddTraits(.isHeader)
+            Text(text("Окна с ","Windows from ")+time(draft.input.nowMinute)+" "+text("до ","to ")+time(draft.input.endMinute) +
+                 " · "+text("Доступно ","Available ")+String(draft.calendarMinutes)+" "+text("мин","min"))
+                .font(.callout).foregroundStyle(palette.secondary)
+            if draft.startFromHistory {
+                Text(text("Начало по фактическому времени за последние 28 дней. Можно изменить.",
+                          "Start based on actual times in the last 28 days. You can change it."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            } else if !Calendar.current.isDateInToday(draft.date) && draft.requestedStart==nil {
+                Text(text("Начало дня не задано. При необходимости укажи его в дополнительных условиях.",
+                          "No preferred start time is set. You can choose one in additional conditions."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            Text(text("Бюджет: ","Budget: ")+String(draft.proposal.freeMinutes)+" "+text("мин","min") +
+                 (draft.requestedBudget==nil ? text(" · по свободным окнам"," · based on available windows"):""))
+                .font(.caption).foregroundStyle(palette.secondary)
+            if let requested=draft.requestedBudget,draft.calendarMinutes<requested {
+                Text(text("Запрошено ","Requested ")+String(requested)+" "+text("мин; свободного времени меньше.","min; less time is available."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+        }
         HStack(spacing:8) {
             metric(text("Занятия","Activities"),draft.proposal.plannedMinutes)
             metric(text("Отдых","Rest"),draft.proposal.restMinutes)
-            metric(text("Свободно","Unallocated"),draft.proposal.remainingFreeMinutes)
-        }
-        if draft.proposal.freeMinutes < draft.budget && draft.proposal.errors.isEmpty {
-            Text(text("С учётом расписания доступно ","Available around your schedule: ")+"\(draft.proposal.freeMinutes) "+text("мин из ","min of ")+"\(draft.budget) "+text("мин.","min."))
-                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            metric(text("Остаток бюджета","Budget left"),draft.proposal.remainingFreeMinutes)
         }
         if !draft.proposal.goalProgress.isEmpty{
             ForEach(draft.proposal.goalProgress,id:\.goalID){g in
-                HStack(alignment:.top,spacing:8) {
-                    Text(state.goals.first{$0.id==g.goalID}?.title ?? g.goalID).lineLimit(1)
-                    Spacer(minLength:4)
-                    if g.targetTodayMinutes == 0 {
-                        VStack(alignment:.trailing,spacing:2) {
-                            Text(text("Цель выполнена","Target met"))
-                            if g.fixedMinutes+g.proposedMinutes > 0 {
-                                Text("\(g.fixedMinutes+g.proposedMinutes) "+text("мин ещё в плане","more min planned"))
-                            }
-                        }.foregroundStyle(palette.secondary)
-                    } else {
-                        Text("\(g.fixedMinutes+g.proposedMinutes) / \(g.targetTodayMinutes) "+text("мин","min")).foregroundStyle(palette.secondary)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(state.goals.first{$0.id==g.goalID}?.title ?? g.goalID).font(.system(size:13,weight:.semibold))
+                    if let goal=draft.input.goals?.first(where:{$0.id==g.goalID}) {
+                        Text(text("Факт: ","Actual: ")+String(goal.completedMinutes)+" / "+String(goal.targetMinutes)+" "+text("мин","min") +
+                             " · "+text("Осталось всего: ","Total left: ")+String(g.remainingTotalMinutes))
+                            .font(.caption).foregroundStyle(palette.secondary)
                     }
-                }.font(.caption)
+                    Text(text("Сегодня: ","Today: ")+String(g.targetTodayMinutes)+" "+text("мин · в календаре: ","min · on calendar: ")+String(g.fixedMinutes) +
+                         text(" · предлагаем: "," · proposed: ")+String(g.proposedMinutes)+text(" · не покрыто: "," · left: ")+String(g.remainingMinutes))
+                        .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
             }
         }
         ForEach(Array(draft.proposal.blocks.enumerated()),id:\.offset){_,block in
@@ -504,6 +607,20 @@ private struct ProPlannerPanel: View {
                             .font(.caption).monospacedDigit()
                     }
                     Text(block.reasons.map(reason).joined(separator:" · ")).font(.caption).foregroundStyle(palette.secondary)
+                    if let id=block.candidateID,let source=draft.sources[id],let evidence=source.evidence {
+                        if let median=evidence.median {
+                            Text(text("Типичная длительность: ","Typical duration: ")+String(median)+" "+text("мин из ","min from ")+String(evidence.durations.count)+text(" записей"," records"))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        if evidence.habitDays>0 {
+                            Text(text("Отметок привычки за 28 дней: ","Habit check-in days in 28 days: ")+String(evidence.habitDays))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        if evidence.done+evidence.partial+evidence.skipped>=3 {
+                            Text(text("Отметки: выполнено ","Marked: done ")+String(evidence.done)+text(", частично ",", partial ")+String(evidence.partial)+text(", пропущено ",", skipped ")+String(evidence.skipped))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                    }
                 }
                 Spacer();Text("\(block.minutes) "+text("мин","min")).font(.caption).foregroundStyle(palette.secondary)
             }.padding(.vertical,6)
@@ -527,16 +644,17 @@ private struct ProPlannerPanel: View {
             }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:12)
         }
         if draft.proposal.blocks.isEmpty {
-            Text(draft.proposal.freeMinutes == 0 ? text("Свободных окон больше нет. Выбери другой день или освободи время.","No free windows remain. Choose another day or free up time.") :
-                 adaptive ? text("Нет неотмеченных занятий или занятий без времени, которые поместятся в свободные окна.", "No unmarked or unscheduled activities fit the available time.") :
-                 deferred.isEmpty ? (draft.input.goals?.isEmpty != false ? text("Добавь цель или занятие без времени, чтобы составить план.","Add a goal or an unscheduled activity to make a plan.") : text("Все цели на день закрыты или уже запланированы. Можно добавить занятие вручную.","Today’s goal targets are met or already planned. You can add an activity manually.")) : text("Ни одно занятие не помещается в доступное время. Проверь длительность и свободные окна.","No activity fits the available time. Check durations and free windows."))
+            Text(draft.calendarMinutes == 0 ? text("Свободных окон больше нет. Выбери другой день или освободи время.","No free windows remain. Choose another day or free up time.") :
+                 adaptive ? text("Нет выбранных переносов или занятий без времени, которые поместятся в свободные окна.", "No selected transfers or unscheduled activities fit the available time.") :
+                 deferred.isEmpty ? (draft.input.goals?.isEmpty != false ? text("Добавь цель или занятие без времени, чтобы составить план.","Add a goal or an unscheduled activity to make a plan.") : text("Проверь остаток целей выше. Дополнительные занятия можно добавить вручную.","Check the remaining goal time above. You can add activities manually.")) : text("Ни одно занятие не помещается в доступное время. Проверь длительность и свободные окна.","No activity fits the available time. Check durations and free windows."))
                 .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
         }
         Button(text("Применить план","Apply plan")){
             do{try state.applyProPlan(draft);self.draft=nil;message=text("План применён. Остальные занятия сохранены.","Plan applied. Other activities were kept.")}
             catch{calculate();message=text("План изменился. Проверь новый вариант.","Schedule changed. Review the new proposal.")}
         }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
-            .disabled(!state.hasPro||draft.budget != budget||draft.date != date||draft.energy != (energy<0 ? nil:energy)||draft.proposal.blocks.isEmpty || !draft.proposal.errors.isEmpty)
+            .accessibilityIdentifier("pro.smartPlan.apply")
+            .disabled(!state.hasPro||draft.requestedBudget != requestedBudget||draft.requestedStart != requestedStart||draft.moveIDs != moves||workspace != state.proWorkspaceGeneration||draft.date != date||draft.energy != (energy<0 ? nil:energy)||draft.proposal.blocks.isEmpty || !draft.proposal.errors.isEmpty)
     }
     @ViewBuilder private func deferredRow(_ entry:ProPlanner.Deferred,draft:ProWorkspacePlan)->some View {
         if let source=draft.sources[entry.candidateID] {

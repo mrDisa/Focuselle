@@ -6,6 +6,8 @@ model=Focuselle/Models
 # Independent native engines: fixture-only, no production services.
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" "$model/ProPlanner.swift" Tests/ProPlannerTests.swift -o .build/ProPlannerTests
 .build/ProPlannerTests Tests/ProPlannerFixtures.json
+xcrun swiftc -swift-version 5 -D PRO_PLANNING_MODEL_TEST -module-cache-path "$PWD/.build/module-cache" "$model/FocusTimer.swift" "$model/Records.swift" "$model/DayBook.swift" "$model/ProTemplates.swift" "$model/ProAnalytics.swift" "$model/ProPlanner.swift" "$model/ProWorkspace.swift" Tests/NativeProPlanningTests.swift -o .build/NativeProPlanningTests
+.build/NativeProPlanningTests
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" "$model/FocusTimer.swift" "$model/Records.swift" "$model/DayBook.swift" "$model/ProTemplates.swift" Tests/ProTemplatesTests.swift -o .build/ProTemplatesTests
 .build/ProTemplatesTests
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" "$model/FocusTimer.swift" "$model/Records.swift" "$model/DayBook.swift" "$model/ProTemplates.swift" "$model/ProAnalytics.swift" Tests/ProAnalyticsTests.swift -o .build/ProAnalyticsTests

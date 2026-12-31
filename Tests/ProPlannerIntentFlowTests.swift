@@ -46,10 +46,11 @@ import SwiftUI
         let initial=try state.buildProPlan(date:today,budget:70,energy:nil,adaptive:true,now:now)
         precondition(initial.input.goals?.first?.completedMinutes == 60)
         precondition(initial.proposal.goalProgress.first?.targetTodayMinutes == 0)
-        precondition(initial.proposal.blocks.contains{$0.candidateID=="0-plan-"+missed.id})
+        precondition(!initial.proposal.blocks.contains{$0.candidateID=="0-plan-"+missed.id})
         precondition(initial.proposal.blocks.contains{$0.candidateID=="0-plan-"+flex.id})
-        let limited=try state.buildProPlan(date:today,budget:20,energy:nil,adaptive:true,now:now)
+        let limited=try state.buildProPlan(date:today,budget:20,energy:nil,adaptive:true,moveIDs:[missed.id],now:now)
         precondition(limited.proposal.blocks.first?.candidateID=="0-plan-"+missed.id)
+        precondition(limited.proposal.blocks.first?.reasons.contains("selected-reschedule")==true)
         precondition(limited.proposal.deferred.contains{ $0.candidateID=="0-plan-"+flex.id && $0.reason=="no-time" })
         try state.applyProPlan(limited,now:now)
         precondition(state.day.plans(on:today).contains(fixed) && state.day.plans(on:today).contains(done))
@@ -80,6 +81,6 @@ import SwiftUI
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("overload-\(dark ? "dark":"light").png"))
             window.orderOut(nil)
         }
-        print("PASS native intent: goal already met, missed and flexible activities, overload, deferred work retained, fixed appointments preserved, stale plan rejected, SwiftUI rendered")
+        print("PASS native intent: goal already met, explicit unmarked transfer and flexible activities, overload, deferred work retained, fixed appointments preserved, stale plan rejected, SwiftUI rendered")
     }
 }

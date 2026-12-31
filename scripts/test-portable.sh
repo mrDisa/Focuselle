@@ -35,6 +35,10 @@ done
 "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "$model/ProPlanner.swift" Tests/ProPlannerTests.swift -o .build/ProPlannerTests
 .build/ProPlannerTests Tests/ProPlannerFixtures.json
+"${compiler[@]}" -swift-version 5 -D PRO_PLANNING_MODEL_TEST -module-cache-path "$PWD/.build/module-cache" \
+    "${calendar_sources[@]}" "$model/ProAnalytics.swift" "$model/ProPlanner.swift" "$model/ProWorkspace.swift" \
+    Tests/NativeProPlanningTests.swift -o .build/NativeProPlanningTests
+.build/NativeProPlanningTests
 "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "$model/DistractionAdvisor.swift" "$model/ActivityLedger.swift" "$model/ProProtection.swift" Tests/ProProtectionTests.swift -o .build/ProProtectionTests
 .build/ProProtectionTests

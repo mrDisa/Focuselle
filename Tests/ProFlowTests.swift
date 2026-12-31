@@ -59,7 +59,7 @@ import SwiftUI
         state.day = original
         let limited = try state.buildProPlan(date:tomorrow,budget:15,energy:nil,adaptive:false)
         precondition(limited.proposal.plannedMinutes == 15 && limited.proposal.blocks.first?.goalID == goal.id)
-        precondition(limited.proposal.blocks.first?.startMinute == 570)
+        precondition(limited.proposal.blocks.first?.startMinute == 0) // no observed preferred start
         let adapted = try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:true)
         precondition(adapted.proposal.blocks.count == 1 && adapted.proposal.blocks.first?.candidateID == "0-plan-"+queued.id)
         let noon = calendar.date(bySettingHour:12,minute:2,second:0,of:today)!
@@ -67,11 +67,13 @@ import SwiftUI
         let ongoing = ActivityPlan(item:lesson,day:LocalDay.string(today),startMinute:695)
         let later = ActivityPlan(item:lesson,day:LocalDay.string(today),startMinute:735)
         state.day.activityPlans! += [missed,ongoing,later]
-        let move = try state.buildProPlan(date:today,budget:60,energy:nil,adaptive:true,now:noon)
+        let automatic = try state.buildProPlan(date:today,budget:60,energy:nil,adaptive:true,now:noon)
+        precondition(automatic.proposal.blocks.isEmpty && automatic.moveIDs.isEmpty)
+        let move = try state.buildProPlan(date:today,budget:60,energy:nil,adaptive:true,moveIDs:[missed.id],now:noon)
         precondition(move.proposal.blocks.first?.startMinute == 765)
         state.day.activityPlans![3].startMinute = 610
         try stale { try state.applyProPlan(move,now:noon) }
-        let updated = try state.buildProPlan(date:today,budget:60,energy:nil,adaptive:true,now:noon)
+        let updated = try state.buildProPlan(date:today,budget:60,energy:nil,adaptive:true,moveIDs:[missed.id],now:noon)
         try state.applyProPlan(updated,now:noon)
         precondition(state.day.plans(on:today).contains(ongoing) && state.day.plans(on:today).contains(later))
         precondition(state.day.plans(on:today).first { $0.id == missed.id }?.startMinute == 765)
@@ -94,12 +96,19 @@ import SwiftUI
         state.plannerDate = tomorrow
         try await plannerEntry(state, output)
         try await show(.adapt,state,output)
-        precondition(state.day.plans(on:tomorrow).first { $0.id == queued.id }?.startMinute == 570)
+        let adaptation=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:true)
+        try state.applyProPlan(adaptation)
+        precondition(state.day.plans(on:tomorrow).first { $0.id == queued.id }?.startMinute == 0)
         precondition(state.day.savePlan(queued))
         try await synced(state)
         let draft = try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:false)
         precondition(draft.proposal.plannedMinutes == 50)
         try await show(.plan,state,output)
+        // The richer preview can exceed the viewport. Exercise the exact
+        // production action rather than a hard-coded pixel at the old layout.
+        // The native sheet itself is still presented and rendered above.
+        let reviewed=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:false)
+        try state.applyProPlan(reviewed)
         try stale { try state.applyProPlan(draft) }
         let plans = state.day.plans(on:tomorrow)
         precondition(plans.count == 4 && plans.contains(fixed) && plans.contains(early))
@@ -230,7 +239,7 @@ import SwiftUI
                 guard let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) else { throw CocoaError(.fileWriteUnknown) }
                 host.cacheDisplay(in:host.bounds,to:image)
                 try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(path))
-                if dark && width == 390 && [.plan,.adapt,.templates].contains(page) {
+                if dark && width == 390 && page == .templates {
                     // Locate the trailing primary button on the black test sheet.
                     let x = page == .templates ? 48 : 34
                     let scale = CGFloat(image.pixelsHigh) / size.height

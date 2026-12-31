@@ -282,7 +282,7 @@ enum ProPlanner {
             c.completionRate = c.completionRate.map { clamp($0, 0, 100) }
             c.status = c.status?.isEmpty == false ? c.status : "pending"
             c.splittable = c.splittable == true
-            c.intent = ["planned", "missed"].contains(c.intent ?? "") ? c.intent : nil
+            c.intent = ["planned", "missed", "reschedule"].contains(c.intent ?? "") ? c.intent : nil
             candidates.append(c)
         }
         candidates.sort { idLess($0.id, $1.id) }
@@ -384,7 +384,7 @@ enum ProPlanner {
         }
         // Honor the user’s existing commitments before invented optional work,
         // but do not override the much stronger imminent-deadline score.
-        let intent = c.candidate.intent == "missed" ? 750 : c.candidate.intent == "planned" ? 500 : 0
+        let intent = ["missed", "reschedule"].contains(c.candidate.intent ?? "") ? 750 : c.candidate.intent == "planned" ? 500 : 0
         return due + p * 300 + behind + history + energyFit + intent
     }
 
@@ -398,6 +398,7 @@ enum ProPlanner {
         var reasons: [String] = []
         if c.candidate.intent == "planned" { reasons.append("user-planned") }
         if c.candidate.intent == "missed" { reasons.append("missed-activity") }
+        if c.candidate.intent == "reschedule" { reasons.append("selected-reschedule") }
         if (g?.deficit ?? 0) > 0 { reasons.append("goal-behind") }
         if (c.candidate.deadlineDays ?? 999999) <= 7 || (g?.goal.deadlineDays ?? 999999) <= 7 {
             reasons.append("deadline")
@@ -432,6 +433,23 @@ enum ProPlanner {
         let length = c.candidate.splittable == true ? min(desired, space) : desired <= space ? desired : 0
         if (c.candidate.splittable == true && length < threshold) || length <= 0 { return nil }
         return (length, rest)
+    }
+
+    /// Full available calendar windows, independent of the requested budget.
+    static func availableWindows(_ input: Input) -> [Window] {
+        let n = normalize(input)
+        guard n.errors.isEmpty else { return [] }
+        let occupied = merge(n.fixed.map { Window(startMinute: $0.startMinute, endMinute: $0.endMinute) })
+        return subtract(n.windows, occupied)
+    }
+
+    /// Remaining contribution after actual time and fixed calendar time.
+    /// The native adapter uses this to avoid inventing a second commitment
+    /// merely because a linked goal still has a nonzero total target.
+    static func goalDeficits(_ input: Input) -> [String: Int] {
+        let normalized = normalize(input)
+        guard normalized.errors.isEmpty else { return [:] }
+        return goalTargets(normalized).mapValues(\.deficit)
     }
 
     static func make(_ input: Input) -> Proposal {
