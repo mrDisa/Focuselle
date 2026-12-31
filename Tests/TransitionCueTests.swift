@@ -7,17 +7,10 @@ struct TransitionCueTests {
     static func main() throws {
         guard CommandLine.arguments.count == 2,
               let bundle=Bundle(url:URL(fileURLWithPath:CommandLine.arguments[1])) else { preconditionFailure("Expected built app bundle") }
-        var urls=[URL]()
-        for phase in [FocusTimer.Phase.focus,.shortBreak,.longBreak] {
-            guard let url=bundle.url(forResource:phase.transitionCueName,withExtension:"wav",subdirectory:"Sounds"),
-                  let sound=NSSound(contentsOf:url,byReference:false) else {
-                preconditionFailure("Missing or unreadable transition cue for \(phase)")
-            }
-            precondition((1.0...1.8).contains(sound.duration))
-            urls.append(url)
-            print("\(phase): \(url.lastPathComponent), \(sound.duration) sec")
+        for name in ["Focuselle-Return", "Focuselle-Rest"] {
+            precondition(bundle.url(forResource:name,withExtension:"wav",subdirectory:"Sounds") == nil,
+                         "Retired built-in cue must not ship")
         }
-        precondition(urls[0] != urls[1] && urls[1] == urls[2])
         let nativeNames=[FocusTimer.Phase.focus,.shortBreak,.longBreak].map(\.systemTransitionCueName)
         precondition(Set(nativeNames).count==1 && nativeNames.first=="Glass")
         let rates=[FocusTimer.Phase.focus,.shortBreak,.longBreak].map(\.systemTransitionCueRate)
@@ -33,9 +26,6 @@ struct TransitionCueTests {
                 print("macOS \(name): \(sound.duration) sec")
             }
         }
-        let first = try Data(contentsOf: urls[0])
-        let second = try Data(contentsOf: urls[1])
-        precondition(first != second && second.count > first.count)
-        print("PASS distinct paired bundled cues; native Glass playback rates differ; both rest phases match")
+        print("PASS native-only Glass cues; work/rest rates differ; both rest phases match; retired cues absent")
     }
 }

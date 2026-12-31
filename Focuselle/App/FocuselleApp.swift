@@ -57,10 +57,12 @@ struct FocuselleApp: App {
         Window("", id: "main") {
             FocuselleRoot(state: state)
                 .background(MainWindowDragSetup())
-                .preferredColorScheme(state.theme.scheme)
+                .preferredColorScheme(state.resolvedColorScheme)
+                .environment(\.colorScheme, state.resolvedColorScheme)
                 .environment(\.locale, state.locale)
                 .task { await state.account.restore() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    state.refreshSystemAppearance()
                     state.recordProfileVisit()
                     Task {
                         await state.account.restoreOrRefresh()

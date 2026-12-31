@@ -564,7 +564,7 @@ final class ActivityLimitShield {
             panel.isReleasedWhenClosed = false
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
-            panel.contentView = NSHostingView(rootView: ActivityLimitShieldView(
+            panel.contentView = NSHostingView(rootView: ActivityLimitShieldHost(
                 state: state, tracker: state.activity, appName: runningName(id), bundleID: id, openFocuselle: openFocuselle))
             panels[key] = panel
         }
@@ -616,6 +616,20 @@ private final class LimitShieldPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { }
+}
+
+private struct ActivityLimitShieldHost: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var tracker: ActivityTracker
+    let appName: String?
+    let bundleID: String
+    let openFocuselle: () -> Void
+
+    var body: some View {
+        ActivityLimitShieldView(state: state, tracker: tracker, appName: appName, bundleID: bundleID, openFocuselle: openFocuselle)
+            .preferredColorScheme(state.resolvedColorScheme)
+            .environment(\.colorScheme, state.resolvedColorScheme)
+    }
 }
 
 struct ActivityLimitShieldView: View {

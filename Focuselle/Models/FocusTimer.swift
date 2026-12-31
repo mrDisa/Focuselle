@@ -4,7 +4,6 @@ import Foundation
 struct FocusTimer: Equatable {
     enum Phase: String, Codable {
         case focus, shortBreak, longBreak
-        var transitionCueName:String { self == .focus ? "Focuselle-Return":"Focuselle-Rest" }
         // Existing macOS alert effects, played from the operating system,
         // never copied into or distributed with the application.
         // The native signals are deliberately the same glass strike, with

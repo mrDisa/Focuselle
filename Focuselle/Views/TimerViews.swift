@@ -484,7 +484,8 @@ struct MenuTimerView: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(palette.ink.opacity(0.10)).allowsHitTesting(false))
             .tint(palette.accent)
-            .preferredColorScheme(state.theme.scheme)
+            .preferredColorScheme(state.resolvedColorScheme)
+            .environment(\.colorScheme, state.resolvedColorScheme)
             .environment(\.locale, state.locale)
     }
 }
@@ -506,6 +507,7 @@ struct MenuContent: View {
             Divider()
             Button(state.text("quit")) { NSApplication.shared.terminate(nil) }
         }.buttonStyle(.plain).padding(12).frame(width: 238)
-            .preferredColorScheme(state.theme.scheme)
+            .preferredColorScheme(state.resolvedColorScheme)
+            .environment(\.colorScheme, state.resolvedColorScheme)
     }
 }

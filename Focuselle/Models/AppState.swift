@@ -61,8 +61,14 @@ enum ProgressSection: String, CaseIterable {
 }
 
 enum Theme: String, CaseIterable { case system, light, dark
-    var scheme: ColorScheme? {
-        switch self { case .system: nil; case .light: .light; case .dark: .dark }
+    // Resolve the system option explicitly. A nil SwiftUI preferred scheme can
+    // retain a previous presentation override when switching back to System.
+    func resolved(system: ColorScheme) -> ColorScheme {
+        switch self { case .system: system; case .light: .light; case .dark: .dark }
+    }
+
+    static func systemScheme(for appearance: NSAppearance) -> ColorScheme {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 }
 
@@ -302,9 +308,15 @@ final class AppState: ObservableObject {
     @Published var visualStyle: VisualStyle { didSet { defaults.set(visualStyle.rawValue, forKey: "visualStyle") } }
     @Published var timerFace: TimerFace { didSet { defaults.set(timerFace.rawValue, forKey: "timerFace") } }
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    @Published private(set) var systemColorScheme: ColorScheme = .light
+    var resolvedColorScheme: ColorScheme { theme.resolved(system: systemColorScheme) }
+
+    func refreshSystemAppearance() {
+        let current = Theme.systemScheme(for: NSApplication.shared.effectiveAppearance)
+        if systemColorScheme != current { systemColorScheme = current }
+    }
     @Published var language: String { didSet { defaults.set(language, forKey: "language"); refreshCalendarReminders() } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: "soundEnabled") } }
-    @Published var systemTransitionSounds: Bool { didSet { defaults.set(systemTransitionSounds,forKey:"systemTransitionSounds") } }
     @Published var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
     @Published var workMinutes = 25
     @Published var restMinutes = 5
@@ -338,7 +350,7 @@ final class AppState: ObservableObject {
     private var terminationObserver: NSObjectProtocol?
     private var modifierMonitor: Any?
     private var resignObserver: NSObjectProtocol?
-    private var transitionSound: NSSound?
+    private var appearanceObservation: NSKeyValueObservation?
     private var nativeTransitionPlayer:AVAudioPlayer?
     private var automaticGoalSelection = true
 
@@ -792,12 +804,12 @@ final class AppState: ObservableObject {
                                   allowHostInstallation: allowBrowserHostInstallation)
         activity = activityTracker ?? ActivityTracker(defaults: defaults, url: activityURL)
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
-        systemTransitionSounds = defaults.object(forKey:"systemTransitionSounds") as? Bool ?? true
         autoAdvance = defaults.object(forKey: "autoAdvance") as? Bool ?? true
         let savedStyle = defaults.string(forKey: "visualStyle") ?? "focuselle"
         visualStyle = VisualStyle(rawValue: savedStyle == "olive" ? "classic" : savedStyle) ?? .focuselle
         timerFace = TimerFace(rawValue: defaults.string(forKey: "timerFace") ?? "") ?? (savedStyle == "focuselle" ? .scale : .ring)
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "system") ?? .system
+        systemColorScheme = Theme.systemScheme(for: NSApplication.shared.effectiveAppearance)
         language = AppLanguage.preferred([defaults.string(forKey: "language")].compactMap { $0 } + Locale.preferredLanguages)
         profileVisitDays = Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])
         modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
@@ -807,6 +819,9 @@ final class AppState: ObservableObject {
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
                                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.commandHeld = false }
+        }
+        appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshSystemAppearance() }
         }
         // Migration writes a day book even on first launch. Remember an unfinished
         // setup separately, without treating existing installations as new.
@@ -1053,22 +1068,16 @@ final class AppState: ObservableObject {
     }
 
     func previewTransitionSound(for phase: FocusTimer.Phase) {
-        transitionSound?.stop();transitionSound=nil
-        nativeTransitionPlayer?.stop();nativeTransitionPlayer=nil
-        if systemTransitionSounds {
-            let nativeURL=URL(fileURLWithPath:"/System/Library/Sounds").appendingPathComponent(phase.systemTransitionCueName+".aiff")
-            if let player=try? AVAudioPlayer(contentsOf:nativeURL) {
-                player.enableRate=true
-                player.rate=phase.systemTransitionCueRate
-                player.volume=phase.systemTransitionCueVolume
-                nativeTransitionPlayer=player
-                if player.play(){return}
-                nativeTransitionPlayer=nil
-            }
-        }
-        let url=resourceBundle.url(forResource:phase.transitionCueName,withExtension:"wav",subdirectory:"Sounds")
-        transitionSound=url.flatMap{NSSound(contentsOf:$0,byReference:false)}
-        transitionSound?.play()
+        nativeTransitionPlayer?.stop(); nativeTransitionPlayer = nil
+        let nativeURL = URL(fileURLWithPath: "/System/Library/Sounds").appendingPathComponent(phase.systemTransitionCueName + ".aiff")
+        // The only cues are macOS Glass; if unavailable, fail quietly rather
+        // than reviving the old bundled sound or an unexpected loud alert.
+        guard let player = try? AVAudioPlayer(contentsOf: nativeURL) else { return }
+        player.enableRate = true
+        player.rate = phase.systemTransitionCueRate
+        player.volume = phase.systemTransitionCueVolume
+        nativeTransitionPlayer = player
+        if !player.play() { nativeTransitionPlayer = nil }
     }
 
     private func playTransitionSound() {

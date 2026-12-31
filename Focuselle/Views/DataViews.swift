@@ -377,7 +377,7 @@ struct TaskEditorView: View {
             .onAppear { titleFocused = draft.title.isEmpty }
             .background(palette.background)
             .tint(palette.accent)
-            .preferredColorScheme(state.theme.scheme).environment(\.locale, state.locale)
+            .preferredColorScheme(state.resolvedColorScheme).environment(\.locale, state.locale)
     }
 }
 
@@ -1191,7 +1191,7 @@ struct GoalEditorView: View {
         }.frame(width: 440).frame(maxHeight: 740)
             .background(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).background)
             .tint(FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle).accent)
-            .preferredColorScheme(state.theme.scheme).environment(\.locale, state.locale)
+            .preferredColorScheme(state.resolvedColorScheme).environment(\.locale, state.locale)
             .confirmationDialog(state.text("deleteGoal"), isPresented: $confirmingDeletion, titleVisibility: .visible) {
                 Button(state.text("deleteGoal"), role: .destructive) {
                     guard validDraft,let original=stamp.original else{stale=true;return}

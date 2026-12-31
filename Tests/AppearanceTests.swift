@@ -39,6 +39,28 @@ struct AppearanceTests {
         precondition(!state.plannerCatalogOpen)
         state.screen = .home
         precondition(state.theme == .dark && state.language == "ru", "Keep existing mode and language")
+        // Toggle only this fixture process's appearance, never macOS Settings.
+        // Confirm the System choice follows both modes across all visual styles
+        // and keeps its stored selection instead of persisting an override.
+        let originalAppearance = NSApplication.shared.appearance
+        for dark in [false, true] {
+            NSApplication.shared.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+            state.refreshSystemAppearance()
+            let expected: ColorScheme = dark ? .dark : .light
+            for style in VisualStyle.allCases {
+                state.visualStyle = style
+                state.theme = .system
+                precondition(state.resolvedColorScheme == expected && defaults.string(forKey:"theme") == "system")
+                state.theme = dark ? .light : .dark
+                precondition(state.resolvedColorScheme != expected)
+                state.theme = .system
+                precondition(state.resolvedColorScheme == expected)
+            }
+        }
+        NSApplication.shared.appearance = originalAppearance
+        state.refreshSystemAppearance()
+        state.theme = .dark
+        state.visualStyle = .focuselle
         precondition(state.visualStyle == .focuselle, "Landing style is the new default")
         state.visualStyle = .classic
         precondition(defaults.string(forKey: "visualStyle") == "classic")

@@ -190,10 +190,6 @@ struct SettingsView: View {
             Text(state.text("autoAdvanceDetail")).font(.callout).foregroundStyle(palette.secondary).padding(.bottom, 12)
             Divider()
             SettingsSwitch(title: state.text("transitionSounds"), isOn: $state.soundEnabled)
-            SettingsPicker(title: state.language == "ru" ? "Сигналы":"Sound set", selection: $state.systemTransitionSounds) {
-                Text("macOS").tag(true)
-                Text("Focuselle").tag(false)
-            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { soundButtons }.fixedSize()
                 VStack(alignment: .leading, spacing: 8) { soundButtons }
