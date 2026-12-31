@@ -11,6 +11,7 @@ import plistlib
 import shutil
 import subprocess
 import uuid
+import sys
 
 
 def isolated_entry_source(original: str, suite: str, data: Path) -> str:
@@ -78,17 +79,32 @@ def isolated_info(base: dict, identity: str) -> dict:
 
 def main():
     repo = Path(__file__).resolve().parents[1]
+    prior = None
+    if sys.argv[1:] == ['--reuse-review-data']:
+        prior = json.loads((repo / '.build/isolated-review-latest.json').read_text())
+        previous_app = Path(prior['app']).resolve()
+        previous_data = Path(prior['data_root']).resolve()
+        build = (repo / '.build').resolve()
+        if not (previous_app.is_relative_to(build) and previous_app.name == 'Focuselle Review.app'
+                and previous_data.is_relative_to(build) and previous_data.name == 'data' and previous_data.is_dir()):
+            raise ValueError('Refusing to reuse anything outside the isolated review checkout')
+        previous_identity = plistlib.loads((previous_app/'Contents/Info.plist').read_bytes())['CFBundleIdentifier']
+        if not previous_identity.startswith('dev.focuselle.review.') or prior['defaults_suite'] != previous_identity+'.data':
+            raise ValueError('Refusing to reuse production settings')
+    elif sys.argv[1:]:
+        raise ValueError('Unknown review argument')
     root = repo / '.build' / ('isolated-review-' + uuid.uuid4().hex)
     root.mkdir(parents=True)
     app = root / 'Focuselle Review.app'
     shutil.copytree(repo / '.build/Focuselle.app', app, symlinks=True)
-    identity = 'dev.focuselle.review.' + uuid.uuid4().hex
+    identity = previous_identity if prior else 'dev.focuselle.review.' + uuid.uuid4().hex
     suite = identity + '.data'
     info_path = app / 'Contents/Info.plist'
     info = isolated_info(plistlib.loads(info_path.read_bytes()), identity)
     info_path.write_bytes(plistlib.dumps(info))
-    data = root / 'data'
-    data.mkdir()
+    data = previous_data if prior else root / 'data'
+    if not prior:
+        data.mkdir()
 
     original = (repo / 'Focuselle/App/FocuselleApp.swift').read_text()
     source = root / 'FocuselleApp.swift'
