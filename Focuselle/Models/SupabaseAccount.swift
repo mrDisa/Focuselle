@@ -561,26 +561,45 @@ protocol AccountSessionStore {
 
 struct KeychainAccountSessionStore: AccountSessionStore {
     let namespace: String
-    // Display label only. The project-scoped service and account still select
-    // the same protected Keychain item; no logout or change of permissions.
+    // Optional isolated keychain for native tests. Production uses macOS's
+    // existing protected login keychain (no change to ACLs or access groups).
+    private let keychain: SecKeychain?
+    init(namespace: String, keychain: SecKeychain? = nil) {
+        self.namespace = namespace
+        self.keychain = keychain
+    }
+
+    // Keep service stable and friendly; scope each account item to its project.
+    // The full old service is used only to find and atomically migrate v1.
+    static let service = "Focuselle"
+    var accountKey: String {
+        "session-v2-" + SHA256.hash(data: Data(namespace.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
     static var displayLabel: String {
         Locale.preferredLanguages.first?.hasPrefix("ru") == true
             ? "Focuselle — вход в аккаунт" : "Focuselle — account sign-in"
     }
 
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: namespace,
-         kSecAttrAccount as String: "session-v1",
-         kSecAttrSynchronizable as String: false]
-    }
-
-    func load() throws -> AccountSession? {
-        var params = query
-        params[kSecReturnData as String] = true
-        params[kSecMatchLimit as String] = kSecMatchLimitOne
+    private func query(legacy: Bool, adding: Bool = false) -> [String: Any] {
+        var params: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: legacy ? namespace : Self.service,
+            kSecAttrAccount as String: legacy ? "session-v1" : accountKey,
+            kSecAttrSynchronizable as String: false
+        ]
+        if let keychain {
+            if adding { params[kSecUseKeychain as String] = keychain }
+            else { params[kSecMatchSearchList as String] = [keychain] }
+        }
         let context = LAContext(); context.interactionNotAllowed = true
         params[kSecUseAuthenticationContext as String] = context
+        return params
+    }
+
+    private func read(legacy: Bool) throws -> AccountSession? {
+        var params = query(legacy: legacy)
+        params[kSecReturnData as String] = true
+        params[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(params as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
@@ -590,27 +609,59 @@ struct KeychainAccountSessionStore: AccountSessionStore {
         return session
     }
 
+    private var migrationAttributes: [String: Any] {
+        [kSecAttrService as String: Self.service,
+         kSecAttrAccount as String: accountKey,
+         kSecAttrLabel as String: Self.displayLabel]
+    }
+
+    func load() throws -> AccountSession? {
+        if let current = try read(legacy: false) { return current }
+        guard let old = try read(legacy: true) else { return nil }
+        // Rename the existing item in one Keychain operation. No copied tokens,
+        // new ACL, or deletion of the only valid session. If macOS refuses the
+        // rename, keep the old session usable and retry at the next save/load.
+        let status = SecItemUpdate(query(legacy: true) as CFDictionary, migrationAttributes as CFDictionary)
+        if status == errSecDuplicateItem || status == errSecItemNotFound {
+            // Another instance may have migrated/rotated the session while
+            // this one read the legacy item. Prefer the verified new record.
+            if let current = try read(legacy: false) { return current }
+        }
+        return old
+    }
+
     func save(_ session: AccountSession) throws {
         let bytes = try JSONEncoder().encode(session)
-        var params = query
-        let context = LAContext(); context.interactionNotAllowed = true
-        params[kSecUseAuthenticationContext as String] = context
         let attributes: [String: Any] = [kSecValueData as String: bytes,
                                          kSecAttrLabel as String: Self.displayLabel]
-        var status = SecItemUpdate(params as CFDictionary, attributes as CFDictionary)
+        var status = SecItemUpdate(query(legacy: false) as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
-            params.merge(attributes) { _, value in value }
-            status = SecItemAdd(params as CFDictionary, nil)
+            // Save and rename the old item atomically, including rotating tokens.
+            let migration = migrationAttributes.merging(attributes) { _, value in value }
+            status = SecItemUpdate(query(legacy: true) as CFDictionary, migration as CFDictionary)
+            if status == errSecItemNotFound {
+                var params = query(legacy: false, adding: true)
+                params.merge(attributes) { _, value in value }
+                status = SecItemAdd(params as CFDictionary, nil)
+            } else if status != errSecSuccess {
+                // A concurrent migration may have won. Prefer the new item;
+                // do not overwrite an existing legacy copy if it has moved.
+                let current = SecItemUpdate(query(legacy: false) as CFDictionary, attributes as CFDictionary)
+                if current == errSecItemNotFound {
+                    status = SecItemUpdate(query(legacy: true) as CFDictionary, attributes as CFDictionary)
+                } else { status = current }
+            }
         }
         guard status == errSecSuccess else { throw AccountFailure.secureStore }
     }
 
     func clear() throws {
-        var params = query
-        let context = LAContext(); context.interactionNotAllowed = true
-        params[kSecUseAuthenticationContext as String] = context
-        let status = SecItemDelete(params as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw AccountFailure.secureStore }
+        // Remove the old location first so a partial logout cannot restore
+        // a legacy session after deleting the current item.
+        for legacy in [true, false] {
+            let status = SecItemDelete(query(legacy: legacy) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw AccountFailure.secureStore }
+        }
     }
 }
 
