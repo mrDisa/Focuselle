@@ -44,6 +44,14 @@ struct WebsitePlanRestrictionTests {
         try snapshot("unavailable", 0, file: "private")
         try check(browser.snapshot(for: "com.google.Chrome", at: now) == nil, "A private/unknown update invalidates an older domain")
         try FileManager.default.removeItem(at: sessions.appendingPathComponent("private.json"))
+        try snapshot("unavailable", 2, file: "same-time-private")
+        try check(browser.snapshot(for: "com.google.Chrome", at: now) == nil,
+                  "A simultaneous private update must invalidate a visible domain independent of file order")
+        try FileManager.default.removeItem(at: sessions.appendingPathComponent("same-time-private.json"))
+        let oversized=sessions.appendingPathComponent("oversized.json")
+        try Data(repeating:65,count:4097).write(to:oversized)
+        try check(browser.snapshot(for: "com.google.Chrome", at: now)?.domain == "docs.example.com",
+                  "A malformed oversized file cannot replace the last valid snapshot")
         try snapshot("domain", 20, domain: "docs.example.com")
         try check(browser.snapshot(for: "com.google.Chrome", at: now) == nil, "Stale hosts never accrue time")
         browser.setActivityEnabled(false)

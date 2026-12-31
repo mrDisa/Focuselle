@@ -41,6 +41,9 @@ done
 "${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "${calendar_sources[@]}" "$model/AccountSync.swift" Tests/AccountSyncModelTests.swift -o .build/AccountSyncModelTests
 .build/AccountSyncModelTests
+"${compiler[@]}" -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/BrowserActivity.swift Tests/BrowserSnapshotModelTests.swift -o .build/BrowserSnapshotModelTests
+.build/BrowserSnapshotModelTests
 python3 Tests/IsolatedReviewBuildTests.py
 python3 Tests/LocalizationTests.py
 node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs

@@ -75,6 +75,9 @@ node --test Tests/ProductionBrowserWorkerTests.mjs
 xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     BrowserIntegration/BridgeState.swift BrowserIntegration/Host.swift -o .build/BrowserHostTests
 FOCUS_BROWSER_HOST="$PWD/.build/BrowserHostTests" python3 Tests/BrowserHostRuntimeTests.py
+xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/BrowserActivity.swift Tests/BrowserSnapshotModelTests.swift -o .build/BrowserSnapshotModelTests
+.build/BrowserSnapshotModelTests
 python3 Tests/IsolatedReviewBuildTests.py
 python3 Tests/LocalizationTests.py
 python3 Tests/UpdatePackagingTests.py

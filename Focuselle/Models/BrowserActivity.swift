@@ -1,6 +1,13 @@
+import Foundation
+import CoreFoundation
+#if os(macOS)
 import AppKit
 import CryptoKit
 import SwiftUI
+import Darwin
+#elseif os(Linux)
+import Glibc
+#endif
 
 struct BrowserDomainSnapshot {
     var domain: String
@@ -21,6 +28,64 @@ enum WebsiteHost {
     static func matches(_ host: String, rule: String) -> Bool { host == rule || host.hasSuffix("." + rule) }
 }
 
+/// Decode only the host's small, domain-only snapshot. An invalid or
+/// replaced local file must not cause unbounded I/O or follow a symlink.
+struct BrowserSnapshotRecord: Equatable {
+    let observed: Date
+    let status: String
+    let domain: String?
+
+    private static let statuses: Set<String> = ["domain", "disabled", "unknown", "inactive", "unavailable",
+                                                "noAccess", "navigating", "unsupported", "excluded"]
+    static func read(_ file:URL,browserID:String)->BrowserSnapshotRecord? {
+        guard file.isFileURL else{return nil}
+        let fd=file.path.withCString{open($0,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)}
+        guard fd>=0 else{return nil}
+        let handle=FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+        defer {try? handle.close()}
+        var info=stat()
+        #if os(macOS)
+        let typeMask=mode_t(Darwin.S_IFMT), regular=mode_t(Darwin.S_IFREG)
+        #else
+        let typeMask=mode_t(Glibc.S_IFMT), regular=mode_t(Glibc.S_IFREG)
+        #endif
+        guard fstat(fd,&info)==0,(info.st_mode & typeMask)==regular,
+              info.st_size>0,info.st_size<=4096,
+              let data=try? handle.read(upToCount:4097),data.count<=4096 else{return nil}
+        return decode(data,browserID:browserID)
+    }
+
+    static func decode(_ data:Data,browserID:String)->BrowserSnapshotRecord? {
+        guard data.count<=4096,
+              let value=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+              value["browserID"] as? String==browserID,
+              let number=value["observedAt"] as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite,
+              let status=value["status"] as? String,statuses.contains(status) else{return nil}
+        let domain: String?
+        if status=="domain" {
+            guard Set(value.keys)==["browserID","observedAt","status","domain"],
+                  let host=value["domain"] as? String,WebsiteHost.normalize(host)==host else{return nil}
+            domain=host
+        } else {
+            guard Set(value.keys)==["browserID","observedAt","status"] else{return nil}
+            domain=nil
+        }
+        return .init(observed:Date(timeIntervalSince1970:number.doubleValue),status:status,domain:domain)
+    }
+
+    // A simultaneous private/unavailable signal takes precedence over a
+    // domain. Ambiguous equal timestamps for different domains reveal none.
+    func mergingLatest(_ other:Self)->Self {
+        if observed != other.observed {return observed > other.observed ? self:other}
+        if domain==nil {return self}
+        if other.domain==nil {return other}
+        if domain != other.domain {return .init(observed:observed,status:"unknown",domain:nil)}
+        return self
+    }
+}
+
+#if os(macOS)
 @MainActor
 final class BrowserActivity: ObservableObject {
     struct Browser: Identifiable {
@@ -71,20 +136,18 @@ final class BrowserActivity: ObservableObject {
     func snapshot(for id: String, at date: Date) -> BrowserDomainSnapshot? {
         guard enabled, activityEnabled, browser != nil, id == browserID else { return nil }
         let files = (try? FileManager.default.contentsOfDirectory(at: sessions, includingPropertiesForKeys: nil)) ?? []
-        var latest: (Date, String, String?)?
+        var latest:BrowserSnapshotRecord?
         status = "waiting"
         for file in files where file.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: file), data.count <= 4096,
-                  let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  value["browserID"] as? String == id, let timestamp = value["observedAt"] as? Double else { continue }
-            let observed = Date(timeIntervalSince1970: timestamp)
-            if date.timeIntervalSince(observed) >= 86400 { try? FileManager.default.removeItem(at: file); continue }
-            guard date.timeIntervalSince(observed) >= -2, date.timeIntervalSince(observed) < 10 else { continue }
+            guard let record=BrowserSnapshotRecord.read(file,browserID:id) else{continue}
+            let age=date.timeIntervalSince(record.observed)
+            if age>=86400 {try? FileManager.default.removeItem(at:file);continue}
+            guard age>=(-2),age<10 else{continue}
             status = "connected"
-            if latest == nil || observed > latest!.0 { latest = (observed, value["status"] as? String ?? "unknown", value["domain"] as? String) }
+            latest=latest.map{$0.mergingLatest(record)} ?? record
         }
-        guard let latest, latest.1 == "domain", let host = latest.2, WebsiteHost.normalize(host) == host else { return nil }
-        return BrowserDomainSnapshot(domain: host, expires: latest.0.addingTimeInterval(10))
+        guard let latest,let host=latest.domain else{return nil}
+        return BrowserDomainSnapshot(domain:host,expires:latest.observed.addingTimeInterval(10))
     }
 
     func installConnection() {
@@ -121,3 +184,4 @@ final class BrowserActivity: ObservableObject {
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 }
+#endif
