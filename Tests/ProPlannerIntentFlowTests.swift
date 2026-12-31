@@ -69,7 +69,11 @@ import SwiftUI
             let start=cal.date(bySettingHour:9,minute:0,second:0,of:previous)!
             state.day.history.append(DayEntry(item:meeting,start:start,end:start.addingTimeInterval(20*60)))
         }
-        let future=try state.buildProPlan(date:tomorrow,budget:120,energy:nil,adaptive:false)
+        // The native panel defaults to all genuinely free windows. Make
+        // this fixture itself overloaded so both the model assertion and the
+        // rendered default UI show deferred work, not an artificial budget.
+        state.day.dayEndMinutes=690
+        let future=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:false)
         precondition(future.proposal.blocks.contains{$0.kind=="activity"} && future.proposal.deferred.contains{$0.reason=="no-time"})
         state.plannerDate=tomorrow;state.openPro(.plan)
         for dark in [false,true] {
