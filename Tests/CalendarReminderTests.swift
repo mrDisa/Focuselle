@@ -26,6 +26,7 @@ final class FakeCalendarReminderClient: CalendarReminderClient {
     }
 }
 
+#if !NATIVE_WEEK_TEST
 @main
 @MainActor
 struct CalendarReminderTests {
@@ -127,3 +128,4 @@ struct CalendarReminderTests {
         print("PASS calendar reminders: no implicit prompt, lead times, privacy, per-event off, deduplication, move, snooze, disable, scope isolation, stale add cleanup, deletion, DST")
     }
 }
+#endif
