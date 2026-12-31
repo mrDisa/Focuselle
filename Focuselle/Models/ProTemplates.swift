@@ -31,6 +31,10 @@ enum ProTemplates {
         var goalAssignments: [String:String]
         var goalIDs: Set<String>?
         var endMinute: Int
+        // Native preview constraints. nil retains the shared legacy fixtures
+        // and deterministic template IDs used by the frozen mobile client.
+        var earliestStartMinute: Int?
+        var recordedPlanIDs: Set<String>?
         init(template: Template, startDay: String, weeks: Int = 1,
              plans: [ActivityPlan], activePlanID: String? = nil,
              goalAssignments: [String:String] = [:], goalIDs: Set<String>? = nil,
@@ -233,6 +237,7 @@ enum ProTemplates {
         let snapshot = try normalizeTemplate(input.template)
         let start = try normalizeDay(input.startDay)
         guard (1...12).contains(input.weeks), (1...1440).contains(input.endMinute),
+              input.earliestStartMinute.map({ (0...1440).contains($0) }) ?? true,
               input.activePlanID.map(validID) ?? true else { throw Failure.invalidOptions }
         let existing = try normalizePlans(input.plans)
         try validateAssignments(input.goalAssignments)
@@ -272,6 +277,17 @@ enum ProTemplates {
                 }
                 if let duplicate = occupied.first(where:{ sameSlot($0,candidate) }) {
                     skip("duplicate",duplicate.id); continue
+                }
+                if input.recordedPlanIDs?.contains(id) == true {
+                    skip("recorded",id); continue
+                }
+                // On the first date, skip a timed activity once its actual
+                // start passes. Untimed captures and subsequent weeks are
+                // still valid. Freshness follows the resulting exact preview,
+                // not an irrelevant minute tick when no slot changed.
+                if day == start, let earliest = input.earliestStartMinute,
+                   let minute = row.startMinute, minute < earliest {
+                    skip("elapsed"); continue
                 }
                 if let minute = row.startMinute, minute+row.item.minutes > input.endMinute {
                     skip("outside-day"); continue

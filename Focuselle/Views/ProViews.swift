@@ -663,10 +663,15 @@ private struct ProTemplatesPanel:View{
     @ProViewState<ProTemplates.Preview?> private var preview = nil
     @ProViewState<ProTemplates.Template?> private var deleting = nil
     @ProViewState<String> private var message = ""
+    @ProViewState<UUID> private var openedWorkspace: UUID
+    init(state: AppState, palette: FocusPalette) {
+        self.state = state; self.palette = palette
+        _openedWorkspace = ProViewState(initialValue: state.proWorkspaceGeneration)
+    }
     private var ru:Bool{state.language=="ru"}
     private func text(_ r:String,_ e:String)->String{ru ? r:e}
     private func calculate(){
-        guard let selected else {return}
+        guard openedWorkspace == state.proWorkspaceGeneration, let selected else {preview=nil;return}
         do{preview=try ProTemplates.preview(state.proTemplateInput(selected,start:start,weeks:weeks));message=""}
         catch{preview=nil;message=text("Выбери правильную дату и попробуй снова.","Choose a valid date and try again.")}
     }
@@ -678,7 +683,7 @@ private struct ProTemplatesPanel:View{
                 TextField(text("Название шаблона","Template name"),text:$name).textFieldStyle(.plain).font(.callout).padding(10).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
                 ProDateControl(state: state, palette: palette, title: text("Какой день сохранить", "Capture day"), date: $captureDate)
                 Button(text("Сохранить выбранный день","Save selected day")){
-                    do{try state.saveProTemplate(name:name,date:captureDate);name="";message=""}
+                    do{try state.saveProTemplate(name:name,date:captureDate,workspace:openedWorkspace);name="";message=""}
                     catch{message=text("Не удалось сохранить. Проверь название и незавершённые занятия.","Could not save. Check the name and incomplete activities.")}
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }.padding(14).workspacePanel(palette,radius:14)
@@ -700,6 +705,11 @@ private struct ProTemplatesPanel:View{
                     if preview == nil { Button(text("Показать план","Preview plan"),action:calculate).buttonStyle(WorkspaceActionStyle(palette:palette)) }
                     if let preview{
                         Text(text("Будет добавлено: ","Will add: ")+"\(preview.additions.count) · "+text("Пропущено: ","Skipped: ")+"\(preview.skipped.count)").font(.caption).foregroundStyle(palette.secondary)
+                        let elapsed = preview.skipped.filter { $0.reason == "elapsed" }.count
+                        if elapsed > 0 {
+                            Text(text("Прошедшие сегодня занятия не добавятся","Today's elapsed activities will not be added") + " · \(elapsed)")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
                         ForEach(preview.additions){p in
                             HStack{Text((LocalDay.date(p.day)?.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)) ?? p.day)+" · "+(p.startMinute.map{String(format:"%02d:%02d",$0/60,$0%60)} ?? text("без времени","unscheduled"))).font(.caption).foregroundStyle(palette.secondary);Spacer();Text(state.title(p.item)).font(.callout)}
                         }
@@ -713,10 +723,18 @@ private struct ProTemplatesPanel:View{
             }
             if !message.isEmpty {Text(message).font(.callout).foregroundStyle(palette.secondary)}
         }.onAppear{captureDate=state.plannerDate}
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in
+            selected=nil;preview=nil;deleting=nil;name=""
+        }
         .onChange(of: start) { _, _ in calculate() }
         .onChange(of: weeks) { _, _ in calculate() }
         .confirmationDialog(text("Удалить шаблон?","Delete template?"),isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible,presenting:deleting){t in
-            Button(text("Удалить","Delete"),role:.destructive){state.removeProTemplate(t.id);if selected?.id==t.id{selected=nil;preview=nil};deleting=nil}
+            Button(text("Удалить","Delete"),role:.destructive){
+                if state.removeProTemplate(t,workspace:openedWorkspace) {
+                    if selected?.id==t.id{selected=nil;preview=nil}
+                } else { message=text("Шаблон изменился. Открой его снова.","Template changed. Open it again.") }
+                deleting=nil
+            }
             Button(text("Отмена","Cancel"),role:.cancel){}
         }message:{_ in Text(text("Уже добавленные занятия останутся в плане.","Already added activities remain in the planner."))}
     }

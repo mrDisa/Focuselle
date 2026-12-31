@@ -106,6 +106,14 @@ import SwiftUI
         precondition(plans.allSatisfy({ state.day.canSchedule($0) }) && plans.filter { $0.item.id == edit.id }.count == 1)
         try state.saveProTemplate(name:"Учебный день",date:tomorrow)
         let template = state.day.proTemplates!.first!
+        var staleTemplate = template; staleTemplate.name += " moved"
+        precondition(!state.removeProTemplate(staleTemplate,workspace:state.proWorkspaceGeneration))
+        precondition(!state.removeProTemplate(template,workspace:UUID()) && state.day.proTemplates == [template])
+        let noonTemplate = try ProTemplates.preview(state.proTemplateInput(template,start:today,weeks:2,now:noon))
+        precondition(noonTemplate.skipped.contains { $0.day == LocalDay.string(today) && $0.reason == "elapsed" })
+        precondition(noonTemplate.additions.filter { $0.day == LocalDay.string(today) }.allSatisfy {
+            $0.startMinute.map { $0 >= 12*60+2 } ?? true
+        })
         state.plannerDate = date(2)
         try await show(.templates,state,output)
         precondition(state.day.plans(on:date(2)).count == 4)

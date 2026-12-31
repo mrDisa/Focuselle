@@ -100,6 +100,36 @@ struct ProTemplatesTests {
         fail { _ = try ProTemplates.preview(.init(template:captured,startDay:"2026-12-29",weeks:13,plans:[])) }
         fail { _ = try ProTemplates.preview(.init(template:captured,startDay:"2026-12-29",plans:[source[0],source[0]])) }
 
+        // Applying a saved morning routine this afternoon must skip elapsed
+        // slots today, but preserve the same times on later repeated days.
+        let liveTemplate = ProTemplates.Template(id:"morning",name:"Morning",items:[
+            .init(item:work,startMinute:540),
+            .init(item:study,startMinute:610),
+            .init(item:walk)
+        ])
+        var live = ProTemplates.Input(template:liveTemplate,startDay:"2026-12-29",weeks:2,plans:[])
+        live.earliestStartMinute = 600
+        let livePreview = try ProTemplates.preview(live)
+        precondition(livePreview.skipped.count == 1 && livePreview.skipped[0].reason == "elapsed")
+        precondition(livePreview.additions.map(\.startMinute) == [610,nil,540,610,nil])
+        var advanced = live
+        advanced.earliestStartMinute = 605
+        precondition(ProTemplates.isFresh(livePreview,input:advanced),
+                     "A minute tick that changes no visible addition does not invalidate a template")
+        advanced.earliestStartMinute = 611
+        precondition(!ProTemplates.isFresh(livePreview,input:advanced))
+        let elapsed = try ProTemplates.preview(advanced)
+        precondition(elapsed.skipped.filter { $0.reason == "elapsed" }.count == 2)
+        precondition(elapsed.additions.filter { $0.day == "2026-12-29" }.allSatisfy{$0.startMinute==nil})
+        var recorded = live
+        let recordedID = livePreview.additions.first!.id
+        recorded.recordedPlanIDs = [recordedID]
+        let noReplay = try ProTemplates.preview(recorded)
+        precondition(noReplay.skipped.contains{$0.reason=="recorded" && $0.conflictingPlanID==recordedID})
+        precondition(!noReplay.additions.contains{$0.id==recordedID} && !ProTemplates.isFresh(livePreview,input:recorded))
+        var invalidCutoff = live;invalidCutoff.earliestStartMinute = 1441
+        fail { _ = try ProTemplates.preview(invalidCutoff) }
+
         // ID parity fixtures computed with the shipped JS engine.
         let crossA = ProTemplates.Template(id:"cross-test",name:"Test",items:[.init(item:walk)])
         let crossB = ProTemplates.Template(id:"cross-test",name:"Test",items:[.init(item:walk,startMinute:540)])

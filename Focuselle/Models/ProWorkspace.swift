@@ -163,29 +163,39 @@ enum ProWorkspaceFailure: Error { case access, invalid, stale, overlap }
         book.proGoalPreferences=values;day=book
     }
 
-    func saveProTemplate(name: String, date: Date) throws {
-        guard hasPro,!dayError else {throw ProWorkspaceFailure.access}
+    func saveProTemplate(name: String, date: Date, workspace: UUID? = nil) throws {
+        let scope = workspace ?? proWorkspaceGeneration
+        guard hasPro,!dayError,scope == proWorkspaceGeneration else {throw ProWorkspaceFailure.access}
         let template=try ProTemplates.capture(id:UUID().uuidString,name:name,day:LocalDay.string(date),
             plans:day.activityPlans ?? [],activePlanID:day.active?.planID,goalAssignments:day.goalAssignments ?? [:])
         // A template too large for v3 must not disable sync for the account.
         _ = try SyncCodec.encode(template)
-        var book=day;book.proTemplates=(book.proTemplates ?? [])+[template];day=book
+        var book=day;book.proTemplates=(book.proTemplates ?? [])+[template]
+        guard commitCalendarEdit(book,workspace:scope) else {throw ProWorkspaceFailure.invalid}
     }
-    func proTemplateInput(_ template: ProTemplates.Template, start: Date, weeks: Int) throws -> ProTemplates.Input {
-        guard hasPro,!dayError,LocalDay.string(start)>=LocalDay.string(Date()) else {throw ProWorkspaceFailure.access}
+    func proTemplateInput(_ template: ProTemplates.Template, start: Date, weeks: Int, now: Date = .now) throws -> ProTemplates.Input {
+        guard hasPro,!dayError,LocalDay.string(start)>=LocalDay.string(now) else {throw ProWorkspaceFailure.access}
         guard day.proTemplates?.contains(template) == true else { throw ProWorkspaceFailure.stale }
         var input = ProTemplates.Input(template:template,startDay:LocalDay.string(start),weeks:weeks,plans:day.activityPlans ?? [],
             activePlanID:day.active?.planID,goalAssignments:day.goalAssignments ?? [:],goalIDs:Set(goals.map(\.id)),endMinute:day.dayEndMinutes)
         input.workspaceGeneration = proWorkspaceGeneration
+        if Calendar.current.isDate(start,inSameDayAs:now) {
+            input.earliestStartMinute = PlannerCalendarGeometry.earliestManualMinute(date:start,now:now)
+        }
+        input.recordedPlanIDs = Set(day.history.compactMap(\.planID))
+            .union((day.focusLinks ?? [:]).values.compactMap(\.planID))
         return input
     }
-    func applyProTemplate(_ preview: ProTemplates.Preview, template: ProTemplates.Template, start: Date, weeks: Int) throws {
+    func applyProTemplate(_ preview: ProTemplates.Preview, template: ProTemplates.Template, start: Date, weeks: Int,
+                          now: Date = .now) throws {
         guard hasPro,!dayError,!hasOpenInterval,day.active==nil else {throw ProWorkspaceFailure.access}
-        guard !preview.additions.isEmpty, let current=day.proTemplates?.first(where:{$0.id==template.id}),current==template,
-              ProTemplates.isFresh(preview,input:try proTemplateInput(current,start:start,weeks:weeks)) else {throw ProWorkspaceFailure.stale}
+        guard let workspace=preview.workspaceGeneration,workspace==proWorkspaceGeneration,
+              !preview.additions.isEmpty, let current=day.proTemplates?.first(where:{$0.id==template.id}),current==template,
+              ProTemplates.isFresh(preview,input:try proTemplateInput(current,start:start,weeks:weeks,now:now)) else {throw ProWorkspaceFailure.stale}
         var book=day
         for p in preview.additions {
-            guard book.activityPlans?.contains(where:{$0.id==p.id}) != true,book.savePlan(p) else {throw ProWorkspaceFailure.overlap}
+            guard let next=book.editingFuturePlan(p,replacing:nil,dayLimit:book.dayEndMinutes,now:now) else {throw ProWorkspaceFailure.overlap}
+            book=next
             if !pastimes.contains(where:{$0.id==p.item.id}) && !book.own.contains(where:{$0.id==p.item.id}) {book.own.append(p.item)}
         }
         for link in preview.assignments {
@@ -194,10 +204,15 @@ enum ProWorkspaceFailure: Error { case access, invalid, stale, overlap }
             book.goalAssignments?[link.itemID]=link.goalID
         }
         guard hasPro else {throw ProWorkspaceFailure.access}
-        day=book;plannerDate=start
+        guard commitCalendarEdit(book,workspace:workspace) else {throw ProWorkspaceFailure.invalid}
+        plannerDate=start
     }
-    func removeProTemplate(_ id: String) {
-        guard hasPro, !dayError else {return}
-        day.proTemplates?.removeAll { $0.id==id }
+    @discardableResult
+    func removeProTemplate(_ expected: ProTemplates.Template,workspace: UUID) -> Bool {
+        guard hasPro,!dayError,workspace==proWorkspaceGeneration,
+              day.proTemplates?.filter({$0.id==expected.id}) == [expected] else {return false}
+        var book=day
+        book.proTemplates?.removeAll { $0.id==expected.id }
+        return commitCalendarEdit(book,workspace:workspace)
     }
 }
