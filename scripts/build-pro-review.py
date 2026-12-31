@@ -226,6 +226,12 @@ private final class ProReviewRejectNetwork: URLProtocol {
         await captureProReview(ProAttentionCard(state:state,tracker:state.activity,palette:dark,range:state.reportRange)
             .padding(14).background(dark.background),size:CGSize(width:630,height:350),to:output.appendingPathComponent("attention.png"))
     }
+    state.screen = .focus
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("focus.png"))
+    state.screen = .activity
+    state.progressSection = .apps
+    state.selectReportPeriod(.today)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"))
     state.progressSection = isProReview ? .apps : .activities
     state.selectReportPeriod(isProReview ? .today:.sevenDays)
     state.plannerDate=Date()
