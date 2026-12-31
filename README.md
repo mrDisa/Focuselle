@@ -106,7 +106,7 @@ Focuselle помогает спланировать день, поработат
 
 1. Скачай [Focuselle-1.1.5-arm64.dmg](https://github.com/mrDisa/Focuselle/releases/download/v1.1.5/Focuselle-1.1.5-arm64.dmg).
 2. Открой образ и перенеси **Focuselle.app** в **Applications**.
-3. Запусти приложение из папки Applications.
+3. Извлеки скачанный образ и запусти **Focuselle из Finder → Программы (Applications)**. Если приложение было запущено прямо из DMG или из папки загрузок, полностью закрой его (⌘Q), перенеси в Applications и только затем запускай обновление Sparkle.
 
 [Контрольные суммы и примечания к выпуску](https://github.com/mrDisa/Focuselle/releases/tag/v1.1.5) доступны на GitHub Releases.
 

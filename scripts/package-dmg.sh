@@ -21,7 +21,8 @@ cat > "$stage/Read me.txt" <<TEXT
 Focuselle $version — Early access
 
 macOS 14 or newer · Apple Silicon (M1 or newer)
-Drag Focuselle.app to Applications.
+Drag Focuselle.app to Applications, eject this image, then open the installed copy from Finder → Applications.
+Sparkle cannot update a copy running from this disk image or a translocated location.
 
 This early build has an ad hoc signature and is not notarized by Apple.
 macOS Gatekeeper may prevent a downloaded copy from opening.
