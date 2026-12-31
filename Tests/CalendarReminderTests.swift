@@ -98,6 +98,32 @@ struct CalendarReminderTests {
         let valid = CalendarReminderEvent(id: "dst", day: dst.day, startMinute: 210, duration: 30, name: "DST")
         precondition(CalendarReminderPlanner.start(valid, calendar: cal) == ISO8601DateFormatter().date(from: "2027-03-14T07:30:00Z"))
         precondition(CalendarReminderPlanner.pending(CalendarReminderPlanner.specs(events: [past], prefs: .init(lead: .fiveMinutes), scope: "s", language: "en", now: current, calendar: cal), now: current).isEmpty)
+        // Calendar durations are differences of wall-clock minutes, not elapsed seconds.
+        for (day,minute,duration,endUTC) in [("2027-03-14",90,120,"2027-03-14T07:30:00Z"),
+                                             ("2027-11-07",30,180,"2027-11-07T08:30:00Z")] {
+            let item = CalendarReminderEvent(id:"crossing",day:day,startMinute:minute,duration:duration,name:"Study")
+            let end = ISO8601DateFormatter().date(from:endUTC)!
+            let specs = CalendarReminderPlanner.specs(events:[item],prefs:.init(lead:.atStart),scope:"s",language:"en",now:current,calendar:cal)
+            precondition(specs.first?.end == end,"Reminder must expire at scheduled local end on \(day)")
+            time = end.addingTimeInterval(-240)
+            controller.update(workspace:"dst-check",events:[item],language:"en")
+            controller.chooseLead(.atStart)
+            await controller.settle()
+            let route = CalendarReminderRoute(scope:CalendarReminderPlanner.hash("dst-check"),planID:item.id,startsAt:specs[0].route.startsAt)
+            precondition(controller.accepts(route))
+            controller.snooze(route)
+            await controller.settle()
+            precondition(client.queued.isEmpty,"No snooze after scheduled end")
+            time = end
+            precondition(!controller.accepts(route))
+        }
+        let many = (0..<140).map { CalendarReminderEvent(id:"id-\($0)",day:"2027-01-02",startMinute:600+($0%2),duration:15,name:"Test") }
+        let prefs = CalendarReminderPreferences(lead:.atStart,overrides:["id-5":.off,"id-3":.tenMinutes])
+        func pending(_ limited:Bool) -> [CalendarReminderSpec] {
+            let specs = CalendarReminderPlanner.specs(events:many,prefs:prefs,scope:"guest",language:"ru",now:current,calendar:cal,pendingOnly:limited)
+            return CalendarReminderPlanner.pending(specs,now:current)
+        }
+        precondition(pending(true).count == 48 && pending(true) == pending(false))
         print("PASS calendar reminders: no implicit prompt, lead times, privacy, per-event off, deduplication, move, snooze, disable, scope isolation, stale add cleanup, deletion, DST")
     }
 }

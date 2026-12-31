@@ -84,6 +84,19 @@ enum CalendarReminderPlanner {
         return date
     }
 
+    // A calendar block ends at a local minute. Advancing by seconds would
+    // allow snoozes an hour late in spring or drop a live route in autumn.
+    static func end(_ event: CalendarReminderEvent, start: Date, calendar: Calendar) -> Date {
+        let minute = event.startMinute + event.duration
+        let nominal = start.addingTimeInterval(Double(event.duration) * 60)
+        guard minute <= 1440 else { return nominal }
+        if minute == 1440 { return calendar.dateInterval(of:.day, for:start)?.end ?? nominal }
+        let offset = calendar.timeZone.secondsFromGMT(for:start) - calendar.timeZone.secondsFromGMT(for:nominal)
+        if offset == 0 { return nominal }
+        return calendar.date(bySettingHour:minute / 60, minute:minute % 60, second:0, of:start,
+                             matchingPolicy:.nextTime, repeatedTimePolicy:.first) ?? nominal
+    }
+
     static func lead(for event: CalendarReminderEvent, prefs: CalendarReminderPreferences) -> CalendarReminderLead {
         // Turning the global switch off also disables every per-event override.
         guard prefs.lead != .off else { return .off }
@@ -91,7 +104,7 @@ enum CalendarReminderPlanner {
     }
 
     static func specs(events: [CalendarReminderEvent], prefs: CalendarReminderPreferences,
-                      scope: String, language: String, now: Date, calendar: Calendar) -> [CalendarReminderSpec] {
+                      scope: String, language: String, now: Date, calendar: Calendar, pendingOnly: Bool = false) -> [CalendarReminderSpec] {
         guard prefs.lead != .off else { return [] }
         let ru = language == "ru"
         let formatter = DateFormatter()
@@ -99,15 +112,24 @@ enum CalendarReminderPlanner {
         formatter.timeZone = calendar.timeZone
         formatter.setLocalizedDateFormatFromTemplate("jm")
         var seen = Set<String>()
-        return events.compactMap { event in
+        // Avoid formatting and hashing the entire future calendar on the main
+        // actor. Delivered notifications still need the full set of valid IDs.
+        let cutoff = now.addingTimeInterval(1)
+        let candidates = events.compactMap { event -> (CalendarReminderEvent, Date, Date, Date)? in
             guard seen.insert(event.id).inserted, let start = start(event, calendar: calendar) else { return nil }
-            let end = start.addingTimeInterval(Double(event.duration) * 60)
+            let end = end(event, start:start, calendar:calendar)
             guard end > now else { return nil }
             let lead = lead(for: event, prefs: prefs)
             guard lead != .off else { return nil }
             var fire = start.addingTimeInterval(-Double(lead.rawValue) * 60)
             if let snooze = prefs.snoozes[event.id], snooze.start == start,
                snooze.fire.timeIntervalSince1970.isFinite, snooze.fire < end { fire = snooze.fire }
+            guard !pendingOnly || fire > cutoff else { return nil }
+            return (event,start,end,fire)
+        }.sorted { $0.3 < $1.3 }
+        // Keep all equal fire times at the boundary for the ID tie-break below.
+        let last = pendingOnly && candidates.count >= maxPending ? candidates[maxPending-1].3 : Date.distantFuture
+        return candidates.prefix { $0.3 <= last }.map { event, start, end, fire in
             let clock = formatter.string(from: start)
             let title = prefs.revealNames ? String(event.name.prefix(180)) : (ru ? "Запланированное занятие" : "Scheduled activity")
             let body = ru ? "Начало по плану: \(clock)" : "Scheduled for \(clock)"
@@ -260,7 +282,7 @@ final class CalendarReminderController: ObservableObject {
               CalendarReminderPlanner.lead(for: event, prefs: preferences) != .off,
               let start = CalendarReminderPlanner.start(event, calendar: calendar()),
               start.timeIntervalSince1970 == route.startsAt,
-              start.addingTimeInterval(Double(event.duration) * 60) > now() else { return nil }
+              CalendarReminderPlanner.end(event,start:start,calendar:calendar()) > now() else { return nil }
         return (event, start)
     }
     func accepts(_ route: CalendarReminderRoute) -> Bool { currentEvent(route) != nil }
@@ -268,7 +290,7 @@ final class CalendarReminderController: ObservableObject {
     func snooze(_ route: CalendarReminderRoute) {
         guard let (event, start) = currentEvent(route) else { return }
         let fire = now().addingTimeInterval(300)
-        guard fire < start.addingTimeInterval(Double(event.duration) * 60) else { return }
+        guard fire < CalendarReminderPlanner.end(event,start:start,calendar:calendar()) else { return }
         preferences.snoozes[event.id] = .init(start: start, fire: fire); persist(); refresh()
     }
     func refresh() {
@@ -304,10 +326,11 @@ final class CalendarReminderController: ObservableObject {
             let existing = await client.pending()
             let delivered = await client.delivered()
             guard token == revision else { continue }
+            let instant = now()
             let all = access.authorized ? CalendarReminderPlanner.specs(events: events, prefs: preferences, scope: scope,
-                language: language, now: now(), calendar: calendar()) : []
+                language: language, now: instant, calendar: calendar(), pendingOnly: delivered.isEmpty) : []
             let validIDs = Set(all.map(\.id))
-            let desired = CalendarReminderPlanner.pending(all, now: now()).filter { !delivered.contains($0.id) }
+            let desired = CalendarReminderPlanner.pending(all, now: instant).filter { !delivered.contains($0.id) }
             let desiredIDs = Set(desired.map(\.id))
             client.removePending(Array(existing.keys.filter { !desiredIDs.contains($0) }))
             client.removeDelivered(Array(clearDeliveredNames ? delivered : delivered.subtracting(validIDs)))
