@@ -208,12 +208,14 @@ private final class ProReviewRejectNetwork: URLProtocol {
         }
     }
     state.screen = .activity
-    state.progressSection = .activities
+    state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
     // Capture real native views of only this synthetic review account.
     let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
     let dark=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
     let selected=state.reportRange
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("goals.png"))
+    state.progressSection = isProReview ? .analysis : .activities
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("progress.png"))
     if isProReview {
         let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,

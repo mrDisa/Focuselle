@@ -882,12 +882,16 @@ struct ReviewView: View {
     @Environment(\.colorScheme) private var scheme
 
     private var current: ProgressSection {
-        state.progressSection ?? .goals
+        let selected=state.progressSection ?? .goals
+        return selected == .analysis && !state.hasPro ? .activities:selected
     }
 
     var body: some View {
         let selection = Binding(get: { current }, set: { state.progressSection = $0 })
-        let options = [ProgressSection.goals, .activities, .focus, .apps].map { ($0, state.text($0.rawValue)) }
+        let sections:[ProgressSection] = [.goals,.activities,.focus,.apps] + (state.hasPro ? [.analysis]:[])
+        let options = sections.map { section in
+            (section, section == .analysis ? (state.language=="ru" ? "Разбор":"Review") : state.text(section.rawValue))
+        }
         let palette = FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle)
         VStack(alignment: .leading, spacing: 20) {
             if compact {
@@ -908,18 +912,13 @@ struct ReviewView: View {
                     }
                 }
             }
-            // The Focus tab already has its own detailed free daily chart.
-            // Avoid duplicating it with the combined activity/focus summary.
-            if current != .apps && current != .focus && !state.dayError && state.storageReady {
-                let range = state.reportRange
-                RecordedTimeCard(state:state,palette:palette,range:range)
-                    .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last)
-
-            }
             switch current {
             case .focus:
                 StatisticsView(state: state)
             case .activities:
+                if !state.dayError && state.storageReady {
+                    recordedTime(palette:palette,expanded:false)
+                }
                 DayHistory(state: state)
             case .apps:
                 ActivityView(state: state, tracker: state.activity)
@@ -929,8 +928,20 @@ struct ReviewView: View {
                     GoalPlanView(state: state, palette: palette, width: available, summary: summary)
                 }
                 GoalsView(state: state, summary: summary)
+            case .analysis:
+                if state.hasPro && !state.dayError && state.storageReady {
+                    recordedTime(palette:palette,expanded:true)
+                }
             }
+        }.onChange(of:state.hasPro){_,paid in
+            if !paid && state.progressSection == .analysis {state.progressSection = .activities}
         }
+    }
+
+    private func recordedTime(palette:FocusPalette,expanded:Bool)->some View {
+        let range=state.reportRange
+        return RecordedTimeCard(state:state,palette:palette,range:range,expanded:expanded)
+            .id(state.proWorkspaceGeneration.uuidString + range.dayKeys.first + range.dayKeys.last + (expanded ? "-analysis":"-basic"))
     }
 }
 
@@ -1508,6 +1519,7 @@ private struct RecordedTimeCard: View {
     @ObservedObject var state: AppState
     let palette: FocusPalette
     let range: ReportRange
+    let expanded:Bool
     @PlannerState private var insight: ProgressInsight?
     @PlannerState private var selectedDay: String?
     @PlannerState private var review: EveningReviewRoute?
@@ -1552,11 +1564,7 @@ private struct RecordedTimeCard: View {
                         }
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                     .accessibilityIdentifier("progress.recordedTime")
-                    if state.hasPro {
-                        ProPeriodAllocationCard(state:state,palette:palette,insight:insight)
-                        AdvancedPlanningInsightsCard(state:state,palette:palette)
-                    }
-                    if state.hasPro && range.count <= 366 {
+                    if expanded && state.hasPro && range.count <= 366 {
                         VStack(alignment:.leading,spacing:12) {
                             HStack {
                                 Text(text("План и фактическое время","Plan and actual time")).font(.headline)
@@ -1568,6 +1576,10 @@ private struct RecordedTimeCard: View {
                         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                             .accessibilityIdentifier("progress.pro.comparison")
                     }
+                    if expanded && state.hasPro {
+                        ProPeriodAllocationCard(state:state,palette:palette,insight:insight)
+                        AdvancedPlanningInsightsCard(state:state,palette:palette)
+                    }
                 }
             } else { Color.clear.frame(height:1) }
         }
@@ -1577,7 +1589,7 @@ private struct RecordedTimeCard: View {
         .onReceive(state.$tasks.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$goalActivity.dropFirst()) { _ in refresh += 1 }
         .task(id:"\(refresh)-\(state.hasPro)-\(state.proWorkspaceGeneration)") {
-            let paid=state.hasPro, owner=state.proWorkspaceGeneration
+            let paid=state.hasPro && expanded, owner=state.proWorkspaceGeneration
             let book = state.day, sessions = state.sessions, goals = state.goals, now = Date()
             let range = self.range, activity = state.goalActivity, tasks=state.tasks
             let result = await Task.detached(priority:.userInitiated) {
@@ -1592,7 +1604,7 @@ private struct RecordedTimeCard: View {
                 let allocation=paid ? ProAnalytics.activityAllocation(dayBook:book,goals:goals,sessions:sessions,endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now) : nil
                 return ProgressInsight(report:report,pending:pending,allocation:allocation)
             }.value
-            guard !Task.isCancelled, state.hasPro==paid, state.proWorkspaceGeneration==owner else { return }
+            guard !Task.isCancelled, (state.hasPro && expanded)==paid, state.proWorkspaceGeneration==owner else { return }
             insight = result
         }
         .sheet(item:$review) { EveningReviewView(state:state,route:$0) }

@@ -33,6 +33,7 @@ enum ProgressSection: String, CaseIterable {
     case activities = "progressActivities"
     case apps = "progressApps"
     case goals = "progressGoals"
+    case analysis = "progressAnalysis"
 }
 
 enum Theme: String, CaseIterable { case system, light, dark
@@ -449,6 +450,9 @@ final class AppState: ObservableObject {
             plannerCatalogOpen = false
         case .report:
             if screen != .activity || showsPlanComparison || showsAccountProfile { screen = .activity }
+            progressSection = .analysis
+            proSheet = nil
+            return
         case .protect:
             if screen != .focus || showsPlanComparison || showsAccountProfile { screen = .focus }
         }

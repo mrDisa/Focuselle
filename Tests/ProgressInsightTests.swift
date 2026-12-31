@@ -33,7 +33,7 @@ import SwiftUI
         precondition(state.enableAccountSync(importExisting:false))
         try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
         state.screen = .activity
-        state.progressSection = .activities
+        state.progressSection = .analysis
         try await render(state,output,"empty")
         let today = Calendar.current.startOfDay(for:Date())
         let item = Pastime(id:"reading",category:"study",minutes:40,energy:1,resource:"none",name:"Чтение")
@@ -54,6 +54,7 @@ import SwiftUI
         PlanMock.status = .free
         await state.refreshProEntitlement(force:true)
         precondition(!state.hasPro)
+        state.progressSection = .activities
         try await render(state,output,"free-week")
         state.reportPeriod = .thirtyDays
         try await render(state,output,"free-month")

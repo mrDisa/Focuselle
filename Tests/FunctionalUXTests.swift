@@ -24,21 +24,23 @@ import SwiftUI
         var book=state.day;book.own=[item];book.activityPlans=[plan]
         precondition(state.commitCalendarEdit(book,workspace:state.proWorkspaceGeneration))
         // Show a real native manual log editor using isolated data.
-        let manual=NSHostingView(rootView:PlanLogEditor(state:state,plan:plan).environment(\.colorScheme,.dark)
-            .frame(width:400).fixedSize(horizontal:false,vertical:true))
-        let manualWindow=window(manual,dark:true,size:NSSize(width:400,height:manual.fittingSize.height))
-        try await Task.sleep(for:.milliseconds(500))
+        let parent=NSHostingView(rootView:ManualLogFixture(state:state,plan:plan).environment(\.colorScheme,.dark))
+        let parentWindow=window(parent,dark:true,size:NSSize(width:440,height:430))
+        for _ in 0..<40 where parentWindow.attachedSheet==nil {
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        guard let manualWindow=parentWindow.attachedSheet,let manual=manualWindow.contentView else{throw CocoaError(.fileReadUnknown)}
+        try await Task.sleep(for:.milliseconds(350))
         try capture(manual,output.appendingPathComponent("manual-before.png"))
-        // Top-relative coordinate of the 30-minute quick choice and bottom save.
-        let first=CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 127
-        PlanNavigationTests.click(manualWindow,at:NSPoint(x:94,y:manualWindow.contentView!.bounds.height-first))
+        let first=CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 190
+        PlanNavigationTests.click(manualWindow,at:NSPoint(x:73,y:manual.bounds.height-first))
         try await Task.sleep(for:.milliseconds(350))
         try capture(manual,output.appendingPathComponent("manual-selected.png"))
         PlanNavigationTests.click(manualWindow,at:NSPoint(x:335,y:38))
         try await Task.sleep(for:.milliseconds(450))
         precondition(state.day.history.first(where:{$0.planID==plan.id})?.loggedMinutes==30,
                      "Quick 30-minute choice must create the exact manual record")
-        manualWindow.orderOut(nil)
+        parentWindow.orderOut(nil)
         // Smoke-render the ordinary (Free/guest) focus, today and settings
         // screens with the user-facing entry point. No app tracking starts.
         for dark in [false,true] {
@@ -63,6 +65,7 @@ import SwiftUI
     }
     static func window(_ host:NSView,dark:Bool,size:NSSize)->NSWindow {
         let w=NSWindow(contentRect:NSRect(origin:NSPoint(x:-5000,y:-5000),size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+        w.isReleasedWhenClosed=false
         w.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
         w.contentView=host;w.orderFront(nil);host.layoutSubtreeIfNeeded()
         return w
@@ -72,5 +75,16 @@ import SwiftUI
         guard let image=view.bitmapImageRepForCachingDisplay(in:view.bounds) else{throw CocoaError(.fileWriteUnknown)}
         view.cacheDisplay(in:view.bounds,to:image)
         try image.representation(using:.png,properties:[:])!.write(to:url)
+    }
+}
+
+private struct ManualLogFixture:View {
+    @ObservedObject var state:AppState
+    let plan:ActivityPlan
+    @SwiftUI.State private var showing=true
+    var body:some View {
+        Color.clear.frame(width:440,height:430).sheet(isPresented:$showing) {
+            PlanLogEditor(state:state,plan:plan)
+        }
     }
 }

@@ -33,7 +33,7 @@ import SwiftUI
         precondition(state.enableAccountSync(importExisting:false))
         try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
         state.screen = .activity
-        state.progressSection = .activities
+        state.progressSection = .analysis
         let goal = PersonalGoal(title:"Английский",period:.week,targetMinutes:180)
         precondition(state.saveGoal(goal))
         let item = Pastime(id:"fixture-read",category:"study",minutes:30,energy:1,resource:"none",name:"Чтение")
@@ -64,7 +64,7 @@ import SwiftUI
                 "Routing must not edit persisted records")
         }
         state.screen = .activity
-        state.progressSection = .activities
+        state.progressSection = .analysis
         state.selectReportPeriod(.sevenDays)
         try await renderProgress(state,output)
         // The export uses the exact selected report and protects spreadsheet

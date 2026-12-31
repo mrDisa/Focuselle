@@ -202,8 +202,8 @@ struct PlanComparisonPage: View {
                 state.plannerDate = .now;state.openPro(.templates)
             }
             Divider()
-            guideRow("chart.bar.xaxis",text("Точнее планировать","Plan more accurately"),text("Прогресс · узнай, сколько времени обычно нужно","Progress · see how long activities take")) {
-                state.openPro(.report);state.progressSection = .activities
+            guideRow("chart.bar.xaxis",text("Точнее планировать","Plan more accurately"),text("Прогресс → Разбор · сравни план и факт","Progress → Review · compare plan and actual")) {
+                state.openPro(.report)
             }
             Divider()
             guideRow("shield",text("Защита фокуса","Focus protection"),text("Фокус · выбери, что будет ограничено","Focus · choose what to restrict")) {

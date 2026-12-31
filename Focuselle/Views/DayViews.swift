@@ -2847,6 +2847,9 @@ struct PlanLogEditor: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
+                Text(state.language=="ru" ? "Сегодня · "+Date().formatted(.dateTime.locale(state.locale).day().month(.wide)):
+                     "Today · "+Date().formatted(.dateTime.locale(state.locale).day().month(.wide)))
+                    .font(.caption).foregroundStyle(palette.secondary)
                 activityPicker
                 if let item, let goal = state.goal(for: item) {
                     Label(goal.title, systemImage: "target").foregroundStyle(.secondary)
@@ -2892,7 +2895,8 @@ struct PlanLogEditor: View {
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:34)).keyboardShortcut(.defaultAction)
                     .disabled(!valid || item == nil || !recordable || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
-        }.padding(20).frame(minWidth: 300, idealWidth: 400, maxWidth: 400).tint(palette.accent)
+        }.padding(20).frame(minWidth:300,idealWidth:400,maxWidth:400)
+            .background(palette.background).foregroundStyle(palette.ink).tint(palette.accent)
             .onAppear { inputFocused = plan != nil }
             .onChange(of: selectedID) { inputFocused = true; failed = false }
             .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
