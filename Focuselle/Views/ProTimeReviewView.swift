@@ -56,6 +56,7 @@ struct ProTimeReviewCard: View {
     @TimeReviewState private var clearing=false
     @TimeReviewState private var notice=""
     @TimeReviewState private var refresh=0
+    @TimeReviewState private var rulesOpen=false
     private struct Confirmation:Identifiable {
         let row:ProTimeReview.Group
         let date:Date
@@ -65,7 +66,12 @@ struct ProTimeReviewCard: View {
     }
     @TimeReviewState private var confirm:Confirmation?
     private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
-    private var currentReview:ProTimeReview? {owner==state.proWorkspaceGeneration ? review:nil}
+    private var currentReview:ProTimeReview? {
+        guard owner==state.proWorkspaceGeneration,let review,
+              Calendar.current.isDate(review.day,inSameDayAs:day) else{return nil}
+        return review
+    }
+    private var ruleCount:Int {state.goals.reduce(0){$0+$1.applicationIDs.count}}
     private var today:Date {Calendar.current.startOfDay(for:Date())}
     private var first:Date {Calendar.current.date(byAdding:.day,value:-13,to:today) ?? today}
 
@@ -75,7 +81,15 @@ struct ProTimeReviewCard: View {
                 HStack(spacing:8) {
                     Image(systemName:"clock.arrow.circlepath").font(.system(size:17,weight:.medium))
                     Text(t("Фактический день","Your actual day")).font(.system(size:18,weight:.semibold))
-                    Spacer(minLength:0);ProBadge(palette:palette)
+                    Spacer(minLength:0)
+                    Button {rulesOpen=true} label:{
+                        Image(systemName:"link").font(.system(size:15,weight:.medium))
+                            .frame(width:30,height:30)
+                    }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                        .help(t("Автоучёт по целям","Automatic goal tracking"))
+                        .accessibilityLabel(t("Автоучёт по целям","Automatic goal tracking"))
+                        .accessibilityIdentifier("pro.timeReview.rulesShortcut")
+                    ProBadge(palette:palette)
                 }
                 captureStatus
                 Divider()
@@ -115,8 +129,10 @@ struct ProTimeReviewCard: View {
                                 .font(.callout).foregroundStyle(palette.secondary)
                         }
                     } else {
-                        Text(t("Нет подробных записей за этот день. Обычная статистика приложений остаётся доступной.",
-                               "No detailed records for this day. Basic app statistics remain available.")).font(.callout).foregroundStyle(palette.secondary)
+                        Text(day<first ? t("Подробный журнал хранится 14 дней. Обычная статистика за выбранный день остаётся доступной.",
+                                              "The detailed journal retains 14 days. Basic statistics for the selected day remain available.") :
+                               t("Нет подробных записей за этот день. Обычная статистика приложений остаётся доступной.",
+                                 "No detailed records for this day. Basic app statistics remain available.")).font(.callout).foregroundStyle(palette.secondary)
                     }
                 } else {
                     Text(t("Не удалось прочитать подробный учёт.","Detailed usage could not be loaded.")).font(.caption).foregroundStyle(palette.secondary)
@@ -124,14 +140,32 @@ struct ProTimeReviewCard: View {
                 if !notice.isEmpty {
                     Text(notice).font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 }
+                Button {rulesOpen=true} label:{
+                    HStack(spacing:10) {
+                        Image(systemName:"link").font(.system(size:15,weight:.medium))
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(t("Автоучёт по целям","Automatic goal tracking")).font(.system(size:14,weight:.medium))
+                            Text(ruleCount == 0 ? t("Нет привязанных приложений","No linked apps") :
+                                 t("Привязано приложений: ","Linked apps: ")+String(ruleCount))
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        Spacer(minLength:4)
+                        Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                    }.padding(10).background(palette.elevated,in:RoundedRectangle(cornerRadius:10)).contentShape(Rectangle())
+                }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier("pro.timeReview.rules")
                 if currentReview?.capturedSeconds ?? 0 > 0 {
                     Button(t("Удалить подробные записи с этого Mac","Delete detailed records from this Mac")){clearing=true}
                         .buttonStyle(WorkspaceRowStyle(palette:palette)).font(.caption).foregroundStyle(palette.secondary)
                 }
             }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                 .accessibilityIdentifier("progress.pro.timeReview")
-                .onChange(of:state.proWorkspaceGeneration){_,_ in review=nil;chosen=[:];notice="";confirm=nil;day=Date();inspectedTime=nil}
-                .onChange(of:day){_,_ in inspectedTime=nil}
+                .onAppear { selectReportDay(state.reportRange) }
+                .onChange(of:state.reportRange){_,value in selectReportDay(value)}
+                .onChange(of:state.proWorkspaceGeneration){_,_ in review=nil;chosen=[:];notice="";confirm=nil;rulesOpen=false;day=Date();inspectedTime=nil}
+                .onChange(of:day){_,_ in inspectedTime=nil;chosen=[:];confirm=nil;notice=""}
+                .focuselleSheet(isPresented:$rulesOpen,width:440,height:460,confirmOnBackdrop:false) {
+                    ProUsageRulesPanel(state:state,palette:palette)
+                }
                 .onReceive(state.$day.dropFirst()){_ in refresh += 1}
                 .onReceive(state.$sessions.dropFirst()){_ in refresh += 1}
                 .onReceive(state.$goals.dropFirst()){_ in refresh += 1}
@@ -157,6 +191,13 @@ struct ProTimeReviewCard: View {
         }
     }
 
+    private func selectReportDay(_ range:ReportRange) {
+        // The detailed local journal retains fourteen days. A selection in
+        // the summary chart should choose the same day, not silently show today.
+        let candidate=min(today,Calendar.current.startOfDay(for:range.end))
+        day=candidate
+    }
+
     private func save(_ request:Confirmation,confirmed:Bool) {
         let valid=state.acceptProUsage(request.row,date:request.date,goalID:request.goalID,workspace:request.workspace,confirmedUntimed:confirmed)
         notice=valid ? t("Время добавлено к цели и в историю. Календарь не изменён.","Time added to the goal and history. Calendar unchanged.") :
@@ -168,7 +209,7 @@ struct ProTimeReviewCard: View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:6) {
                 Circle().fill(state.proUsageRecording ? palette.accent:palette.secondary.opacity(0.5)).frame(width:6,height:6)
-                Text(state.proUsageRecording ? t("Подробный учёт включён","Detailed tracking is on") : (currentReview?.capturedSeconds ?? 0)>0 ? t("Подробный учёт на паузе","Detailed tracking paused") : t("Подробный учёт выключен","Detailed tracking is off"))
+                Text(state.proUsageRecording ? t("Подробный учёт включён","Detailed tracking is on") : state.proUsageCaptureEnabled || (currentReview?.capturedSeconds ?? 0)>0 ? t("Подробный учёт на паузе","Detailed tracking paused") : t("Подробный учёт выключен","Detailed tracking is off"))
                     .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                 Spacer(minLength:0)
                 if state.proUsageCaptureEnabled {
@@ -317,6 +358,7 @@ struct ProTimeReviewCard: View {
                         ? t("В дальнейшем время этого приложения будет учитываться в цели автоматически.","Future app time will count towards this goal automatically.")
                         : t("Не удалось сохранить правило. Проверь текущие настройки цели.","Could not save the rule. Check the current goal settings.")
                 }.buttonStyle(WorkspaceRowStyle(palette:palette)).font(.caption).foregroundStyle(palette.secondary)
+                    .disabled(state.hasOpenInterval || state.day.active != nil)
             }
         }.padding(12).background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
     }
@@ -337,8 +379,150 @@ struct ProTimeReviewCard: View {
             if review.hasUntimedRecords {confirm=request}
             else {save(request,confirmed:false)}
         }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32,compact:true))
-            .disabled(goalID.isEmpty || state.hasOpenInterval || state.day.active != nil)
+            .disabled(!state.goals.contains(where:{$0.id==goalID}) || state.hasOpenInterval || state.day.active != nil)
             .accessibilityIdentifier("pro.timeReview.accept")
+    }
+}
+
+/// The same synced goal mappings are used by automatic recording. The
+/// review shortcut does not create a second rule store or expose bundle IDs.
+struct ProUsageRulesPanel:View {
+    @ObservedObject var state:AppState
+    let palette:FocusPalette
+    @FocuselleDismiss private var dismiss
+    @TimeReviewState private var pending:Rule?
+    @TimeReviewState private var issue=false
+    @TimeReviewState private var selectedGoal=""
+    @TimeReviewState private var selectedApp=""
+    @TimeReviewState private var installedApps:[String]=[]
+    private struct Rule:Identifiable {
+        let bundleID:String
+        let goalID:String
+        let goalTitle:String
+        let scope:UUID
+        var id:String {goalID+"."+bundleID}
+    }
+    private var rules:[Rule] {
+        state.goals.flatMap{goal in
+            goal.applicationIDs.sorted().map{Rule(bundleID:$0,goalID:goal.id,goalTitle:goal.title,scope:state.proWorkspaceGeneration)}
+        }
+    }
+    private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
+    private func appName(_ id:String)->String {
+        let title=ActivityView.name(id)
+        let safe=ActivityLimitShieldView.title(title,id:id,domain:nil,ru:state.language=="ru")
+        if id.caseInsensitiveCompare("com.Adobe.PremierePro") == .orderedSame,
+           safe == t("Приложение","Application"){return "Adobe Premiere Pro"}
+        return safe
+    }
+    private var availableApps:[String] {
+        let owned=Set(rules.map(\.bundleID))
+        return installedApps.filter{!owned.contains($0) && !state.activity.ledger.excluded.contains($0) &&
+            !ActivityLedger.ignoredAppIDs.contains($0) && ProProtectionPolicy.bundleIdentifier($0) != nil}
+    }
+    private var newRule:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(t("Новая привязка","New link")).font(.callout.weight(.medium))
+            if state.goals.isEmpty {
+                Button(t("Создать цель","Create a goal")) {
+                    let owner=state.proWorkspaceGeneration
+                    dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(180))
+                        guard state.hasPro,state.proWorkspaceGeneration==owner else{return}
+                        state.screen = .activity;state.progressSection = .goals
+                    }
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32))
+            } else {
+                ViewThatFits(in:.horizontal) {
+                    HStack {ruleChoices}
+                    VStack(alignment:.leading,spacing:8){ruleChoices}
+                }
+            }
+        }.padding(10).background(palette.elevated.opacity(0.55),in:RoundedRectangle(cornerRadius:10))
+    }
+    @ViewBuilder private var ruleChoices:some View {
+        ProChoiceMenu(title:t("Приложение","App"),selection:$selectedApp,
+                      options:availableApps.map{($0,appName($0))},palette:palette,
+                      searchPlaceholder:t("Найти приложение","Search apps"))
+        ProChoiceMenu(title:t("Цель","Goal"),selection:$selectedGoal,
+                      options:state.goals.map{($0.id,$0.title)},palette:palette)
+        Button(t("Добавить","Add")) {
+            guard availableApps.contains(selectedApp) else{issue=true;return}
+            issue = !state.rememberProUsageRule(bundleID:selectedApp,goalID:selectedGoal,workspace:state.proWorkspaceGeneration)
+            if !issue {selectedApp=""}
+        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32,compact:true))
+            .disabled(!availableApps.contains(selectedApp) || !state.goals.contains(where:{$0.id==selectedGoal}) ||
+                      state.hasOpenInterval || state.day.active != nil)
+    }
+    private func loadApps() {
+        let observed=Set(state.activity.ledger.days.values.flatMap{$0.applications.keys})
+        let running=NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular}.compactMap(\.bundleIdentifier)
+        let folders=["/Applications","/System/Applications","/System/Applications/Utilities",NSHomeDirectory()+"/Applications"]
+        let installed=folders.flatMap{folder in
+            ((try? FileManager.default.contentsOfDirectory(at:URL(fileURLWithPath:folder),includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? [])
+                .filter{$0.pathExtension.lowercased()=="app"}.compactMap{Bundle(url:$0)?.bundleIdentifier}
+        }
+        installedApps=observed.union(running).union(installed).sorted{appName($0).localizedStandardCompare(appName($1)) == .orderedAscending}
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            WorkspaceModalHeader(title:t("Автоучёт по целям","Automatic goal tracking"),closeLabel:t("Закрыть","Close"),
+                                 palette:palette,close:{dismiss()})
+            Text(t("Активное время привязанных приложений засчитывается в выбранную цель. Удаление привязки не меняет прошлые записи.",
+                   "Active time in linked apps counts toward the selected goal. Removing a link does not change past records."))
+                .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            ProDisclosure(title:t("Привязать приложение","Link an app"),palette:palette) {newRule}
+            if rules.isEmpty {
+                VStack(alignment:.leading,spacing:8) {
+                    Image(systemName:"link").font(.system(size:22,weight:.medium)).foregroundStyle(palette.secondary)
+                    Text(t("Пока нет привязок","No links yet")).font(.headline)
+                    Text(t("Выбери цель у приложения в разделе «Фактический день» и нажми «Запомнить».",
+                           "Choose a goal for an app in Your actual day and select Remember."))
+                        .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:12)
+                Spacer(minLength:0)
+            } else {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:8) {
+                        ForEach(rules){rule in
+                            HStack(spacing:10) {
+                                if let url=ActivityView.applicationURL(rule.bundleID) {
+                                    Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:26,height:26)
+                                } else {Image(systemName:"app").foregroundStyle(palette.secondary).frame(width:26,height:26)}
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(appName(rule.bundleID)).font(.callout.weight(.medium)).lineLimit(2)
+                                    Text(rule.goalTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength:4)
+                                Button{pending=rule}label:{
+                                    Image(systemName:"minus.circle").font(.system(size:17)).frame(width:30,height:30)
+                                }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                                    .help(t("Удалить привязку","Remove link"))
+                                    .accessibilityLabel(t("Удалить привязку","Remove link")+" "+appName(rule.bundleID))
+                                    .disabled(state.hasOpenInterval || state.day.active != nil)
+                            }.padding(10).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+            if state.hasOpenInterval || state.day.active != nil {
+                Text(t("Заверши текущий фокус или занятие, чтобы изменить правила.","Finish the current focus or activity to edit links."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            if issue {Text(t("Привязка изменилась. Проверь список ещё раз.","Link changed. Check the list again.")).font(.caption).foregroundStyle(palette.error)}
+            HStack {Spacer();Button(state.text("doneAction")){dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))}
+        }.padding(20).foregroundStyle(palette.ink)
+        .alert(t("Отвязать приложение?","Unlink app?"),isPresented:Binding(get:{pending != nil},set:{if !$0{pending=nil}}),presenting:pending){rule in
+            Button(state.text("cancel"),role:.cancel){}
+            Button(t("Отвязать","Unlink"),role:.destructive){
+                issue = !state.removeProUsageRule(bundleID:rule.bundleID,goalID:rule.goalID,workspace:rule.scope)
+                pending=nil
+            }
+        }message:{rule in Text(appName(rule.bundleID)+" → "+rule.goalTitle+"\n"+t("Учтённое время останется в статистике.","Previously logged time stays in your statistics."))}
+        .onAppear{loadApps()}
+        .onChange(of:state.proWorkspaceGeneration){_,_ in dismiss()}
+        .onChange(of:state.hasPro){_,value in if !value{dismiss()}}
     }
 }
 
@@ -350,6 +534,7 @@ struct ProAttentionCard: View {
     @TimeReviewState private var insight:ProAttentionInsight?
     @TimeReviewState private var generation:UUID?
     @TimeReviewState private var revision=0
+    @TimeReviewState private var configureDistractions=false
     private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
@@ -388,7 +573,7 @@ struct ProAttentionCard: View {
                         }
                     }
                     if insight.distractingSeconds>0 {
-                        Button(t("Настроить защиту фокуса","Configure focus protection")) {state.openPro(.protect)}
+                        Button(t("Настроить блокировку","Configure blocking")) { configureDistractions=true }
                             .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34))
                     } else {Text(t("Отмеченных отвлекающих приложений в наблюдениях нет. Это не означает, что весь фокус прошёл без отвлечений.","No marked distracting apps in observed time. This does not mean all focus was distraction-free.")).font(.callout).foregroundStyle(palette.secondary)}
                 } else {
@@ -400,6 +585,9 @@ struct ProAttentionCard: View {
             }
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
          .accessibilityIdentifier("progress.pro.attention")
+         .focuselleSheet(isPresented:$configureDistractions) {
+             DistractionSetupSheet(state:state,tracker:tracker,palette:palette)
+         }
          .onReceive(state.$sessions.dropFirst()){_ in revision += 1}
          .onReceive(tracker.$ledger.dropFirst()){_ in revision += 1}
          .task(id:state.proWorkspaceGeneration.uuidString+"-\(state.proUsageRevision)-\(range.start)-\(range.end)-\(revision)") {

@@ -41,6 +41,8 @@ struct OnboardingView: View {
     @WelcomeState private var endTimeText: String
     @WelcomeState private var query = ""
     @WelcomeState private var failed = false
+    @WelcomeState private var syncIssue = false
+    @WelcomeState private var selectingWorkspace = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,6 +59,10 @@ struct OnboardingView: View {
     }
 
     private var step: WelcomeStep { draft.step }
+    private var syncPending:Bool {
+        state.accountSyncEnabled && state.accountSyncLastSync == nil &&
+        state.accountSyncStatus == .syncing
+    }
     private var stepCount: String { "\(step.rawValue + 1) / \(WelcomeStep.allCases.count)" }
 
     var body: some View {
@@ -93,7 +99,9 @@ struct OnboardingView: View {
                                 .font(.system(size: 14)).foregroundStyle(palette.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             switch step {
-                            case .tour: tour(wide:wide)
+                            case .tour:
+                                if state.account.isCloud && state.account.session != nil { storageChoice }
+                                tour(wide:wide)
                             case .interests: interests
                             case .routine: routine
                             case .goal: goal
@@ -104,8 +112,20 @@ struct OnboardingView: View {
                         }.padding(4).frame(maxWidth: .infinity, alignment: .leading)
                             .frame(minHeight: wide ? max(0, area.size.height - 204) : 0, alignment: .leading)
                     }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).id(step)
+                        .transition(.opacity.combined(with:.offset(y:reduceMotion ? 0:6)))
                 }.frame(maxHeight: .infinity)
-                if failed { Text(state.text("welcomeError")).foregroundStyle(palette.error) }
+                if failed {
+                    if draft.baseline != WelcomeSetupBaseline(day:state.day) {
+                        HStack(spacing:8) {
+                            Text(state.language=="ru" ? "Настройки аккаунта изменились. Обнови черновик, чтобы не перезаписать их." :
+                                 "Account settings changed. Refresh the draft to avoid overwriting them.")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                            Spacer(minLength:0)
+                            Button(state.language=="ru" ? "Обновить":"Refresh"){resetDraft()}
+                                .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28))
+                        }
+                    } else {Text(state.text("welcomeError")).foregroundStyle(palette.error)}
+                }
                 HStack(spacing: 10) {
                     if step != .tour {
                         Button {
@@ -124,6 +144,7 @@ struct OnboardingView: View {
                             if previous == .routine { endTimeText = plannedTime(draft.endMinutes) }
                             query = ""
                         }.buttonStyle(.plain).foregroundStyle(palette.secondary)
+                            .disabled(step == .tour && syncPending)
                     }
                     Button(state.text(step == .preview ? "welcomeFinish" : "next")) {
                         if step == .preview {
@@ -138,19 +159,78 @@ struct OnboardingView: View {
                         }
                     }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, minimumHeight: 42, rounded: true))
                         .keyboardShortcut(.defaultAction)
-                        .disabled((step == .goal && draft.goalTitle.isEmpty) || (step == .routine && planMinute(endTimeText) == nil))
+                        .disabled((step == .tour && syncPending) || (step == .goal && draft.goalTitle.isEmpty) || (step == .routine && planMinute(endTimeText) == nil))
                 }
             }.padding(inset)
+            .animation(reduceMotion ? nil : .focuselle(0.20),value:step)
         }
         .onChange(of:state.proWorkspaceGeneration) { _, value in
             openedWorkspace=value
-            draft=WelcomeDraft(day:state.day)
-            endTimeText=plannedTime(draft.endMinutes)
-            query="";failed=false
+            resetDraft()
         }
+        .onChange(of:state.accountSyncStatus){_,status in
+            if status == .synced && step == .tour {resetDraft()}
+        }
+        .confirmationDialog(state.text("profileSyncSetupTitle"),isPresented:$selectingWorkspace,titleVisibility:.visible) {
+            Button(state.text("profileSyncAccountOnly")) {syncIssue = !state.enableAccountSync(importExisting:false)}
+            Button(state.text("profileSyncImport")) {syncIssue = !state.enableAccountSync(importExisting:true)}
+            Button(state.text("cancel"),role:.cancel){}
+        }message:{Text(state.text("profileSyncSetupMessage"))}
         .frame(maxWidth: 860, maxHeight: 620)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background).foregroundStyle(palette.ink).tint(palette.accent)
+    }
+
+    private func resetDraft() {
+        draft=WelcomeDraft(day:state.day)
+        endTimeText=plannedTime(draft.endMinutes)
+        query="";failed=false
+    }
+
+    /// Logging in and choosing what is stored in the account are separate.
+    /// Surface that choice before a returning user creates any new guest data.
+    private var storageChoice:some View {
+        let ru=state.language=="ru"
+        return VStack(alignment:.leading,spacing:9) {
+            HStack(spacing:8) {
+                Image(systemName:state.accountSyncEnabled ? "checkmark.icloud":"icloud")
+                    .font(.system(size:17,weight:.medium))
+                Text(state.accountSyncEnabled ? (syncPending ? (ru ? "Подключаем данные аккаунта":"Connecting your account") :
+                        (ru ? "Пространство аккаунта":"Account workspace")) :
+                        (ru ? "Сохранять в аккаунте?":"Save to your account?"))
+                    .font(.system(size:15,weight:.semibold))
+                Spacer(minLength:4)
+                if syncPending {ProgressView().controlSize(.small)}
+            }
+            if state.accountSyncEnabled {
+                Text(syncPending ? (ru ? "Загружаем твои цели и расписание, прежде чем начать.":"Loading your goals and schedule before you start.") :
+                        (ru ? "Новые цели, занятия и история будут сохраняться в этом аккаунте.":"New goals, activities and history will be saved in this account."))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                if state.accountSyncStatus == .offline || state.accountSyncStatus == .unavailable || state.accountSyncStatus == .conflict {
+                    Text(ru ? "Пока не удалось получить все данные. Проверь статус синхронизации в профиле." :
+                           "Not all account data has loaded yet. Check sync status in your profile.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                if state.day.configured && !syncPending {
+                    Button(ru ? "Перейти к расписанию":"Go to my calendar"){
+                        state.closeOnboarding();state.openPlanner()
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+                }
+            } else {
+                Text(ru ? "Сейчас цели и расписание сохраняются только на этом Mac. Подключи аккаунт до создания новых данных или продолжи локально." :
+                       "Goals and calendar currently stay on this Mac. Connect your account before creating new data, or continue locally.")
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                Button(ru ? "Подключить синхронизацию":"Connect sync"){selectingWorkspace=true}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+                    .disabled(state.account.busy || state.account.offline)
+                    .accessibilityIdentifier("welcome.connectSync")
+                if state.account.offline || syncIssue {
+                    Text(ru ? "Не удалось подключиться. Можно продолжить локально и подключить аккаунт позже в профиле." :
+                           "Connection unavailable. Continue locally and connect later from your profile.")
+                        .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+        }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:14)
     }
 
     private func emblem(size: CGFloat) -> some View {
@@ -230,7 +310,7 @@ struct OnboardingView: View {
     private var goal: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField(state.text("welcomeGoalName"), text: $draft.goal.title)
-                .textFieldStyle(.roundedBorder).controlSize(.large)
+                .proField(palette).accessibilityLabel(state.text("welcomeGoalName"))
             Text(state.text("welcomeDaily")).font(.headline)
             HStack {
                 ForEach([10, 15, 30, 60], id: \.self) { minutes in
@@ -252,7 +332,7 @@ struct OnboardingView: View {
             (query.isEmpty || state.title($0).localizedStandardContains(query))
         })
         return VStack(alignment: .leading, spacing: 8) {
-            TextField(state.text("search"), text: $query).textFieldStyle(.roundedBorder).controlSize(.large)
+            WorkspaceSearchField(title:state.text("search"),query:$query,palette:palette)
             if options.isEmpty { Text(state.text("welcomeNoResults")) }
             LazyVStack(spacing: 4) {
                 ForEach(options) { item in
@@ -313,11 +393,13 @@ struct OnboardingView: View {
                     }
                     if !existing.contains(item.id) {
                         Toggle(state.text("desktopPlannerAddToday"), isOn: membership(item.id, in: $draft.planned))
+                            .toggleStyle(ProToggleStyle(palette:palette))
                     }
                     if !draft.goalTitle.isEmpty && state.day.goalAssignments?[item.id] == nil {
                         Toggle(state.text("welcomeLink") + " «" + draft.goalTitle + "»", isOn: membership(item.id, in: $draft.linked))
+                            .toggleStyle(ProToggleStyle(palette:palette))
                     }
-                }.toggleStyle(.checkbox)
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(14).workspacePanel(palette, radius: 16)
     }

@@ -28,7 +28,18 @@ enum WelcomeStep: Int, CaseIterable {
     }
 }
 
+/// Only fields the onboarding actually replaces belong to this guard.
+struct WelcomeSetupBaseline:Equatable {
+    let interests:Set<String>
+    let endMinutes:Int
+    let window:Int
+    let habits:[String]
+    init(day:DayBook) {
+        interests=day.interests;endMinutes=day.dayEndMinutes;window=day.window;habits=day.habitIDs ?? []
+    }
+}
 struct WelcomeDraft {
+    let baseline:WelcomeSetupBaseline
     var step: WelcomeStep = .tour
     var interests: Set<String>
     var endMinutes: Int
@@ -39,6 +50,7 @@ struct WelcomeDraft {
     var linked: Set<String> = []
 
     init(day: DayBook) {
+        baseline=WelcomeSetupBaseline(day:day)
         interests = day.interests
         endMinutes = day.dayEndMinutes
         window = day.window
@@ -85,7 +97,8 @@ extension AppState {
     @discardableResult
     func finishOnboarding(_ draft: WelcomeDraft, now: Date = .now,workspace:UUID?=nil) -> Bool {
         let generation=workspace ?? proWorkspaceGeneration
-        guard storageReady, !dayError, draft.step == .preview,generation==proWorkspaceGeneration else { return false }
+        guard storageReady,!dayError,draft.step == .preview,generation==proWorkspaceGeneration,
+              draft.baseline==WelcomeSetupBaseline(day:day) else{return false}
         var book = day
         book.interests = draft.interests
         book.dayEndMinutes = draft.endMinutes

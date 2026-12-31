@@ -463,12 +463,23 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func rememberProUsageRule(bundleID:String,goalID:String,workspace:UUID)->Bool {
-        guard hasPro,workspace==proWorkspaceGeneration,storageReady,
+        guard hasPro,workspace==proWorkspaceGeneration,storageReady,!hasOpenInterval,day.active==nil,
               !ActivityLedger.ignoredAppIDs.contains(bundleID),!activity.ledger.excluded.contains(bundleID),
               let row=goals.first(where:{$0.id==goalID}),
               !goals.contains(where:{$0.id != goalID && $0.applicationIDs.contains(bundleID)}) else{return false}
         guard !row.applicationIDs.contains(bundleID) else{return true}
         var goal=row;goal.applicationIDs.insert(bundleID)
+        return saveGoal(goal)
+    }
+
+    /// Revoke a future automatic mapping without altering any credited time.
+    /// The caller's account and selected goal must still match at confirmation.
+    @discardableResult
+    func removeProUsageRule(bundleID:String,goalID:String,workspace:UUID)->Bool {
+        guard hasPro,workspace==proWorkspaceGeneration,storageReady,
+              !hasOpenInterval,day.active==nil,
+              var goal=goals.first(where:{$0.id==goalID && $0.applicationIDs.contains(bundleID)}) else{return false}
+        goal.applicationIDs.remove(bundleID)
         return saveGoal(goal)
     }
 

@@ -102,6 +102,16 @@ import SwiftUI
         precondition(state.proTimeReview(on:now,now:now)?.groups.first{$0.id==premiere}==nil)
         precondition(state.rememberProUsageRule(bundleID:chrome,goalID:english.id,workspace:scope))
         precondition(!state.rememberProUsageRule(bundleID:chrome,goalID:goal.id,workspace:scope))
+        let creditedHistory=try SyncCodec.encode(state.day.history)
+        precondition(!state.removeProUsageRule(bundleID:chrome,goalID:english.id,workspace:UUID()))
+        precondition(!state.removeProUsageRule(bundleID:chrome,goalID:goal.id,workspace:scope))
+        precondition(state.removeProUsageRule(bundleID:chrome,goalID:english.id,workspace:scope))
+        precondition(!state.goals.first(where:{$0.id==english.id})!.applicationIDs.contains(chrome))
+        let afterUnlink=try SyncCodec.encode(state.day.history)
+        precondition(afterUnlink==creditedHistory)
+        precondition(state.rememberProUsageRule(bundleID:chrome,goalID:english.id,workspace:scope))
+        try await renderRules(state,output)
+        print("PASS automatic goal link removal checks ownership and keeps history")
         tracker.setTrackingEnabled(true)
         precondition(state.setProUsageCapture(true) && state.proUsageRecording)
         let beforeCapture=state.proTimeReview(on:Date())!.capturedSeconds
@@ -165,6 +175,25 @@ import SwiftUI
         print("PASS native distraction row, explicit classification, account-gated protection without tracking or strict activation")
     }
 
+    static func renderRules(_ state:AppState,_ output:URL) async throws {
+        for dark in [false,true] {
+            let size=CGSize(width:440,height:460)
+            let palette=FocusPalette(phase:.focus,dark:dark,style:state.visualStyle)
+            let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+            let host=NSHostingView(rootView:ProUsageRulesPanel(state:state,palette:palette)
+                .environment(\.colorScheme,dark ? .dark:.light).frame(width:size.width,height:size.height)
+                .background(palette.panel))
+            window.contentView=host;window.orderFront(nil)
+            try await Task.sleep(for:.milliseconds(450))
+            host.layoutSubtreeIfNeeded()
+            guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:image)
+            try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("auto-rules-"+(dark ? "dark":"light")+".png"))
+            window.orderOut(nil)
+        }
+    }
+
     static func render(_ state:AppState,_ output:URL) async throws {
         for dark in [false,true] {
             let size=CGSize(width:1020,height:940)
@@ -183,7 +212,7 @@ import SwiftUI
                 let end=Calendar.current.date(byAdding:.day,value:1,to:review.day)!
                 let fraction=selected.timeIntervalSince(review.day)/end.timeIntervalSince(review.day)
                 let historyCount=state.day.history.count
-                PlanNavigationTests.click(window,at:NSPoint(x:104+868*fraction,y:346))
+                PlanNavigationTests.click(window,at:NSPoint(x:104+868*fraction,y:333))
                 try await Task.sleep(for:.milliseconds(500))
                 host.layoutSubtreeIfNeeded()
                 guard let detail=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
@@ -194,7 +223,7 @@ import SwiftUI
                 print("PASS selected timeline instant without recording or changing data")
             }
             if dark {
-                PlanNavigationTests.click(window,at:NSPoint(x:904,y:127))
+                PlanNavigationTests.click(window,at:NSPoint(x:904,y:111))
                 try await Task.sleep(for:.milliseconds(500))
                 precondition(state.day.history.contains{$0.item.id.hasPrefix("pro-reviewed-")},"Native log button must create a regular history entry")
                 host.layoutSubtreeIfNeeded()
