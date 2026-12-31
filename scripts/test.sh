@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 ./scripts/test-accounts.sh
 ./scripts/test-calendar-reminders.sh
 ./scripts/test-pro.sh
+./scripts/test-workspace-modal.sh
+./scripts/test-workspace-dialog-router.sh
 mkdir -p .build/module-cache
 xcrun swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/DistractionAdvisor.swift Focuselle/Models/ActivityLedger.swift \
