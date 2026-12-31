@@ -473,6 +473,65 @@
         }
       }
     },
+    "calendarUntimedHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавь занятие сейчас, а время назначь позже."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add an activity now and set a time later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今は活動を追加し、時刻は後で設定できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在添加活动，稍后再安排时间。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금 활동을 추가하고 시간은 나중에 지정하세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge jetzt eine Aktivität hinzu und lege die Uhrzeit später fest."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoute une activité maintenant et fixe son horaire plus tard."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade una actividad ahora y elige su horario más tarde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione uma atividade agora e defina o horário depois."
+          }
+        }
+      }
+    },
     "calendarAddUntimed": {
       "extractionState": "manual",
       "localizations": {

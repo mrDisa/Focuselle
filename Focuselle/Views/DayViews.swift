@@ -1187,6 +1187,7 @@ struct CalendarQuickEditor: View {
     @ObservedObject var state:AppState
     let date:Date
     let initialMinute:Int
+    let untimed:Bool
     let palette:FocusPalette
     let onSave:(ActivityPlan)->Void
     @Environment(\.dismiss) private var dismiss
@@ -1197,10 +1198,12 @@ struct CalendarQuickEditor: View {
     @DayState private var endText:String
     @DayState private var timeChanged=false
     @DayState private var failed=false
+    @DayState private var saving=false
+    @DayState private var untimedMinutes="25"
     @DayState private var openedWorkspace:UUID
 
-    init(state:AppState,date:Date,initialMinute:Int,palette:FocusPalette,initialTitle:String="",onSave:@escaping(ActivityPlan)->Void) {
-        self.state=state;self.date=date;self.initialMinute=initialMinute;self.palette=palette;self.onSave=onSave
+    init(state:AppState,date:Date,initialMinute:Int,palette:FocusPalette,initialTitle:String="",untimed:Bool=false,onSave:@escaping(ActivityPlan)->Void) {
+        self.state=state;self.date=date;self.initialMinute=initialMinute;self.untimed=untimed;self.palette=palette;self.onSave=onSave
         _openedWorkspace=DayState(initialValue:state.proWorkspaceGeneration)
         _title=DayState(initialValue:initialTitle)
         _startText=DayState(initialValue:plannedTime(initialMinute))
@@ -1210,16 +1213,20 @@ struct CalendarQuickEditor: View {
 
     private var start:Int?{planMinute(startText)}
     private var end:Int?{CalendarQuickPlan.endMinute(endText)}
-    private var duration:Int{if let a=start,let b=end,b>a{return b-a};return 0}
+    private var duration:Int{if untimed{return Int(untimedMinutes) ?? 0};if let a=start,let b=end,b>a{return b-a};return 0}
     private var suggestions:[Pastime]{CalendarQuickPlan.suggestions(query:title,items:state.pastimes,book:state.day,date:date,now:Date(),title:state.title)}
     private var matchesExisting:Bool {suggestions.contains{CalendarQuickPlan.canonical(state.title($0))==CalendarQuickPlan.canonical(title)}}
     private var validTitle:Bool{!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     private var pastTime:Bool {
         guard let earliest=PlannerCalendarGeometry.earliestManualMinute(date:date,now:Date()) else{return true}
-        return start.map{$0<earliest} ?? false
+        return !untimed && (start.map{$0<earliest} ?? false)
     }
     private var canSave:Bool {
-        guard openedWorkspace==state.proWorkspaceGeneration,!state.dayError,let a=start,let b=end,validTitle,!pastTime else{return false}
+        guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError,validTitle,!pastTime else{return false}
+        if untimed {
+            return CalendarQuickPlan.canMakeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+        }
+        guard let a=start,let b=end else{return false}
         return CalendarQuickPlan.canMake(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
     }
     var body:some View {
@@ -1231,6 +1238,11 @@ struct CalendarQuickEditor: View {
                 Spacer(minLength:0)
                 Button {dismiss()} label:{Image(systemName:"xmark").font(.system(size:12,weight:.semibold)).frame(width:24,height:24)}
                     .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.text("cancel"))
+            }
+            if untimed {
+                Text(state.text("calendarAddUntimed")).font(.system(size:16,weight:.semibold))
+                Text(state.text("calendarUntimedHint")).font(.callout).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
             }
             TextField(state.text("plannerQuickTitle"),text:Binding(get:{title},set:{ value in
                 title=value;failed=false
@@ -1258,10 +1270,21 @@ struct CalendarQuickEditor: View {
                     }
                 }
             }
-            HStack(alignment:.center,spacing:8) {
-                timeField(state.text("desktopPlannerStart"),value:$startText,isEnd:false)
-                Image(systemName:"arrow.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary).padding(.top,18)
-                timeField(state.text("plannerQuickEnd"),value:$endText,isEnd:true)
+            if untimed {
+                HStack {
+                    Text(state.text("desktopMVPPlannedMinutes")).font(.callout.weight(.medium))
+                    Spacer()
+                    TextField(state.text("minute"),text:$untimedMinutes).textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing).monospacedDigit().frame(width:74)
+                        .onChange(of:untimedMinutes) {_,_ in failed=false}
+                    Text(state.text("minute")).foregroundStyle(palette.secondary)
+                }
+            } else {
+                HStack(alignment:.center,spacing:8) {
+                    timeField(state.text("desktopPlannerStart"),value:$startText,isEnd:false)
+                    Image(systemName:"arrow.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary).padding(.top,18)
+                    timeField(state.text("plannerQuickEnd"),value:$endText,isEnd:true)
+                }
             }
             HStack(spacing:5) {
                 ForEach([15,30,45,60],id:\.self) { mins in
@@ -1271,17 +1294,19 @@ struct CalendarQuickEditor: View {
                             .foregroundStyle(duration==mins ? palette.buttonInk:palette.secondary)
                             .background(duration==mins ? palette.accent:palette.elevated,in:Capsule()).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    .disabled(start.map{$0+mins>1440} ?? true)
+                    .disabled(!untimed && (start.map{$0+mins>1440} ?? true))
                 }
                 Spacer(minLength:0)
             }
-            if openedWorkspace != state.proWorkspaceGeneration {
+            if saving {
+                EmptyView()
+            } else if openedWorkspace != state.proWorkspaceGeneration {
                 Text(state.text("daySlotChanged")).font(.caption).foregroundStyle(palette.secondary)
             } else if pastTime {
                 Text(state.text("plannerCalendarPastTime")).font(.caption).foregroundStyle(palette.secondary)
                     .fixedSize(horizontal:false,vertical:true)
             } else if validTitle && !canSave {
-                Text(duration==0 ? state.text("plannerQuickInvalidRange"):state.text("plannerCalendarMoveConflict"))
+                Text(!(1...1440).contains(duration) ? state.text(untimed ? "desktopGoalTimeInvalid":"plannerQuickInvalidRange"):state.text("plannerCalendarMoveConflict"))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             } else if failed {
                 Text(state.text("plannerCalendarMoveConflict")).font(.caption).foregroundStyle(palette.secondary)
@@ -1294,7 +1319,7 @@ struct CalendarQuickEditor: View {
                 Text(duration>0 ? state.actualActivityTime(Double(duration*60)):"").font(.callout).foregroundStyle(palette.secondary)
                 Spacer(minLength:4)
                 Button(state.text("cancel")){dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).keyboardShortcut(.cancelAction)
-                Button(state.text("saveItem"),action:save).buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+                Button(state.text(untimed ? "desktopPlannerConfirmAdd":"saveItem"),action:save).buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
                     .keyboardShortcut(.defaultAction).disabled(!canSave)
             }
         }.padding(16).frame(width:342).foregroundStyle(palette.ink).tint(palette.accent)
@@ -1322,12 +1347,14 @@ struct CalendarQuickEditor: View {
     }
 
     private func setDuration(_ mins:Int) {
-        if let start,start+mins<=1440 {endText=CalendarQuickPlan.displayTime(start+mins)}
+        if untimed {untimedMinutes=String(mins)}
+        else if let start,start+mins<=1440 {endText=CalendarQuickPlan.displayTime(start+mins)}
         failed=false
     }
     private func choose(_ item:Pastime) {
         title=state.title(item);selectedID=item.id;failed=false
-        if !timeChanged,let a=start {
+        if untimed && !timeChanged {untimedMinutes=String(item.minutes)}
+        else if !timeChanged,let a=start {
             let last=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:Date()).first{$0.contains(a)}?.upperBound ?? a
             let suggested=min(item.minutes,last-a)
             if suggested>0 {endText=CalendarQuickPlan.displayTime(a+suggested)}
@@ -1335,9 +1362,16 @@ struct CalendarQuickEditor: View {
         nameFocused=false
     }
     private func save() {
-        guard openedWorkspace==state.proWorkspaceGeneration,!state.dayError,let a=start,let b=end,
-              let result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title) else {failed=true;return}
-        guard state.commitCalendarEdit(result.book,workspace:openedWorkspace) else{failed=true;return}
+        guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError else {return}
+        let result:CalendarQuickPlan.Result?
+        if untimed {
+            result=CalendarQuickPlan.makeUntimed(name:title,selectedID:selectedID,duration:duration,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+        } else if let a=start,let b=end {
+            result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
+        } else {result=nil}
+        guard let result else{failed=true;return}
+        saving=true;failed=false
+        guard state.commitCalendarEdit(result.book,workspace:openedWorkspace) else{saving=false;failed=true;return}
         onSave(result.plan);dismiss()
     }
 }
@@ -1923,7 +1957,7 @@ struct ActivityPlannerView: View {
         }.animation(reduceMotion ? nil:.focuselle(0.18),value:calendarNotice?.id)
         .task(id:calendarNotice?.id) {
             guard let notice=calendarNotice else{return}
-            do {try await Task.sleep(for:.seconds(notice.undo == nil ? 2.8 : 10))} catch{return}
+            do {try await Task.sleep(for:.seconds(notice.undo == nil ? 2.8 : 4.7))} catch{return}
             if calendarNotice?.id==notice.id {calendarNotice=nil}
         }
         .onAppear {consumeCreateRequest()}
@@ -1932,8 +1966,14 @@ struct ActivityPlannerView: View {
         }
         .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         .sheet(isPresented:$addingPlan,onDismiss:{addingWithoutTime=false}) {
-            ActivityPlanEditor(state:state,date:state.plannerDate,listHeight:listHeight,
-                               scheduleFirst:!addingWithoutTime,startsUnscheduled:addingWithoutTime)
+            if addingWithoutTime {
+                CalendarQuickEditor(state:state,date:state.plannerDate,initialMinute:0,palette:palette,untimed:true) {plan in
+                    state.highlightedPlanID=plan.id
+                    addingPlan=false
+                }
+            } else {
+                ActivityPlanEditor(state:state,date:state.plannerDate,listHeight:listHeight,scheduleFirst:true)
+            }
         }
         .sheet(item: $slot) { choice in
             GapPicker(state: state, day: choice.day, range: choice.range, listHeight: listHeight) {
@@ -2035,14 +2075,31 @@ struct ActivityPlannerView: View {
                 if !agenda.past && agenda.remaining<0 {Image(systemName:"exclamationmark.circle").foregroundStyle(palette.secondary).help(state.text("dayOverloadHelp"))}
                 Spacer(minLength:0)
                 Button {showUnscheduled=true} label:{
-                    HStack(spacing:5) {Image(systemName:"tray");Text(state.text("desktopPlannerNoTime")).lineLimit(1);if !loose.isEmpty{Text(String(loose.count)).fontWeight(.semibold)}}
+                    HStack(spacing:6) {
+                        Image(systemName:"tray")
+                        Text(state.text("desktopPlannerNoTime")).lineLimit(1)
+                        if !loose.isEmpty {
+                            Text(String(loose.count)).font(.caption.weight(.semibold)).monospacedDigit()
+                                .padding(.horizontal,6).padding(.vertical,2).background(palette.selected,in:Capsule())
+                        }
+                        Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(palette.secondary)
+                    }
                         .font(.system(size:12,weight:.medium))
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28))
                  .popover(isPresented:$showUnscheduled){
                      ScrollView {
                          VStack(alignment:.leading,spacing:12) {
-                             if flexible.isEmpty {Text(state.text("desktopPlannerEmpty")).font(.callout).foregroundStyle(palette.secondary)}
-                             planGroup(loose,title:"desktopPlannerNoTime")
+                             Text(state.text("desktopPlannerNoTime")).font(.system(size:19,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                             Text(state.text("calendarUntimedHint")).font(.callout).foregroundStyle(palette.secondary)
+                                 .fixedSize(horizontal:false,vertical:true)
+                             if !loose.isEmpty {
+                                 VStack(spacing:4) {
+                                     ForEach(loose) {plan in
+                                         planRow(plan)
+                                         if plan.id != loose.last?.id {Divider()}
+                                     }
+                                 }
+                             }
                              planGroup(flexible.filter{!$0.isOpen},title:"reviewed")
                              Button(action:openWithoutTime) {
                                  Label(state.text("calendarAddUntimed"),systemImage:"plus")
@@ -2509,7 +2566,7 @@ struct ActivityPlannerView: View {
                     moving = plan
                 } label: {
                     ViewThatFits(in: .horizontal) {
-                        Text(state.text(plan.startMinute == nil ? "dayAssign" : "desktopJourneyMove")).fixedSize()
+                        Text(state.text(plan.startMinute == nil ? "desktopPlannerSetTime" : "desktopJourneyMove")).fixedSize()
                         Image(systemName: "calendar.badge.clock")
                     }
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
@@ -2628,6 +2685,7 @@ struct ActivityPlanEditor: View {
     @DayState private var schedulePrimed = false
     @DayState private var openedWorkspace:UUID
     @DayState private var commitFailed=false
+    @DayState private var saving=false
     @DayState private var date: Date
     @DayState private var hasTime: Bool
     @DayState private var time: String
@@ -2689,7 +2747,7 @@ struct ActivityPlanEditor: View {
             } else {
                 chooseActivity.transition(.opacity)
             }
-            if commitFailed || openedWorkspace != state.proWorkspaceGeneration {
+            if !saving && (commitFailed || openedWorkspace != state.proWorkspaceGeneration) {
                 Label(state.text("daySlotChanged"),systemImage:"exclamationmark.circle").font(.callout)
                     .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
@@ -2851,9 +2909,18 @@ struct ActivityPlanEditor: View {
             dateField
             if !moving { durationField }
             startField
-            if conflicts || !validTime {
+            if !saving && existing != plan && (conflicts || !validTime) {
                 Text(state.text(!validMinutes ? "desktopGoalTimeInvalid" : !validTime ? "desktopTimeInvalid" : pastTime ? "plannerCalendarPastTime":"desktopPlannerOverlap"))
                     .foregroundStyle(palette.error).fixedSize(horizontal: false, vertical: true)
+            }
+            if !moving, let existing, existing == plan, state.canLaunch(existing.item,from:existing), !saving {
+                Button {
+                    guard openedWorkspace==state.proWorkspaceGeneration, state.canLaunch(existing.item,from:existing) else {commitFailed=true;return}
+                    saving=true
+                    state.launch(existing.item,from:existing)
+                    if state.day.active?.planID==existing.id {dismiss()} else {saving=false;commitFailed=true}
+                } label: {Label(state.text("activityStartAction"),systemImage:"play.fill")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
             }
             Divider()
             ViewThatFits(in: .horizontal) {
@@ -2918,15 +2985,17 @@ struct ActivityPlanEditor: View {
                 .buttonStyle(WorkspaceActionStyle(palette: palette))
         }
         Button(state.text(moving && existing?.startMinute != nil ? "desktopJourneyMove" : existing == nil ? "desktopPlannerConfirmAdd" : "saveItem")) {
+            guard !saving else{return}
             let now = Date()
             guard state.day.canEditFuturePlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,now:now) else {commitFailed=true;return}
+            saving=true;commitFailed=false
             if state.saveCalendarPlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,workspace:openedWorkspace,now:now) {
                 state.plannerDate = date
                 state.highlightedPlanID = plan.id
                 dismiss()
                 if state.screen != .planner && !Calendar.current.isDateInToday(date) { state.openPlanner() }
-            } else {commitFailed=true}
-        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).keyboardShortcut(.defaultAction).disabled(conflicts || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
+            } else {saving=false;commitFailed=true}
+        }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).keyboardShortcut(.defaultAction).disabled(saving || conflicts || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
     }
 
     private func heading(_ title: String) -> some View {

@@ -173,9 +173,33 @@ import SwiftUI
             let palette=FocusPalette(phase:.focus,dark:dark)
             let editor=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:slot,palette:palette,initialTitle:"анг"){_ in}
             try await render(editor.background(palette.panel),size:CGSize(width:342,height:390),dark:dark,to:out.appendingPathComponent("calendar-quick-\(dark ? "dark":"light").png"))
-            let unscheduled=ActivityPlanEditor(state:state,date:tomorrow,item:study,startsUnscheduled:true)
-            try await render(unscheduled.background(palette.panel),size:CGSize(width:360,height:430),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
+            let unscheduled=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:0,palette:palette,initialTitle:"Подготовить материалы",untimed:true){_ in}
+            try await render(unscheduled.background(palette.panel),size:CGSize(width:342,height:310),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
         }
+        let fresh=CalendarQuickPlan.makeUntimed(name:"Проверка без времени",selectedID:nil,duration:25,date:tomorrow,book:book,items:all,now:Date(),title:state.title)!
+        precondition(fresh.plan.startMinute==nil && fresh.plan.item.minutes==25 && fresh.book.own.contains(fresh.plan.item))
+        let reused=CalendarQuickPlan.makeUntimed(name:study.name!,selectedID:study.id,duration:45,date:tomorrow,book:book,items:all,now:Date(),title:state.title)!
+        precondition(reused.plan.id==fromQueue.id && reused.book.plans(on:tomorrow).count==book.plans(on:tomorrow).count)
+        precondition(CalendarQuickPlan.makeUntimed(name:"Прошлое",selectedID:nil,duration:25,date:past,book:book,items:all,now:Date(),title:state.title)==nil)
+        precondition(!CalendarQuickPlan.canMakeUntimed(name:"Некорректно",selectedID:nil,duration:Int.max,date:tomorrow,book:book,items:all,now:Date(),title:state.title))
+        // Launch a real plan through the same AppState entry point as the calendar.
+        var liveBook=DayBook()
+        liveBook.dayEndMinutes=1440
+        let liveItem=item("fixture-active","Чтение",5,"learn")
+        liveBook.own=[liveItem]
+        let livePlan=ActivityPlan(item:liveItem,day:LocalDay.string(.now),startMinute:nil)
+        liveBook.activityPlans=[livePlan]
+        state.day=liveBook
+        state.screen = .planner
+        state.launch(liveItem,from:livePlan)
+        precondition(state.screen == .home && state.day.active?.planID==livePlan.id)
+        for dark in [false,true] {
+            let palette=FocusPalette(phase:.focus,dark:dark)
+            let todayView=TodayView(state:state,wide:false,contentHeight:680)
+                .padding(16).background(palette.background)
+            try await render(todayView,size:CGSize(width:480,height:680),dark:dark,to:out.appendingPathComponent("today-running-\(dark ? "dark":"light").png"))
+        }
+        precondition(state.day.active?.planID==livePlan.id)
         print("PASS calendar modes, manual today future, elapsed rejection and beyond cutoff, auto time separator, move constraints, duplicate prevention, quick-create exact reuse, frequency matching, new activity, invalid time and overlap, light/dark/compact/quick editor rendering")
     }
     static func render<V:View>(_ content:V,size:CGSize,dark:Bool,to:URL) async throws {

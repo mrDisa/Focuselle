@@ -1223,21 +1223,37 @@ enum CalendarQuickPlan {
     /// cloning/mutating the entire day book or building a second history list.
     static func canMake(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
                         items:[Pastime],now:Date,title:(Pastime)->String)->Bool {
-        proposal(name:name,selectedID:selectedID,start:start,end:end,date:date,book:book,items:items,now:now,title:title) != nil
+        guard (0..<1440).contains(start),end>start,end<=1440 else{return false}
+        return proposal(name:name,selectedID:selectedID,start:start,duration:end-start,date:date,book:book,items:items,now:now,title:title) != nil
     }
 
     static func make(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
                      items:[Pastime],now:Date,title:(Pastime)->String)->Result? {
-        guard let draft=proposal(name:name,selectedID:selectedID,start:start,end:end,date:date,book:book,items:items,now:now,title:title),
+        guard (0..<1440).contains(start),end>start,end<=1440 else{return nil}
+        guard let draft=proposal(name:name,selectedID:selectedID,start:start,duration:end-start,date:date,book:book,items:items,now:now,title:title),
               var result=book.editingPlan(draft.plan,replacing:draft.original,dayLimit:1440) else{return nil}
         if let item=draft.newItem {result.own.insert(item,at:0)}
         return .init(book:result,plan:draft.plan)
     }
 
-    private static func proposal(name:String,selectedID:String?,start:Int,end:Int,date:Date,book:DayBook,
+    static func canMakeUntimed(name:String,selectedID:String?,duration:Int,date:Date,book:DayBook,
+                               items:[Pastime],now:Date,title:(Pastime)->String)->Bool {
+        proposal(name:name,selectedID:selectedID,start:nil,duration:duration,date:date,book:book,items:items,now:now,title:title) != nil
+    }
+
+    static func makeUntimed(name:String,selectedID:String?,duration:Int,date:Date,book:DayBook,
+                            items:[Pastime],now:Date,title:(Pastime)->String)->Result? {
+        guard let draft=proposal(name:name,selectedID:selectedID,start:nil,duration:duration,date:date,book:book,items:items,now:now,title:title),
+              var result=book.editingFuturePlan(draft.plan,replacing:draft.original,dayLimit:1440,now:now) else{return nil}
+        if let item=draft.newItem {result.own.insert(item,at:0)}
+        return .init(book:result,plan:draft.plan)
+    }
+
+    private static func proposal(name:String,selectedID:String?,start:Int?,duration:Int,date:Date,book:DayBook,
                                 items:[Pastime],now:Date,title:(Pastime)->String)->Proposal? {
         let trimmed=name.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !trimmed.isEmpty,trimmed.utf8.count<=1024,(0..<1440).contains(start),end>start,end<=1440 else{return nil}
+        guard !trimmed.isEmpty,trimmed.utf8.count<=1024,(1...1440).contains(duration),
+              start.map({ (0..<1440).contains($0) && duration<=1440-$0 }) ?? true else{return nil}
         let term=canonical(trimmed)
         let available=items.filter{!book.hidden.contains($0.id)}
         let match:Pastime?
@@ -1248,7 +1264,6 @@ enum CalendarQuickPlan {
             // ambiguous exact title needs the frequency/queue tie-breaker.
             match=exact.count<=1 ? exact.first:suggestions(query:trimmed,items:exact,book:book,date:date,now:now,title:title).first
         }
-        let duration=end-start
         var item=match ?? Pastime(id:UUID().uuidString,category:"work",minutes:duration,energy:1,resource:"none",name:trimmed)
         item.minutes=duration
         let original=book.plans(on:date).filter{$0.item.id==item.id && $0.startMinute==nil && $0.isOpen && book.active?.planID != $0.id}
