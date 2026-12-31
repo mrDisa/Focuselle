@@ -47,12 +47,7 @@ struct CalendarImportPanel: View {
     }
     private var panel: some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack {
-                Text(t("Импорт календаря","Import calendar")).font(.title2.weight(.semibold))
-                Spacer()
-                Button { close() } label:{Image(systemName:"xmark.circle.fill").font(.title3)}
-                    .buttonStyle(.plain).foregroundStyle(palette.secondary).accessibilityLabel(t("Закрыть","Close"))
-            }
+            WorkspaceModalHeader(title:t("Импорт календаря","Import calendar"),closeLabel:t("Закрыть","Close"),palette:palette,close:close)
             if let id = state.calendarImportAccount {
                 if completed, let preview {
                     success(preview)
@@ -80,9 +75,7 @@ struct CalendarImportPanel: View {
                 Button(t("Открыть профиль","Open profile")) {close();state.openAccountProfile()}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
             }
-            Spacer(minLength:0)
-        }.padding(18).foregroundStyle(palette.ink).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .workspacePanel(palette,radius:18)
+        }.padding(20).foregroundStyle(palette.ink).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .onChange(of:state.proWorkspaceGeneration) { _,_ in close() }
             .onChange(of:state.calendarImportAccount) { _,_ in close() }
             .onDisappear { token=UUID();job?.cancel() }
@@ -90,34 +83,51 @@ struct CalendarImportPanel: View {
     }
 
     private var setup:some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:16) {
-                Text(t("Перенеси планы из Google Calendar или Apple Calendar. Распакуй ZIP и выбери один файл .ics.",
-                       "Export Google Calendar or Apple Calendar. Unzip the archive and select one .ics file."))
-                Text(t("Сначала проверь даты","Choose your dates")).font(.headline)
-                DatePicker(t("С","From"),selection:$from,displayedComponents:.date).datePickerStyle(.field)
-                DatePicker(t("По","Through"),selection:$through,displayedComponents:.date).datePickerStyle(.field)
-                Text(t("До 366 дней · до 8 МБ · до 2 000 частей событий","Up to 366 days · 8 MB · 2,000 event segments"))
-                    .font(.caption).foregroundStyle(palette.secondary)
-                Button {
-                    #if CALENDAR_TRANSFER_TEST
-                    if let fixture { load(nil,fixture);return }
-                    #endif
-                    showPicker=true
-                } label: {Label(t("Выбрать файл .ics","Choose .ics file"),systemImage:"folder")}
-                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(loading)
-                if loading { Text(t("Читаем календарь…","Reading calendar…")) }
-                Text(state.accountCalendarSyncAvailable == true
-                    ? t("Файл обрабатывается на Mac. События будут синхронизированы с твоим аккаунтом. Участники, ссылки и места не переносятся.",
-                        "The file is processed on your Mac. Events will sync with your account. Attendees, links and locations are omitted.")
-                    : t("Файл обрабатывается на Mac. Пока доступность облачной синхронизации календаря не подтверждена, события сохраняются на этом Mac. Участники, ссылки и места не переносятся.",
-                        "The file is processed on your Mac. Events stay on this Mac until calendar sync is confirmed. Attendees, links and locations are omitted."))
-                    .font(.callout).foregroundStyle(palette.secondary)
-            }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-        }.disabled(loading)
-            .fileImporter(isPresented:$showPicker,allowedContentTypes:[UTType(filenameExtension:"ics") ?? .data]) { value in
-                if case .success(let url) = value {load(url,nil)}
-            }
+        VStack(alignment:.leading,spacing:16) {
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    Text(t("Перенеси расписание из Google Calendar или Apple Calendar. Выбери распакованный файл .ics.",
+                           "Bring your schedule from Google Calendar or Apple Calendar. Choose an unzipped .ics file."))
+                        .font(.system(size:14)).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(t("Период импорта","Import period")).font(.system(size:13,weight:.medium))
+                        VStack(spacing:0) {
+                            dateRow(t("С","From"),selection:$from)
+                            Divider().overlay(palette.border).padding(.horizontal,12)
+                            dateRow(t("По","Through"),selection:$through)
+                        }.background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
+                        Text(t("До 366 дней · 8 МБ · 2 000 частей событий","Up to 366 days · 8 MB · 2,000 event segments"))
+                            .font(.system(size:11)).foregroundStyle(palette.secondary)
+                    }
+                    Text(state.accountCalendarSyncAvailable == true
+                        ? t("События синхронизируются с аккаунтом. Участники, ссылки и места не переносятся.",
+                            "Events sync with your account. Attendees, links and locations are omitted.")
+                        : t("Файл обрабатывается на Mac. Пока облачная синхронизация не подтверждена, события сохраняются на этом Mac. Участники, ссылки и места не переносятся.",
+                            "Events stay on this Mac until calendar sync is confirmed. Attendees, links and locations are omitted."))
+                        .font(.system(size:12)).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+            }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).disabled(loading)
+            if loading { Text(t("Читаем календарь…","Reading calendar…")).font(.callout).foregroundStyle(palette.secondary) }
+            Button {
+                #if CALENDAR_TRANSFER_TEST
+                if let fixture { load(nil,fixture);return }
+                #endif
+                showPicker=true
+            } label: {
+                Label(t("Выбрать файл .ics","Choose .ics file"),systemImage:"folder").frame(maxWidth:.infinity)
+            }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:40)).disabled(loading)
+        }.fileImporter(isPresented:$showPicker,allowedContentTypes:[UTType(filenameExtension:"ics") ?? .data]) { value in
+            if case .success(let url) = value {load(url,nil)}
+        }
+    }
+
+    private func dateRow(_ title:String,selection:Binding<Date>)->some View {
+        HStack(spacing:12) {
+            Text(title).font(.system(size:14)).foregroundStyle(palette.secondary)
+            Spacer(minLength:8)
+            DatePicker(title,selection:selection,displayedComponents:.date).labelsHidden().datePickerStyle(.field)
+                .environment(\.locale,state.locale).tint(palette.accent)
+        }.padding(.horizontal,12).frame(minHeight:40)
     }
 
     private func load(_ url:URL?,_ fixture:Data?) {

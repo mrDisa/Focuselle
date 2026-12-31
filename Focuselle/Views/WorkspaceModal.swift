@@ -28,14 +28,14 @@ struct WorkspaceModalBackdrop<Content: View>: View {
                     .accessibilityHidden(true)
                 ZStack {
                     RoundedRectangle(cornerRadius:20)
-                        .fill(palette.background)
+                        .fill(palette.panel)
                         .contentShape(Rectangle())
                         .onTapGesture {}
                     content()
                 }
                 .frame(width:max(1,min(preferredWidth,geo.size.width-32)),
                        height:max(1,min(preferredHeight,geo.size.height-32)))
-                .background(palette.background,in:RoundedRectangle(cornerRadius:20))
+                .background(palette.panel,in:RoundedRectangle(cornerRadius:20))
                 .clipShape(RoundedRectangle(cornerRadius:20))
                 .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(palette.border,lineWidth:1).allowsHitTesting(false))
                 .shadow(color:.black.opacity(0.23),radius:20,y:6)
@@ -47,6 +47,24 @@ struct WorkspaceModalBackdrop<Content: View>: View {
             Button(cancelAction,role:.cancel) {}
             Button(discardAction,role:.destructive,action:close)
         } message:{Text(discardPrompt ?? "")}
+    }
+}
+
+/// The same quiet header and close control for all workspace panels.
+struct WorkspaceModalHeader: View {
+    let title: String
+    let closeLabel: String
+    let palette: FocusPalette
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 22, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.secondary).frame(width: 30, height: 30).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityLabel(closeLabel)
+        }.foregroundStyle(palette.ink)
     }
 }
 

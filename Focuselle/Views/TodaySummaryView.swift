@@ -8,6 +8,7 @@ struct TodaySummaryView: View {
     let now: Date
     let agenda: DayAgenda
     var onOpenCalendar:(()->Void)? = nil
+    var embedded = false
 
     private var ru: Bool { state.language == "ru" }
     private func duration(_ seconds: TimeInterval) -> String {
@@ -25,12 +26,30 @@ struct TodaySummaryView: View {
                                         activity: state.goalActivity, now: now)
             let next = agenda.current ?? agenda.upcoming.first ?? agenda.flexible.first
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(ru ? "Итоги дня" : "Day summary").font(.headline)
-                    Spacer()
+                if embedded {
                     if time.count > 0 {
-                        Text(ru ? "Готово \(time.completed) из \(time.count)" : "\(time.completed) of \(time.count) done")
-                            .font(.subheadline).foregroundStyle(palette.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(ru ? "Выполнено занятий" : "Activities completed").font(.system(size: 13)).foregroundStyle(palette.secondary)
+                                Spacer()
+                                Text("\(time.completed) / \(time.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
+                            }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(palette.elevated)
+                                    Capsule().fill(palette.accent).frame(width: geo.size.width * min(1, max(0, CGFloat(time.completed) / CGFloat(time.count))))
+                                }
+                            }.frame(height: 4).accessibilityHidden(true)
+                        }
+                    }
+                } else {
+                    HStack {
+                        Text(ru ? "Итоги дня" : "Day summary").font(.headline)
+                        Spacer()
+                        if time.count > 0 {
+                            Text(ru ? "Готово \(time.completed) из \(time.count)" : "\(time.completed) of \(time.count) done")
+                                .font(.subheadline).foregroundStyle(palette.secondary)
+                        }
                     }
                 }
                 if time.partial > 0 || time.skipped > 0 {
@@ -105,7 +124,9 @@ struct TodaySummaryView: View {
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.secondary)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
-            }.foregroundStyle(palette.ink).padding(18).workspacePanel(palette, radius: 18)
+            }.foregroundStyle(palette.ink).padding(embedded ? 0 : 18)
+                .background(embedded ? Color.clear : palette.panel, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(embedded || palette.isClassic ? .clear : palette.border).allowsHitTesting(false))
                 .sheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         }
     }
@@ -113,7 +134,7 @@ struct TodaySummaryView: View {
     private func metric(_ label: String, _ seconds: TimeInterval) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.caption).foregroundStyle(palette.secondary)
-            Text(duration(seconds)).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(duration(seconds)).font(.system(size: embedded ? 24 : 20, weight: embedded ? .medium : .semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
     }
@@ -128,14 +149,13 @@ struct TodaySummarySheet: View {
     var body:some View {
         TimelineView(.periodic(from:Date(),by:30)) { _ in
             let now=Date()
-            VStack(alignment:.trailing,spacing:10) {
-                Button {close()} label:{Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(palette.secondary)}
-                    .buttonStyle(.plain).accessibilityLabel(state.language=="ru" ? "Закрыть":"Close")
+            VStack(alignment:.leading,spacing:16) {
+                WorkspaceModalHeader(title:state.language=="ru" ? "Итоги дня":"Day summary",closeLabel:state.language=="ru" ? "Закрыть":"Close",palette:palette,close:close)
                 ScrollView {
-                    TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{close()})
-                }.scrollBounceBehavior(.basedOnSize)
-            }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
-                .background(palette.background).foregroundStyle(palette.ink)
+                    TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{close()},embedded:true)
+                }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+            }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                .foregroundStyle(palette.ink)
         }
     }
 }
