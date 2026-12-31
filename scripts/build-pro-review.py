@@ -20,7 +20,9 @@ spec.loader.exec_module(isolated)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tier", choices=("free","pro"), default="pro")
-tier = parser.parse_args().tier
+parser.add_argument("--screen", choices=("protection","weekly"), default="protection")
+args = parser.parse_args()
+tier = args.tier
 app_name = "Focuselle "+tier.capitalize()+" Review"
 root = repo/".build"/(tier+"-review-"+uuid.uuid4().hex)
 root.mkdir(parents=True)
@@ -239,26 +241,39 @@ private final class ProReviewRejectNetwork: URLProtocol {
         state.activity.setCategory(.distracting,for:"com.google.Chrome")
         // Synthetic exact foreground observations in the last completed week.
         // Match the fixture's 16:00 completed focus sessions; no real Mac history.
-        for offset in [1,2,4,5,7] {
+        var fixtureSpans:[ProUsageSpan]=[]
+        for offset in [1,2,4,7] {
             let day=cal.date(byAdding:.day,value:-offset,to:today)!
-            let start=cal.date(bySettingHour:16,minute:0,second:0,of:day)!
-            let focusEnd=start.addingTimeInterval(Double((25+(offset%3)*5)*60))
-            let interrupted=start.addingTimeInterval(Double((offset%3+3)*60))
-            try? state.seedProUsageFixture([
-                .init(bundleID:"com.google.Chrome",start:start,end:interrupted),
-                .init(bundleID:"com.Adobe.PremierePro",start:interrupted,end:focusEnd)
-            ])
+            let montageStart=cal.date(bySettingHour:9,minute:0,second:0,of:day)!
+            let montageEnd=montageStart.addingTimeInterval(Double((45+(offset%5)*5)*60))
+            let montageInterrupted=montageStart.addingTimeInterval(Double((offset%3+4)*60))
+            fixtureSpans += [
+                .init(bundleID:"com.google.Chrome",start:montageStart,end:montageInterrupted),
+                .init(bundleID:"com.Adobe.PremierePro",start:montageInterrupted,end:montageEnd)
+            ]
+            if offset%3 != 0 {
+                let start=cal.date(bySettingHour:16,minute:0,second:0,of:day)!
+                let focusEnd=start.addingTimeInterval(Double((25+(offset%3)*5)*60))
+                let interrupted=start.addingTimeInterval(Double((offset%3+3)*60))
+                fixtureSpans += [
+                    .init(bundleID:"com.google.Chrome",start:start,end:interrupted),
+                    .init(bundleID:"com.Adobe.PremierePro",start:interrupted,end:focusEnd)
+                ]
+            }
         }
         let now=Date(),m=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
         if m>250 {
             func at(_ minutes:Int)->Date{today.addingTimeInterval(Double(minutes*60))}
-            try? state.seedProUsageFixture([
+            fixtureSpans += [
                 .init(bundleID:"com.Adobe.PremierePro",start:at(m-230),end:at(m-185)),
                 .init(bundleID:"com.google.Chrome",start:at(m-180),end:at(m-155)),
                 .init(bundleID:"com.Adobe.PremierePro",start:at(m-150),end:at(m-130)),
                 .init(bundleID:"com.Adobe.PremierePro",start:at(m-90),end:at(m-60))
-            ])
+            ]
         }
+        // The store accepts observations chronologically. One batch preserves
+        // all demo days rather than silently dropping older fixture entries.
+        try? state.seedProUsageFixture(fixtureSpans)
     }
     state.screen = .activity
     state.progressSection = .goals
@@ -385,6 +400,13 @@ private final class ProReviewRejectNetwork: URLProtocol {
         state.selectReportPeriod(.sevenDays)
     }
     state.plannerDate=Date()
+    if isProReview && REVIEW_WEEKLY {
+        state.workspaceModal=nil
+        state.screen = .activity;state.progressSection = .analysis
+        if let week=ProWeeklyPeriod.range() {state.selectReportRange(start:week.start,end:week.end)}
+        state.activity.pause()
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-weekly-review.png"))
+    }
     if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
@@ -549,7 +571,7 @@ private func widthSafe(_ width:CGFloat)->CGFloat {width-45}
     }
     window.orderOut(nil)
 }
-""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false")
+""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false")
 entry=root/"FocuselleApp.swift"
 entry.write_text(source)
 sources=sorted(str(p) for p in (repo/"Focuselle").rglob("*.swift") if p!=repo/"Focuselle/App/FocuselleApp.swift")
