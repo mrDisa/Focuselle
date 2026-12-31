@@ -11,6 +11,14 @@ import Foundation
         let item=Pastime(id:"calendar-fixture",category:"work",minutes:30,energy:1,resource:"none",name:"Study",detail:nil)
         let original=ActivityPlan(item:item,day:day,startMinute:600)
         var baseBook=DayBook();baseBook.own=[item];baseBook.activityPlans=[original]
+        let repeatedBase=ActivityPlan(id:"fixture-repeat",item:item,day:tomorrow,startMinute:800)
+        let repeatPending=CalendarRecurrence.prepare(base:repeatedBase,expected:nil,cadence:.weekly,count:4,book:baseBook,now:now)!
+        let repeated=CalendarRecurrence.apply(repeatPending,book:baseBook,now:now)!
+        let syncedRepeat=try DayCloudCodec.snapshot(repeated)
+        let repeatRestored=try DayCloudCodec.apply(syncedRepeat,to:DayBook())
+        precondition(Set(repeatRestored.scheduledPlans.map(\.id))==Set(repeated.scheduledPlans.map(\.id)))
+        precondition(repeatRestored.history.isEmpty && repeatRestored.scheduledPlans.count==5)
+        print("PASS repeated Free plans use ordinary interoperable synced rows")
         let base=try revisioned(DayCloudCodec.snapshot(baseBook),revision:1)
         var a=baseBook,b=baseBook
         var moved=original;moved.startMinute=720

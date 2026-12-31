@@ -1326,3 +1326,58 @@ enum PlanWheelMotion {
         return base+CGFloat(delta>count/2 ? delta-count:delta)
     }
 }
+
+/// Bounded Free calendar recurrence. These are ordinary independent plans,
+/// so older clients and account sync require no schema change.
+enum CalendarRecurrence {
+    enum Cadence:Int,CaseIterable { case daily=1, weekly=7 }
+    struct Skipped:Equatable { let day:String; let duplicate:Bool }
+    struct Preview:Equatable {
+        let added:[ActivityPlan]
+        let skipped:[Skipped]
+    }
+    struct Pending {
+        let base:ActivityPlan
+        let expected:ActivityPlan?
+        let own:Pastime?
+        let cadence:Cadence
+        let count:Int
+        let limit:Int?
+        let preview:Preview
+    }
+    static func prepare(base:ActivityPlan,expected:ActivityPlan?,own:Pastime?=nil,cadence:Cadence,count:Int,
+                        limit:Int?=nil,book:DayBook,now:Date)->Pending? {
+        guard let result=build(base:base,expected:expected,own:own,cadence:cadence,count:count,limit:limit,book:book,now:now) else{return nil}
+        return .init(base:base,expected:expected,own:own,cadence:cadence,count:count,limit:limit,preview:result.1)
+    }
+    static func apply(_ pending:Pending,book:DayBook,now:Date)->DayBook? {
+        guard let (next,preview)=build(base:pending.base,expected:pending.expected,own:pending.own,cadence:pending.cadence,count:pending.count,limit:pending.limit,book:book,now:now),
+              preview==pending.preview else{return nil}
+        return next
+    }
+    private static func build(base:ActivityPlan,expected:ActivityPlan?,own:Pastime?,cadence:Cadence,count:Int,limit:Int?,book:DayBook,now:Date)->(DayBook,Preview)? {
+        guard (2...12).contains(count),let first=LocalDay.date(base.day),
+              var next=book.editingFuturePlan(base,replacing:expected,dayLimit:limit,now:now) else{return nil}
+        if let own {
+            guard own.id==base.item.id,!next.own.contains(where:{$0.id==own.id}) else{return nil}
+            next.own.insert(own,at:0)
+        }
+        var added=[base],skipped=[Skipped]()
+        let cal=Calendar.current
+        for offset in 1..<count {
+            guard let date=cal.date(byAdding:.day,value:offset*cadence.rawValue,to:first) else{return nil}
+            let day=LocalDay.string(date)
+            // Existing copies, including completed plans, are not recreated.
+            let id=base.id+"-r-"+day
+            let candidate=ActivityPlan(id:id,item:base.item,day:day,startMinute:base.startMinute)
+            let duplicate=next.scheduledPlans.contains{p in
+                p.id==id || (!p.isCalendarMarker && p.day==day && p.item.id==base.item.id && p.startMinute==base.startMinute)
+            }
+            if duplicate { skipped.append(.init(day:day,duplicate:true));continue }
+            if let edited=next.editingFuturePlan(candidate,replacing:nil,dayLimit:limit,now:now){
+                next=edited;added.append(candidate)
+            }else{skipped.append(.init(day:day,duplicate:false))}
+        }
+        return (next,.init(added:added,skipped:skipped))
+    }
+}

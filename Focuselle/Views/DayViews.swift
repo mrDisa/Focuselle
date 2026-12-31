@@ -1191,6 +1191,40 @@ struct GapPicker: View {
     }
 }
 
+private struct CalendarRepeatFields: View {
+    let state:AppState
+    let palette:FocusPalette
+    @Binding var count:Int
+    @Binding var cadre:CalendarRecurrence.Cadence
+    private func local(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
+    var body:some View {
+        VStack(alignment:.leading,spacing:6){
+            Picker(local("Повтор","Repeat"),selection:$count){
+                Text(local("Без повтора","No repeat")).tag(1)
+                ForEach([2,4,8,12],id:\.self){n in
+                    Text(local("\(n) занятий","\(n) activities")).tag(n)
+                }
+            }.pickerStyle(.menu).accessibilityIdentifier("calendar.repeat.count")
+            if count>1 {
+                Picker(local("Частота","Frequency"),selection:$cadre){
+                    Text(local("Каждый день","Every day")).tag(CalendarRecurrence.Cadence.daily)
+                    Text(local("Раз в неделю","Every week")).tag(CalendarRecurrence.Cadence.weekly)
+                }.pickerStyle(.segmented).accessibilityIdentifier("calendar.repeat.cadence")
+                Text(local("Создадим отдельные занятия; занятые даты и дубли пропустим после проверки.","Create individual activities; review busy dates and duplicates first."))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+        }
+    }
+}
+
+@MainActor private func repeatSummary(_ pending:CalendarRecurrence.Pending,state:AppState)->String {
+    let ru=state.language=="ru"
+    let preview=pending.preview
+    let added=preview.added.map(\.day).joined(separator:", ")
+    let skipped=preview.skipped.map{row in row.day+" · "+(row.duplicate ? (ru ? "уже есть":"already scheduled"):(ru ? "занято":"unavailable"))}.joined(separator:"\n")
+    return (ru ? "Будет добавлено: ":"Will add: ")+String(preview.added.count)+"\n"+added+(skipped.isEmpty ? "":"\n\n"+(ru ? "Пропустим:":"Skip:")+"\n"+skipped)
+}
+
 struct CalendarQuickEditor: View {
     @ObservedObject var state:AppState
     let date:Date
@@ -1209,6 +1243,9 @@ struct CalendarQuickEditor: View {
     @DayState private var saving=false
     @DayState private var untimedMinutes="25"
     @DayState private var openedWorkspace:UUID
+    @DayState private var repeatCount=1
+    @DayState private var repeatCadence=CalendarRecurrence.Cadence.weekly
+    @DayState private var repeatPending:CalendarRecurrence.Pending?
 
     init(state:AppState,date:Date,initialMinute:Int,palette:FocusPalette,initialTitle:String="",untimed:Bool=false,onSave:@escaping(ActivityPlan)->Void) {
         self.state=state;self.date=date;self.initialMinute=initialMinute;self.untimed=untimed;self.palette=palette;self.onSave=onSave
@@ -1306,6 +1343,7 @@ struct CalendarQuickEditor: View {
                 }
                 Spacer(minLength:0)
             }
+            CalendarRepeatFields(state:state,palette:palette,count:$repeatCount,cadre:$repeatCadence)
             if saving {
                 EmptyView()
             } else if openedWorkspace != state.proWorkspaceGeneration {
@@ -1332,7 +1370,11 @@ struct CalendarQuickEditor: View {
             }
         }.padding(16).frame(width:342).foregroundStyle(palette.ink).tint(palette.accent)
             .focusellePanelEntrance()
-            .onAppear {DispatchQueue.main.async{nameFocused=true}}
+             .onAppear {DispatchQueue.main.async{nameFocused=true}}
+            .alert(state.language=="ru" ? "Проверка повтора":"Review repeat",isPresented:Binding(get:{repeatPending != nil},set:{if !$0 {repeatPending=nil}}),presenting:repeatPending){pending in
+                Button(state.text("cancel"),role:.cancel){}
+                Button(state.language=="ru" ? "Добавить":"Add"){applyRepeat(pending)}
+            } message:{pending in Text(repeatSummary(pending,state:state))}
     }
 
     private func timeField(_ label:String,value:Binding<String>,isEnd:Bool)->some View {
@@ -1369,6 +1411,13 @@ struct CalendarQuickEditor: View {
         }
         nameFocused=false
     }
+    private func applyRepeat(_ pending:CalendarRecurrence.Pending) {
+        guard !saving, openedWorkspace==state.proWorkspaceGeneration,!state.dayError,
+              let next=CalendarRecurrence.apply(pending,book:state.day,now:Date()),
+              state.commitCalendarEdit(next,workspace:openedWorkspace) else {failed=true;return}
+        saving=true;repeatPending=nil
+        onSave(pending.base);dismiss()
+    }
     private func save() {
         guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError else {return}
         let result:CalendarQuickPlan.Result?
@@ -1378,6 +1427,13 @@ struct CalendarQuickEditor: View {
             result=CalendarQuickPlan.make(name:title,selectedID:selectedID,start:a,end:b,date:date,book:state.day,items:state.pastimes,now:Date(),title:state.title)
         } else {result=nil}
         guard let result else{failed=true;return}
+        if repeatCount>1 {
+            let expected=state.day.scheduledPlans.first{$0.id==result.plan.id}
+            let own=result.book.own.first{candidate in candidate.id==result.plan.item.id && !state.day.own.contains(where:{item in item.id==candidate.id})}
+            repeatPending=CalendarRecurrence.prepare(base:result.plan,expected:expected,own:own,cadence:repeatCadence,count:repeatCount,limit:1440,book:state.day,now:Date())
+            if repeatPending==nil {failed=true}
+            return
+        }
         saving=true;failed=false
         guard state.commitCalendarEdit(result.book,workspace:openedWorkspace) else{saving=false;failed=true;return}
         onSave(result.plan);dismiss()
@@ -2920,6 +2976,10 @@ struct ActivityPlanEditor: View {
     @DayState private var commitFailed=false
     @DayState private var saving=false
     @DayState private var reminderLead: CalendarReminderLead?
+    @DayState private var repeatCount=1
+    @DayState private var repeatCadence=CalendarRecurrence.Cadence.weekly
+    @DayState private var repeatPending:CalendarRecurrence.Pending?
+    @DayState private var newPlanID=UUID().uuidString
     @DayState private var date: Date
     @DayState private var hasTime: Bool
     @DayState private var time: String
@@ -2995,6 +3055,12 @@ struct ActivityPlanEditor: View {
             .onChange(of:hasTime){_,_ in draftChanged=true}
             .onChange(of:selected?.id){_,_ in draftChanged=true}
             .onChange(of:reminderLead){_,_ in draftChanged=true}
+            .onChange(of:repeatCount){_,_ in draftChanged=true}
+            .onChange(of:repeatCadence){_,_ in draftChanged=true}
+            .alert(state.language=="ru" ? "Проверка повтора":"Review repeat",isPresented:Binding(get:{repeatPending != nil},set:{if !$0 {repeatPending=nil}}),presenting:repeatPending){pending in
+                Button(state.text("cancel"),role:.cancel){}
+                Button(state.language=="ru" ? "Добавить":"Add"){applyRepeat(pending)}
+            } message:{pending in Text(repeatSummary(pending,state:state))}
             .animation(reduceMotion ? nil:.focuselle(0.22),value:showsCalendar)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
@@ -3152,6 +3218,7 @@ struct ActivityPlanEditor: View {
             dateField
             if !moving { durationField }
             startField
+            if existing==nil && !moving { CalendarRepeatFields(state:state,palette:palette,count:$repeatCount,cadre:$repeatCadence) }
             if hasTime { CalendarReminderOverridePicker(state: state, palette: palette, lead: $reminderLead) }
             if !saving && existing != plan && (conflicts || !validTime) {
                 Text(state.text(!validMinutes ? "desktopGoalTimeInvalid" : !validTime ? "desktopTimeInvalid" : pastTime ? "plannerCalendarPastTime":"desktopPlannerOverlap"))
@@ -3232,6 +3299,11 @@ struct ActivityPlanEditor: View {
             guard !saving else{return}
             let now = Date()
             guard state.day.canEditFuturePlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,now:now) else {commitFailed=true;return}
+            if existing==nil && repeatCount>1 {
+                repeatPending=CalendarRecurrence.prepare(base:plan,expected:nil,cadence:repeatCadence,count:repeatCount,limit:manualCalendar ? 1440:nil,book:state.day,now:now)
+                if repeatPending==nil {commitFailed=true}
+                return
+            }
             saving=true;commitFailed=false
             if state.saveCalendarPlan(plan,replacing:existing,dayLimit:manualCalendar ? 1440:nil,workspace:openedWorkspace,now:now) {
                 state.calendarReminders.setOverride(reminderLead, for: plan.id)
@@ -3241,6 +3313,16 @@ struct ActivityPlanEditor: View {
                 if state.screen != .planner && !Calendar.current.isDateInToday(date) { state.openPlanner() }
             } else {saving=false;commitFailed=true}
         }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).keyboardShortcut(.defaultAction).disabled(saving || conflicts || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
+    }
+
+    private func applyRepeat(_ pending:CalendarRecurrence.Pending) {
+        guard !saving,openedWorkspace==state.proWorkspaceGeneration,!state.dayError,
+              let next=CalendarRecurrence.apply(pending,book:state.day,now:Date()),
+              state.commitCalendarEdit(next,workspace:openedWorkspace) else {commitFailed=true;return}
+        saving=true;repeatPending=nil
+        for plan in pending.preview.added where plan.startMinute != nil {state.calendarReminders.setOverride(reminderLead,for:plan.id)}
+        state.plannerDate=date;state.highlightedPlanID=pending.base.id;dismiss()
+        if state.screen != .planner && !Calendar.current.isDateInToday(date) {state.openPlanner()}
     }
 
     private func heading(_ title: String) -> some View {
@@ -3278,7 +3360,7 @@ struct ActivityPlanEditor: View {
         let minute = planMinute(time)
         var scheduled = item
         scheduled.minutes = Int(minutes.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        return ActivityPlan(id: existing?.id ?? UUID().uuidString, item: scheduled, day: LocalDay.string(date),
+        return ActivityPlan(id: existing?.id ?? newPlanID, item: scheduled, day: LocalDay.string(date),
                             startMinute: hasTime ? minute : nil)
     }
 }

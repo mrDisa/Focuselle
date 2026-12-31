@@ -13,8 +13,41 @@ struct DayBookTests {
         testHabitAndShelfTransactions()
         testLaunchSafety()
         testInteractiveEditSnapshots()
+        testFreeRecurrence()
         testSafeLocalValues()
         print("PASS: plan preview, validation, conflicts, round trip, free time, low-energy suggestions, unmarked capacity, and stale calendar edits")
+    }
+
+    static func testFreeRecurrence() {
+        let now=LocalDay.date("2026-12-30")!
+        let item=Pastime(id:"routine",category:"work",minutes:30,energy:1,resource:"none",name:"Read")
+        let busy=Pastime(id:"busy",category:"work",minutes:20,energy:1,resource:"none")
+        let base=ActivityPlan(id:"base",item:item,day:"2027-01-01",startMinute:600)
+        var book=DayBook()
+        book.activityPlans=[
+            ActivityPlan(id:"block",item:busy,day:"2027-01-02",startMinute:610),
+            ActivityPlan(id:"done",item:item,day:"2027-01-03",startMinute:600,completedAt:now)
+        ]
+        let repeatPlan=CalendarRecurrence.prepare(base:base,expected:nil,cadence:.daily,count:4,limit:1440,book:book,now:now)!
+        precondition(repeatPlan.preview.added.map(\.id)==["base","base-r-2027-01-04"])
+        precondition(repeatPlan.preview.skipped.map(\.duplicate)==[false,true])
+        let saved=CalendarRecurrence.apply(repeatPlan,book:book,now:now)!
+        precondition(saved.scheduledPlans.count==4 && saved.history.isEmpty)
+        precondition(CalendarRecurrence.apply(repeatPlan,book:saved,now:now)==nil)
+        book.activityPlans!.append(ActivityPlan(id:"new-block",item:busy,day:"2027-01-04",startMinute:605))
+        precondition(CalendarRecurrence.apply(repeatPlan,book:book,now:now)==nil)
+        let untimed=ActivityPlan(id:"read",item:item,day:"2027-03-07",startMinute:nil)
+        let weekly=CalendarRecurrence.prepare(base:untimed,expected:nil,own:item,cadence:.weekly,count:3,book:DayBook(),now:now)!
+        precondition(weekly.preview.added.map(\.day)==["2027-03-07","2027-03-14","2027-03-21"])
+        let weeklySaved=CalendarRecurrence.apply(weekly,book:DayBook(),now:now)!
+        precondition(weeklySaved.own==[item] && weeklySaved.scheduledPlans.count==3)
+        precondition(CalendarRecurrence.prepare(base:untimed,expected:nil,cadence:.weekly,count:13,book:DayBook(),now:now)==nil)
+        // Moving one generated instance must not change its siblings.
+        let original=weeklySaved.scheduledPlans.first{$0.id=="read-r-2027-03-14"}!
+        var moved=original; moved.day="2027-03-15";moved.startMinute=720
+        let changed=weeklySaved.editingFuturePlan(moved,replacing:original,now:now)!
+        precondition(changed.scheduledPlans.first{$0.id=="read"}==untimed && changed.scheduledPlans.contains(moved))
+        print("PASS Free recurrence preview, conflict/duplicate skip, atomic stale rejection, weekly calendar day and individual movement")
     }
 
     static func expectFailure(_ action: () throws -> Void) {
