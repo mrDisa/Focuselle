@@ -137,7 +137,7 @@ struct OnboardingView: View {
                             .accessibilityLabel(state.text("back")).help(state.text("back"))
                     }
                     Spacer(minLength: 0)
-                    if step != .preview {
+                    if step != .preview && step != .tour {
                         Button(state.text("skip")) {
                             let previous = draft.step
                             draft.skip(day: state.day)
@@ -146,7 +146,9 @@ struct OnboardingView: View {
                         }.buttonStyle(.plain).foregroundStyle(palette.secondary)
                             .disabled(step == .tour && syncPending)
                     }
-                    Button(state.text(step == .preview ? "welcomeFinish" : "next")) {
+                    Button(step == .tour && state.account.isCloud && state.account.session != nil && !state.accountSyncEnabled ?
+                           (state.language=="ru" ? "Продолжить локально":"Continue on this Mac") :
+                           state.text(step == .preview ? "welcomeFinish" : "next")) {
                         if step == .preview {
                             failed = !state.finishOnboarding(draft,workspace:openedWorkspace)
                         } else {
@@ -192,19 +194,17 @@ struct OnboardingView: View {
     private var storageChoice:some View {
         let ru=state.language=="ru"
         return VStack(alignment:.leading,spacing:9) {
-            HStack(spacing:8) {
-                Image(systemName:state.accountSyncEnabled ? "checkmark.icloud":"icloud")
-                    .font(.system(size:17,weight:.medium))
-                Text(state.accountSyncEnabled ? (syncPending ? (ru ? "Подключаем данные аккаунта":"Connecting your account") :
-                        (ru ? "Пространство аккаунта":"Account workspace")) :
-                        (ru ? "Сохранять в аккаунте?":"Save to your account?"))
-                    .font(.system(size:15,weight:.semibold))
-                Spacer(minLength:4)
-                if syncPending {ProgressView().controlSize(.small)}
-            }
             if state.accountSyncEnabled {
+                HStack(spacing:8) {
+                    Image(systemName:syncPending ? "icloud":"checkmark.icloud").font(.system(size:17,weight:.medium))
+                    Text(syncPending ? (ru ? "Подключаем данные аккаунта":"Connecting your account") :
+                                       (ru ? "Пространство аккаунта":"Account workspace"))
+                        .font(.system(size:15,weight:.semibold))
+                    Spacer(minLength:4)
+                    if syncPending {ProgressView().controlSize(.small)}
+                }
                 Text(syncPending ? (ru ? "Загружаем твои цели и расписание, прежде чем начать.":"Loading your goals and schedule before you start.") :
-                        (ru ? "Новые цели, занятия и история будут сохраняться в этом аккаунте.":"New goals, activities and history will be saved in this account."))
+                        (ru ? "Цели, занятия и история сохраняются в этом аккаунте.":"Goals, activities and history are saved in this account."))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 if state.accountSyncStatus == .offline || state.accountSyncStatus == .unavailable || state.accountSyncStatus == .conflict {
                     Text(ru ? "Пока не удалось получить все данные. Проверь статус синхронизации в профиле." :
@@ -217,20 +217,32 @@ struct OnboardingView: View {
                     }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
                 }
             } else {
-                Text(ru ? "Сейчас цели и расписание сохраняются только на этом Mac. Подключи аккаунт до создания новых данных или продолжи локально." :
-                       "Goals and calendar currently stay on this Mac. Connect your account before creating new data, or continue locally.")
-                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-                Button(ru ? "Подключить синхронизацию":"Connect sync"){selectingWorkspace=true}
-                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
-                    .disabled(state.account.busy || state.account.offline)
-                    .accessibilityIdentifier("welcome.connectSync")
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:12) {storageExplanation(ru:ru).frame(minWidth:250,alignment:.leading);Spacer(minLength:0);connectButton(ru:ru).fixedSize()}
+                    VStack(alignment:.leading,spacing:9){storageExplanation(ru:ru);connectButton(ru:ru)}
+                }
                 if state.account.offline || syncIssue {
-                    Text(ru ? "Не удалось подключиться. Можно продолжить локально и подключить аккаунт позже в профиле." :
-                           "Connection unavailable. Continue locally and connect later from your profile.")
+                    Text(ru ? "Нет подключения. Можно включить синхронизацию позже в профиле." :
+                           "Connection unavailable. Enable sync later from your profile.")
                         .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                 }
             }
         }.padding(12).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:14)
+    }
+    private func storageExplanation(ru:Bool)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label(ru ? "Сохранять в аккаунте?":"Save to your account?",systemImage:"icloud")
+                .font(.system(size:15,weight:.semibold))
+            Text(ru ? "Цели и расписание пока хранятся на этом Mac. Подключи синхронизацию или продолжи локально." :
+                       "Goals and calendar currently stay on this Mac. Connect sync or continue locally.")
+                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+        }
+    }
+    private func connectButton(ru:Bool)->some View {
+        Button(ru ? "Подключить синхронизацию":"Connect sync"){selectingWorkspace=true}
+            .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32))
+            .disabled(state.account.busy || state.account.offline)
+            .accessibilityIdentifier("welcome.connectSync")
     }
 
     private func emblem(size: CGFloat) -> some View {
@@ -251,23 +263,24 @@ struct OnboardingView: View {
             ("Progress","chart.bar.xaxis"),("Protection","shield.lefthalf.filled"),
             ("Account","person.crop.circle"),("Pro","clock.arrow.circlepath")
         ]
-        return LazyVGrid(columns:[GridItem(.adaptive(minimum:wide ? 174:215),spacing:10,alignment:.top)],alignment:.leading,spacing:10) {
+        let columns=Array(repeating:GridItem(.flexible(),spacing:14,alignment:.topLeading),count:wide ? 2:1)
+        return LazyVGrid(columns:columns,alignment:.leading,spacing:10) {
             ForEach(items,id:\.id){item in
-                VStack(alignment:.leading,spacing:8) {
-                    HStack(spacing:8) {
-                        Image(systemName:item.symbol).font(.system(size:17,weight:.medium))
-                            .foregroundStyle(palette.ink).frame(width:34,height:34)
-                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                HStack(alignment:.top,spacing:9) {
+                    Image(systemName:item.symbol).font(.system(size:16,weight:.medium))
+                        .foregroundStyle(palette.ink).frame(width:32,height:32)
+                        .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                    VStack(alignment:.leading,spacing:3) {
                         Text(state.text("welcomeTour"+item.id+"Title")).font(.system(size:14,weight:.semibold))
                             .fixedSize(horizontal:false,vertical:true)
+                        Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12.5))
+                            .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     }
-                    Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12.5))
-                        .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:0)
-                }.padding(10).frame(maxWidth:.infinity,minHeight:wide ? 126:0,alignment:.topLeading)
-                 .workspacePanel(palette,radius:14).accessibilityElement(children:.combine)
+                }.padding(.vertical,4).frame(maxWidth:.infinity,alignment:.topLeading)
+                 .accessibilityElement(children:.combine)
             }
-        }.accessibilityIdentifier("welcome.featureTour")
+        }.padding(12).workspacePanel(palette,radius:14).accessibilityIdentifier("welcome.featureTour")
     }
 
     private var interests: some View {

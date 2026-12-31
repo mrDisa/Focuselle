@@ -1196,49 +1196,89 @@ private struct CalendarRepeatFields: View {
     let palette:FocusPalette
     @Binding var count:Int
     @Binding var cadre:CalendarRecurrence.Cadence
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func local(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
     var body:some View {
-        VStack(alignment:.leading,spacing:6){
-            Picker(local("Повтор","Repeat"),selection:$count){
-                Text(local("Без повтора","No repeat")).tag(1)
-                ForEach([2,4,8,12],id:\.self){n in
-                    Text(local("\(n) занятий","\(n) activities")).tag(n)
-                }
-            }.pickerStyle(.menu).accessibilityIdentifier("calendar.repeat.count")
-            if count>1 {
-                Picker(local("Частота","Frequency"),selection:$cadre){
-                    Text(local("Каждый день","Every day")).tag(CalendarRecurrence.Cadence.daily)
-                    Text(local("Раз в неделю","Every week")).tag(CalendarRecurrence.Cadence.weekly)
-                }.pickerStyle(.segmented).accessibilityIdentifier("calendar.repeat.cadence")
-                Text(local("Создадим отдельные занятия; занятые даты и дубли пропустим после проверки.","Create individual activities; review busy dates and duplicates first."))
-                    .font(.caption).foregroundStyle(palette.secondary)
+        VStack(alignment:.leading,spacing:9){
+            HStack(spacing:8) {
+                Text(local("Повтор","Repeat")).font(.system(size:14,weight:.medium))
+                Spacer(minLength:4)
+                ProChoiceMenu(title:local("Повтор","Repeat"),selection:Binding<CalendarRecurrence.Cadence?>(
+                    get:{count>1 ? cadre:nil},set:{value in
+                        if let value {cadre=value;count=max(count,2)} else {count=1}
+                    }),options:[(nil,local("Без повтора","No repeat")),
+                                (.daily,local("Каждый день","Every day")),
+                                (.weekly,local("Раз в неделю","Every week"))],palette:palette)
+                    .accessibilityIdentifier("calendar.repeat.cadence")
             }
-        }
+            if count>1 {
+                HStack(spacing:8) {
+                    Text(local("Всего занятий","Total activities")).font(.caption).foregroundStyle(palette.secondary)
+                    Spacer(minLength:4)
+                    ProChoiceMenu(title:local("Количество занятий","Number of activities"),selection:$count,
+                                  options:(2...12).map{($0,String($0))},palette:palette)
+                        .accessibilityIdentifier("calendar.repeat.count")
+                }
+                Text(local("Занятые даты и дубли покажем перед добавлением.","Review conflicts and duplicates before adding."))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+        }.animation(reduceMotion ? nil:.focuselle(0.18),value:count>1)
     }
 }
 
-private struct CalendarRepeatPreview:View {
+struct CalendarRepeatPreview:View {
     let state:AppState
     let palette:FocusPalette
     let pending:CalendarRecurrence.Pending
     let back:()->Void
     let apply:()->Void
     private var ru:Bool{state.language=="ru"}
+    private func readableDate(_ key:String)->String {
+        LocalDay.date(key)?.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.wide)) ?? key
+    }
+    private struct ResultRow:Identifiable {
+        let day:String
+        let skipped:Bool
+        let detail:String
+        var id:String {day}
+    }
+    private var rows:[ResultRow] {
+        let added=pending.preview.added.map{plan in
+            ResultRow(day:plan.day,skipped:false,detail:plan.startMinute.map{plannedTime($0)+"–"+plannedTime($0+plan.item.minutes)} ??
+                      (ru ? "Без времени":"Unscheduled"))
+        }
+        let skipped=pending.preview.skipped.map{row in
+            ResultRow(day:row.day,skipped:true,detail:row.duplicate ? (ru ? "Уже есть":"Already scheduled"):(ru ? "Занято":"Unavailable"))
+        }
+        return (added+skipped).sorted{$0.day<$1.day}
+    }
     var body:some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text(ru ? "Проверка повтора":"Review repeat").font(.title2.weight(.semibold))
-            Text((ru ? "Добавим: ":"Will add: ")+String(pending.preview.added.count)).font(.callout.weight(.medium))
+        VStack(alignment:.leading,spacing:12) {
+            Text(ru ? "Проверка повтора":"Review repeat").font(.system(size:22,weight:.medium)).accessibilityAddTraits(.isHeader)
+            Text(state.title(pending.base.item)).font(.callout.weight(.medium)).lineLimit(2)
+            HStack(spacing:10) {
+                Label((ru ? "Добавим: ":"Will add: ")+String(pending.preview.added.count),systemImage:"checkmark.circle")
+                Spacer(minLength:0)
+                if !pending.preview.skipped.isEmpty {
+                    Label((ru ? "Пропустим: ":"Skip: ")+String(pending.preview.skipped.count),systemImage:"minus.circle")
+                        .foregroundStyle(palette.secondary)
+                }
+            }.font(.caption.weight(.medium))
             ScrollView {
                 VStack(alignment:.leading,spacing:6) {
-                    ForEach(pending.preview.added){plan in
-                        Label(plan.day,systemImage:"checkmark.circle").foregroundStyle(palette.ink)
-                    }
-                    ForEach(pending.preview.skipped,id:\.day){row in
-                        Label(row.day+" · "+(row.duplicate ? (ru ? "уже есть":"already scheduled"):(ru ? "занято":"unavailable")),systemImage:"minus.circle")
-                            .foregroundStyle(palette.secondary)
+                    ForEach(rows){row in
+                        HStack(spacing:8) {
+                            Image(systemName:row.skipped ? "minus.circle":"checkmark.circle")
+                                .font(.system(size:15,weight:.medium))
+                                .foregroundStyle(row.skipped ? palette.secondary:palette.ink)
+                            Text(readableDate(row.day)).font(.system(size:13,weight:.medium)).lineLimit(1)
+                            Spacer(minLength:4)
+                            Text(row.detail).font(.caption).monospacedDigit().foregroundStyle(palette.secondary)
+                        }.padding(.horizontal,9).frame(minHeight:33)
+                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:8))
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
-            }.frame(maxHeight:200).scrollBounceBehavior(.basedOnSize)
+            }.frame(maxHeight:200).scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
             HStack {
                 Button(state.text("back"),action:back).buttonStyle(WorkspaceActionStyle(palette:palette))
                 Spacer()
@@ -1246,7 +1286,7 @@ private struct CalendarRepeatPreview:View {
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
                     .accessibilityIdentifier("calendar.repeat.apply")
             }
-        }
+        }.foregroundStyle(palette.ink)
         .accessibilityIdentifier("calendar.repeat.preview")
     }
 }
@@ -1260,6 +1300,7 @@ struct CalendarQuickEditor: View {
     let onSave:(ActivityPlan)->Void
     @FocuselleDismiss private var dismiss
     @FocusState private var nameFocused:Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @DayState private var title:String
     @DayState private var selectedID:String?
     @DayState private var startText:String
@@ -1402,6 +1443,7 @@ struct CalendarQuickEditor: View {
             }
         }.padding(16).frame(width:342).foregroundStyle(palette.ink).tint(palette.accent)
             .workspaceDraftDirty(validTitle || timeChanged || repeatCount>1 || untimedMinutes != "25")
+            .animation(reduceMotion ? nil:.focuselle(0.18),value:repeatPending != nil)
             .focusellePanelEntrance()
             .onAppear {DispatchQueue.main.async{nameFocused=true}}
 
@@ -3095,6 +3137,7 @@ struct ActivityPlanEditor: View {
             .onChange(of:repeatCadence){_,_ in draftChanged=true}
 
             .animation(reduceMotion ? nil:.focuselle(0.22),value:showsCalendar)
+            .animation(reduceMotion ? nil:.focuselle(0.18),value:repeatPending != nil)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
             .focusellePanelEntrance()

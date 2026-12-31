@@ -176,6 +176,23 @@ import SwiftUI
             let unscheduled=CalendarQuickEditor(state:state,date:tomorrow,initialMinute:0,palette:palette,initialTitle:"Подготовить материалы",untimed:true){_ in}
             try await render(unscheduled.background(palette.panel),size:CGSize(width:342,height:386),dark:dark,to:out.appendingPathComponent("calendar-unscheduled-\(dark ? "dark":"light").png"))
         }
+        // A genuine repeat conflict preview using temporary fixture data.
+        let firstDate=Calendar.current.date(byAdding:.day,value:5,to:tomorrow)!
+        let secondDate=Calendar.current.date(byAdding:.day,value:1,to:firstDate)!
+        let repeatItem=item("fixture-repeat","Английский",30,"learn")
+        let fixtureBusy=item("fixture-busy","Встреча",45,"work")
+        var repeatBook=DayBook();repeatBook.dayEndMinutes=1440
+        repeatBook.own=[repeatItem,fixtureBusy]
+        repeatBook.activityPlans=[ActivityPlan(item:fixtureBusy,day:LocalDay.string(secondDate),startMinute:10*60)]
+        let base=ActivityPlan(item:repeatItem,day:LocalDay.string(firstDate),startMinute:10*60)
+        let repeatPreview=CalendarRecurrence.prepare(base:base,expected:nil,cadence:.daily,count:4,limit:1440,book:repeatBook,now:.now)!
+        precondition(repeatPreview.preview.added.count==3 && repeatPreview.preview.skipped.count==1)
+        for dark in [false,true] {
+            let palette=FocusPalette(phase:.focus,dark:dark)
+            let preview=CalendarRepeatPreview(state:state,palette:palette,pending:repeatPreview,back:{},apply:{})
+                .padding(16).background(palette.panel)
+            try await render(preview,size:CGSize(width:342,height:350),dark:dark,to:out.appendingPathComponent("calendar-repeat-\(dark ? "dark":"light").png"))
+        }
         let fresh=CalendarQuickPlan.makeUntimed(name:"Проверка без времени",selectedID:nil,duration:25,date:tomorrow,book:book,items:all,now:Date(),title:state.title)!
         precondition(fresh.plan.startMinute==nil && fresh.plan.item.minutes==25 && fresh.book.own.contains(fresh.plan.item))
         let reused=CalendarQuickPlan.makeUntimed(name:study.name!,selectedID:study.id,duration:45,date:tomorrow,book:book,items:all,now:Date(),title:state.title)!
