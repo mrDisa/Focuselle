@@ -263,7 +263,7 @@ struct AccountSyncTests {
             let result = CalendarQuickPlan.make(name: title, selectedID: nil, start: minute, end: minute + 15,
                 date: date, book: a.day, items: a.pastimes, now: morning, title: a.title)!
             a.day = result.book
-            a.link(result.plan.item, to: goal.id)
+            precondition(a.link(result.plan.item, to: goal.id, replacing: a.day.goalAssignments?[result.plan.item.id], workspace: a.proWorkspaceGeneration))
             return result.plan
         }
         let early = quick(now, 480, "Утро")
