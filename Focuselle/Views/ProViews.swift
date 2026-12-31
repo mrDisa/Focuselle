@@ -248,8 +248,9 @@ struct ProHubView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ProViewState<ProPage> private var page: ProPage
-    init(state:AppState,palette:FocusPalette,entry:ProPage) {
-        self.state=state;self.palette=palette;_page=ProViewState(initialValue:entry)
+    let expandPlannerControls: Bool
+    init(state:AppState,palette:FocusPalette,entry:ProPage,expandPlannerControls: Bool = false) {
+        self.state=state;self.palette=palette;self.expandPlannerControls=expandPlannerControls;_page=ProViewState(initialValue:entry)
     }
     private var ru:Bool { state.language=="ru" }
     private func text(_ ru:String,_ en:String)->String { self.ru ? ru:en }
@@ -276,7 +277,7 @@ struct ProHubView: View {
             Divider()
             Group {
                 if state.hasPro && (page == .plan || page == .adapt) {
-                    ProPlannerPanel(state:state,palette:palette,adaptive:page == .adapt).id(page)
+                    ProPlannerPanel(state:state,palette:palette,adaptive:page == .adapt,expandControls:expandPlannerControls).id(page)
                 } else {
                     ScrollView {
                         VStack(alignment:.leading,spacing:20) {
@@ -296,7 +297,7 @@ struct ProHubView: View {
                 .animation(reduceMotion ? nil:.focuselle(0.20),value:page)
         }.foregroundStyle(palette.ink).background(palette.background)
             .frame(minWidth:340,idealWidth:660,minHeight:420,idealHeight:720)
-        }.focusellePanelEntrance().task {await state.refreshProEntitlement()}
+        }.tint(palette.accent).focusellePanelEntrance().task {await state.refreshProEntitlement()}
     }
 
     private var overview:some View {
@@ -352,14 +353,14 @@ private struct ProDateControl: View {
                     Text(date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year()))
                         .font(.system(size: 13, weight: .medium)).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium)).foregroundStyle(palette.secondary)
-                }.padding(.horizontal, 10).frame(minHeight: 30).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
+                }.padding(.horizontal, 12).frame(minHeight: 32).background(palette.elevated, in: palette.actionShape)
                     .contentShape(Rectangle())
             }.buttonStyle(WorkspaceRowStyle(palette: palette))
                 .accessibilityLabel(title + ", " + date.formatted(.dateTime.locale(state.locale).day().month(.wide).year()))
                 .popover(isPresented: $showing) {
                     PlannerCalendar(state: state, selected: date, palette: palette, earliestDate: earliest) { selected in
                         date = selected; showing = false
-                    }.padding(16).foregroundStyle(palette.ink)
+                    }.padding(16).foregroundStyle(palette.ink).tint(palette.accent)
                 }
         }.frame(minHeight: 34)
     }
@@ -376,18 +377,26 @@ private struct ProNumberControl: View {
         Binding(get: { value }, set: { value = min(limits.upperBound, max(limits.lowerBound, $0)) })
     }
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title).font(.system(size: 13, weight: .medium))
-            Spacer(minLength: 4)
-            HStack(spacing: 4) {
-                adjustment(-step, symbol: "minus").disabled(value <= limits.lowerBound)
-                TextField(title, value: boundedValue, format: .number.grouping(.never))
-                    .textFieldStyle(.plain).multilineTextAlignment(.center).font(.system(size: 13, weight: .medium))
-                    .monospacedDigit().frame(width: 40).accessibilityLabel(title)
-                if !unit.isEmpty { Text(unit).font(.caption).foregroundStyle(palette.secondary) }
-                adjustment(step, symbol: "plus").disabled(value >= limits.upperBound)
-            }.padding(3).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
-        }.frame(minHeight: 34)
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:8) {
+                Text(title).font(.system(size:13,weight:.medium)).fixedSize()
+                Spacer(minLength:4); stepper
+            }
+            VStack(alignment:.leading,spacing:6) {
+                Text(title).font(.system(size:13,weight:.medium))
+                stepper
+            }
+        }.frame(minHeight:34)
+    }
+    private var stepper:some View {
+        HStack(spacing:4) {
+            adjustment(-step,symbol:"minus").disabled(value <= limits.lowerBound)
+            TextField(title,value:boundedValue,format:.number.grouping(.never))
+                .textFieldStyle(.plain).multilineTextAlignment(.center).font(.system(size:13,weight:.medium))
+                .monospacedDigit().frame(width:44).accessibilityLabel(title).tint(palette.accent)
+            if !unit.isEmpty {Text(unit).font(.caption).foregroundStyle(palette.secondary)}
+            adjustment(step,symbol:"plus").disabled(value >= limits.upperBound)
+        }.padding(3).background(palette.elevated,in:palette.actionShape).fixedSize()
     }
     private func adjustment(_ delta: Int, symbol: String) -> some View {
         Button { boundedValue.wrappedValue = value + delta } label: {
@@ -401,6 +410,7 @@ private struct ProPlannerPanel: View {
     @ObservedObject var state:AppState
     let palette:FocusPalette
     let adaptive:Bool
+    var expandControls: Bool = false
     @ProViewState<Int> private var budget = 120
     @ProViewState<Bool> private var limitBudget = false
     @ProViewState<Bool> private var customStart = false
@@ -599,7 +609,7 @@ private struct ProPlannerPanel: View {
                                         .font(.caption).foregroundStyle(palette.secondary)
                                 }
                             }
-                        }.toggleStyle(.checkbox)
+                        }.toggleStyle(ProToggleStyle(palette:palette,checkbox:true))
                     }
                 }.padding(.vertical,4)
             }
@@ -610,10 +620,8 @@ private struct ProPlannerPanel: View {
             Divider()
             Text(text("Сколько времени выделить?","How much time to set aside?"))
                 .font(.system(size:13,weight:.medium))
-            Picker(text("Время для новых занятий","Time for new activities"),selection:$limitBudget) {
-                Text(text("Свободное время","Available time")).tag(false)
-                Text(text("Ограничить","Set a limit")).tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
+            ProSegments(title:text("Время для новых занятий","Time for new activities"),selection:$limitBudget,
+                        options:[(false,text("Свободное время","Available time")),(true,text("Ограничить","Set a limit"))],palette:palette)
             if limitBudget {
                 ProNumberControl(palette:palette,title:text("Лимит на занятия и отдых","Limit for activities and breaks"),value:$budget,
                     limits:5...1440,step:5,unit:text("мин","min"))
@@ -622,35 +630,46 @@ private struct ProPlannerPanel: View {
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Divider()
-            DisclosureGroup(text("Параметры дня","Day preferences")) {
+            ProDisclosure(title:text("Параметры дня","Day preferences"),palette:palette,initiallyExpanded:expandControls) {
                 if !requiresStart {
                     Toggle(text("Начать не раньше","Start no earlier than"),isOn:$customStart)
+                        .toggleStyle(ProToggleStyle(palette:palette))
                     if customStart {startControls}
                 }
-                HStack(spacing:8) {
-                    Text(text("Энергия (необязательно)", "Energy (optional)")).font(.system(size:13,weight:.medium))
-                    Spacer(minLength:4)
-                    Picker(text("Энергия (необязательно)","Energy (optional)"),selection:$energy){
-                        Text(text("Не учитывать","Do not use")).tag(-1)
-                        Text(text("Низкая","Low")).tag(0);Text(text("Средняя","Medium")).tag(1);Text(text("Высокая","High")).tag(2)
-                    }.pickerStyle(.menu).labelsHidden().frame(width:134)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) {
+                        Text(text("Энергия (необязательно)","Energy (optional)")).font(.system(size:13,weight:.medium)).fixedSize()
+                        Spacer(minLength:4); energyMenu
+                    }
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(text("Энергия (необязательно)","Energy (optional)")).font(.system(size:13,weight:.medium))
+                        energyMenu
+                    }
                 }.frame(minHeight:34)
             }
             if !state.goals.isEmpty {
-                DisclosureGroup(text("Приоритеты и сроки целей","Goal priorities and deadlines")) {
+                ProDisclosure(title:text("Приоритеты и сроки целей","Goal priorities and deadlines"),palette:palette,initiallyExpanded:expandControls) {
                     ForEach(state.goals) {goal in
-                        VStack(alignment:.leading,spacing:7){
-                            Text(goal.title).font(.system(size:13,weight:.semibold))
-                            Picker(text("Приоритет","Priority"),selection:priorityBinding(goal)){
-                                Text(text("Низкий","Low")).tag(1);Text(text("Обычный","Normal")).tag(2);Text(text("Высокий","High")).tag(3)
-                            }.pickerStyle(.segmented)
-                            Toggle(text("Срок","Deadline"),isOn:deadlineBinding(goal))
-                            if preference(goal).deadlineDay != nil {ProDateControl(state: state, palette: palette, title: text("Дата", "Date"), date: deadlineDate(goal))}
-                        }.padding(.vertical,5)
+                        VStack(alignment:.leading,spacing:8) {
+                            Text(goal.title).font(.system(size:14,weight:.semibold))
+                            Text(text("Приоритет","Priority")).font(.caption).foregroundStyle(palette.secondary)
+                            ProSegments(title:text("Приоритет","Priority"),selection:priorityBinding(goal),
+                                        options:[(1,text("Низкий","Low")),(2,text("Обычный","Normal")),(3,text("Высокий","High"))],palette:palette)
+                            Toggle(text("Установить срок","Set deadline"),isOn:deadlineBinding(goal))
+                                .toggleStyle(ProToggleStyle(palette:palette))
+                            if preference(goal).deadlineDay != nil {ProDateControl(state:state,palette:palette,title:text("Дата","Date"),date:deadlineDate(goal))}
+                        }.padding(.vertical,8)
+                        if goal.id != state.goals.last?.id {Divider()}
                     }
                 }
             }
         }.padding(16).workspacePanel(palette,radius:16)
+    }
+
+    private var energyMenu:some View {
+        ProChoiceMenu(title:text("Энергия (необязательно)","Energy (optional)"),selection:$energy,
+                      options:[(-1,text("Не учитывать","Do not use")),(0,text("Низкая","Low")),
+                               (1,text("Средняя","Medium")),(2,text("Высокая","High"))],palette:palette)
     }
 
     @ViewBuilder private func proposalSection(_ draft: ProWorkspacePlan) -> some View {
@@ -674,7 +693,7 @@ private struct ProPlannerPanel: View {
                     deferredRow(entry,draft:draft)
                 }
                 if deferred.count>3 {
-                    DisclosureGroup(text("Ещё ","More: ")+"\(deferred.count-3)") {
+                    ProDisclosure(title:text("Ещё ","More: ")+"\(deferred.count-3)",palette:palette) {
                         VStack(alignment:.leading,spacing:10) {
                             ForEach(Array(deferred.dropFirst(3)),id:\.candidateID) { entry in
                                 deferredRow(entry,draft:draft)
@@ -691,7 +710,7 @@ private struct ProPlannerPanel: View {
                 .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if !draft.proposal.goalProgress.isEmpty {
-            DisclosureGroup(text("Вклад в цели","Goal progress")) {
+            ProDisclosure(title:text("Вклад в цели","Goal progress"),palette:palette) {
                 VStack(alignment:.leading,spacing:12) {
                     ForEach(draft.proposal.goalProgress,id:\.goalID){goalRow($0,draft:draft)}
                 }.padding(.top,12)
@@ -1077,7 +1096,7 @@ private struct ProTemplatesPanel:View{
             Text(text("Шаблоны распорядка","Day templates")).font(.system(size:28,weight:.medium))
             Text(text("Сохрани день и повтори расписание в другие даты. Выполненные занятия не копируются.","Save a day and reuse its schedule on other dates. Completed activities are not copied.")).font(.callout).foregroundStyle(palette.secondary)
             VStack(alignment:.leading,spacing:9){
-                TextField(text("Название шаблона","Template name"),text:$name).textFieldStyle(.plain).font(.callout).padding(10).background(palette.elevated, in: RoundedRectangle(cornerRadius: 8))
+                TextField(text("Название шаблона","Template name"),text:$name).proField(palette)
                 ProDateControl(state: state, palette: palette, title: text("Какой день сохранить", "Capture day"), date: $captureDate)
                 Button(text("Сохранить выбранный день","Save selected day")){
                     do{try state.saveProTemplate(name:name,date:captureDate,workspace:openedWorkspace);name="";message=""}
@@ -1265,7 +1284,7 @@ struct BillingDetailsView: View {
                     }
                     Spacer(minLength: 0)
                     Toggle(tr("Автопродление", "Auto-renewal"), isOn: $recurring)
-                        .labelsHidden().toggleStyle(.switch).disabled(busy)
+                        .toggleStyle(ProToggleStyle(palette:palette,hidesLabel:true)).disabled(busy)
                         .accessibilityLabel(tr("Автопродление", "Auto-renewal"))
                 }
                 Divider()
@@ -1294,7 +1313,7 @@ struct BillingDetailsView: View {
     }
     private var termsToggle: some View {
         Toggle(isOn: $accepted) { Text(tr("Я принимаю условия подписки", "I accept the subscription terms")) }
-            .toggleStyle(.checkbox).disabled(busy)
+            .toggleStyle(ProToggleStyle(palette:palette,checkbox:true)).disabled(busy)
     }
     private var termsLink: some View {
         Link(tr("Тариф и условия", "Price and terms"), destination: URL(string: "https://mrdisa.github.io/Focuselle/subscription.html")!)

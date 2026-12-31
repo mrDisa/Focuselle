@@ -76,6 +76,7 @@ import SwiftUI
         let future=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:false)
         precondition(future.proposal.blocks.contains{$0.kind=="activity"} && future.proposal.deferred.contains{$0.reason=="no-time"})
         state.plannerDate=tomorrow;state.openPro(.plan)
+        precondition(state.updateProGoalPreference(.init(id:goal.id,priority:3,deadlineDay:LocalDay.string(tomorrow))))
         for dark in [false,true] {
             let size=CGSize(width:740,height:900)
             let palette=FocusPalette(phase:.focus,dark:dark)
@@ -90,6 +91,29 @@ import SwiftUI
             host.cacheDisplay(in:host.bounds,to:image)
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("overload-\(dark ? "dark":"light").png"))
             window.orderOut(nil)
+            // Render the actual expanded settings under the real system appearance.
+            let expandedSize=CGSize(width:560,height:880)
+            let expandedHost=NSHostingView(rootView:ProHubView(state:state,palette:palette,entry:.plan,expandPlannerControls:true)
+                .environment(\.colorScheme,dark ? .dark : .light).frame(width:expandedSize.width,height:expandedSize.height))
+            let expandedWindow=NSWindow(contentRect:CGRect(origin:.zero,size:expandedSize),styleMask:[.borderless],backing:.buffered,defer:false)
+            expandedWindow.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+            expandedWindow.contentView=expandedHost
+            expandedWindow.setFrameOrigin(NSPoint(x:-10000,y:-10000))
+            expandedHost.layoutSubtreeIfNeeded()
+            try await Task.sleep(for:.milliseconds(350))
+            guard let expandedImage=expandedHost.bitmapImageRepForCachingDisplay(in:expandedHost.bounds) else {throw CocoaError(.fileWriteUnknown)}
+            expandedHost.cacheDisplay(in:expandedHost.bounds,to:expandedImage)
+            try expandedImage.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("parameters-\(dark ? "dark":"light").png"))
+            var blue=0
+            for y in stride(from:0,to:expandedImage.pixelsHigh,by:4) {
+                for x in stride(from:0,to:expandedImage.pixelsWide,by:4) {
+                    if let rgb=expandedImage.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB),
+                       rgb.blueComponent>0.5 && rgb.blueComponent-rgb.redComponent>0.18 &&
+                       rgb.blueComponent-rgb.greenComponent>0.12 {blue+=1}
+                }
+            }
+            precondition(blue<8,"System blue leaked into expanded Pro settings: \(blue)")
+            expandedWindow.orderOut(nil)
         }
         print("PASS native intent: goal already met, explicit unmarked transfer and flexible activities, overload, deferred work retained, fixed appointments preserved, stale plan rejected, SwiftUI rendered")
     }

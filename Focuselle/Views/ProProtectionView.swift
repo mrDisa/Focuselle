@@ -102,11 +102,10 @@ struct ProProtectionView: View {
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text(text("Обычный таймер", "Timer without an activity")).font(.system(size: 13, weight: .semibold))
-                Picker(text("Профиль для таймера", "Timer profile"), selection: Binding(
-                    get: { tracker.proProtectionSettings?.timerMode ?? .work },
-                    set: { value in change { $0.timerMode = value } })) {
-                    ForEach(ProProtectionMode.allCases) { value in Text(title(value)).tag(value) }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel(text("Профиль для таймера", "Timer profile"))
+                ProSegments(title:text("Профиль для таймера","Timer profile"),selection:Binding(
+                    get:{tracker.proProtectionSettings?.timerMode ?? .work},
+                    set:{value in change{$0.timerMode=value}}),
+                    options:ProProtectionMode.allCases.map{($0,title($0))},palette:palette)
                 Text(text("Для занятий профиль выбирается по их категории. Во время короткого и длинного перерыва защита Pro выключается.", "Activity categories choose the matching profile. Pro protection turns off during short and long timer breaks."))
                     .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
             }.disabled(!editable)
@@ -135,18 +134,17 @@ struct ProProtectionView: View {
                         Text(text("Профиль «", "Profile “") + title(mode) + text("»", "”"))
                             .font(.caption).foregroundStyle(palette.secondary)
                     }
-                }.toggleStyle(.switch)
+                }.toggleStyle(ProToggleStyle(palette:palette))
                 Divider()
                 HStack {
                     Text(text("Приложения", "Applications")).font(.system(size: 14, weight: .semibold))
                     Text("\(profile.applications.count)").foregroundStyle(palette.secondary).font(.caption.monospacedDigit())
                     Spacer()
                     if !knownApps.isEmpty {
-                        Menu {
-                            ForEach(Array(knownApps.prefix(50)), id: \.self) { id in
-                                Button(ActivityView.name(id)) { addApp(id) }
-                            }
-                        } label: { Label(text("Добавить", "Add"), systemImage: "plus") }
+                        ProChoiceMenu(title:text("Добавить приложение","Add application"),
+                            selection:Binding(get:{""},set:{addApp($0)}),
+                            options:knownApps.prefix(50).map{($0,ActivityView.name($0))},
+                            palette:palette,actionTitle:text("Добавить","Add"))
                     }
                 }
                 if profile.applications.isEmpty {
@@ -167,7 +165,7 @@ struct ProProtectionView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    TextField("com.example.app", text: $appID).textFieldStyle(.roundedBorder).accessibilityLabel(text("ID приложения", "Application ID"))
+                    TextField("com.example.app", text: $appID).proField(palette).accessibilityLabel(text("ID приложения", "Application ID"))
                         .onSubmit { addApp(appID) }
                     Button(text("Добавить ID", "Add ID")) { addApp(appID) }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30)).disabled(appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -190,7 +188,7 @@ struct ProProtectionView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    TextField("youtube.com", text: $domain).textFieldStyle(.roundedBorder).accessibilityLabel(text("Домен сайта", "Website domain"))
+                    TextField("youtube.com", text: $domain).proField(palette).accessibilityLabel(text("Домен сайта", "Website domain"))
                         .onSubmit(addWebsite)
                     Button(text("Добавить", "Add"), action: addWebsite).buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30)).disabled(domain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
