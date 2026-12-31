@@ -1496,7 +1496,6 @@ private struct PlannerCalendarTimeline: View {
     private let gutter:CGFloat=68
     private let timeLabelInset:CGFloat=9
     private let timePillInset:CGFloat=4
-    private var grouped:[String:[ActivityPlan]] {Dictionary(grouping:state.day.activityPlans ?? [],by:\.day)}
     private var currentMinute:Int {Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)}
 
     var body: some View {
@@ -1507,6 +1506,7 @@ private struct PlannerCalendarTimeline: View {
             let total=max(geo.size.width,gutter+minimum)
             let gridWidth=total
             let column=(gridWidth-gutter)/CGFloat(max(1,dates.count))
+            let snapshot=CalendarVisiblePlans(state.day,dates:dates+[selected])
             ScrollView(.horizontal) {
                 ScrollView(.vertical,showsIndicators:false) {
                         LazyVStack(spacing:0,pinnedViews:[.sectionHeaders]) {
@@ -1523,7 +1523,7 @@ private struct PlannerCalendarTimeline: View {
                                     }.frame(width:gutter,alignment:.leading).padding(.top,3)
                                     HStack(alignment:.top,spacing:0) {
                                         ForEach(dates,id:\.self) { date in
-                                            dayColumn(date,width:column).frame(width:column,height:hourHeight*24)
+                                            dayColumn(date,width:column,plans:snapshot.plans(on:date)).frame(width:column,height:hourHeight*24)
                                         }
                                     }.padding(.leading,gutter)
                                     if let preview=dragPreview {
@@ -1553,12 +1553,12 @@ private struct PlannerCalendarTimeline: View {
                                 HStack(spacing:0) {
                                     Text(state.text("plannerCalendarClock")).font(.system(size:12,weight:.medium)).foregroundStyle(palette.secondary)
                                         .padding(.trailing,timeLabelInset).frame(width:gutter,height:52,alignment:.trailing)
-                                    ForEach(dates,id:\.self) { date in dayHead(date).frame(width:column,height:52) }
+                                    ForEach(dates,id:\.self) { date in dayHead(date,plans:snapshot.plans(on:date)).frame(width:column,height:52) }
                                 }.frame(width:gridWidth).background(palette.panel)
                                     .overlay(alignment:.bottom){Rectangle().fill(palette.border).frame(height:1)}
                             }
                         }.frame(width:gridWidth,alignment:.leading)
-                            .background(PlannerCalendarScrollBridge(request:scrollRequest,hour:scrollHour,hourHeight:hourHeight))
+                            .background(PlannerCalendarScrollBridge(request:scrollRequest,hour:scrollHour(plans:snapshot.plans(on:selected)),hourHeight:hourHeight))
                     }.scrollIndicators(.hidden).frame(width:total,height:geo.size.height)
             }.defaultScrollAnchor(.leading)
               .background(palette.panel)
@@ -1567,25 +1567,20 @@ private struct PlannerCalendarTimeline: View {
         }.frame(minHeight:120,maxHeight:.infinity)
     }
 
-    private var highlightedStart:Int? {
-        let day = LocalDay.string(selected)
-        guard let id=state.highlightedPlanID,let plan=(state.day.activityPlans ?? []).first(where:{$0.id==id && $0.day==day}) else{return nil}
-        return plan.startMinute
-    }
     private var scrollRequest:String {
         dates.map{LocalDay.string($0)}.joined(separator:"|")+"|"+String(selected.timeIntervalSince1970)+"|"+(state.highlightedPlanID ?? "")
     }
-    private var scrollHour:Int {
-        if let highlightedStart {return max(0,min(22,highlightedStart/60-1))}
-        let selectedPlans=grouped[LocalDay.string(selected)] ?? []
-        let starts=selectedPlans.compactMap(\.startMinute)
-        return PlannerCalendarGeometry.initialHour(selected:selected,now:now,starts:starts)
+    private func scrollHour(plans:[ActivityPlan])->Int {
+        if let id=state.highlightedPlanID,let start=plans.first(where:{$0.id==id})?.startMinute {
+            return max(0,min(22,start/60-1))
+        }
+        return PlannerCalendarGeometry.initialHour(selected:selected,now:now,starts:plans.compactMap(\.startMinute))
     }
 
-    private func dayHead(_ date:Date)->some View {
+    private func dayHead(_ date:Date,plans:[ActivityPlan])->some View {
         let same=Calendar.current.isDate(date,inSameDayAs:selected)
         let today=Calendar.current.isDate(date,inSameDayAs:now)
-        let loose=(grouped[LocalDay.string(date)] ?? []).filter{$0.startMinute==nil && $0.isOpen}.count
+        let loose=plans.filter{$0.startMinute==nil && $0.isOpen}.count
         return Button {onDate(date)} label: {
             VStack(spacing:2) {
                     Text(date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated))).font(.system(size:10,weight:.medium)).foregroundStyle(palette.secondary)
@@ -1603,14 +1598,13 @@ private struct PlannerCalendarTimeline: View {
             .help(loose>0 ? state.text("desktopPlannerNoTime")+" · \(loose)":date.formatted(date:.long,time:.omitted))
     }
 
-    private func dayColumn(_ date:Date,width:CGFloat)->some View {
-        let key=LocalDay.string(date)
-        let agenda=DayAgenda(state.day,date:date,now:now)
+    private func dayColumn(_ date:Date,width:CGFloat,plans:[ActivityPlan])->some View {
+        let agenda=DayAgenda(state.day,date:date,now:now,displayPlans:plans)
         let today=Calendar.current.isDate(date,inSameDayAs:now)
         let chosen=Calendar.current.isDate(date,inSameDayAs:selected)
-        let plans=grouped[key] ?? []
         let placements=PlannerCalendarGeometry.placements(plans)
-        let manualGaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now)
+        let manualGaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now,displayPlans:plans)
+        let missedIDs=Set(agenda.missed.map(\.id))
         return ZStack(alignment:.topLeading) {
             (chosen ? palette.ink.opacity(0.022):Color.clear)
             PlannerCalendarDaySurface(state:state,date:date,width:width,hourHeight:hourHeight,
@@ -1622,7 +1616,7 @@ private struct PlannerCalendarTimeline: View {
             ForEach(placements) { placement in
                 let laneWidth=(width-5)/CGFloat(placement.lanes)
                 let h=max(3,CGFloat(placement.end-placement.start)/60*hourHeight-2)
-                let missed=agenda.missed.contains{ $0.id == placement.id }
+                let missed=missedIDs.contains(placement.id)
                 event(placement.plan,date:date,height:h,width:max(8,laneWidth-3),columnWidth:width,missed:missed)
                     .opacity(dragPreview?.planID==placement.id ? 0.30:1)
                     .frame(width:max(8,laneWidth-3),height:h,alignment:.topLeading)
@@ -1776,7 +1770,7 @@ private struct PlannerCalendarMonthGrid: View {
             let total=max(geo.size.width,7*98)
             let width=total/7
             let cellHeight=max(82,(geo.size.height-30)/CGFloat(max(1,dates.count/7)))
-            let groups=Dictionary(grouping:state.day.activityPlans ?? [],by:\.day)
+            let snapshot=CalendarVisiblePlans(state.day,dates:dates)
             ScrollView([.horizontal,.vertical]) {
                 VStack(spacing:0) {
                     HStack(spacing:0) {
@@ -1788,7 +1782,7 @@ private struct PlannerCalendarMonthGrid: View {
                     ForEach(0..<(dates.count/7),id:\.self){row in
                         HStack(spacing:0) {
                             ForEach(Array(dates[(row*7)..<(row*7+7)]),id:\.self){d in
-                                cell(d,plans:groups[LocalDay.string(d)] ?? [],width:width,height:cellHeight)
+                                cell(d,plans:snapshot.plans(on:d),width:width,height:cellHeight)
                             }
                         }
                     }
@@ -1803,7 +1797,7 @@ private struct PlannerCalendarMonthGrid: View {
         let chosen=Calendar.current.isDate(date,inSameDayAs:selected)
         let sameMonth=Calendar.current.isDate(date,equalTo:selected,toGranularity:.month)
         let cap=max(1,min(3,Int((height-32)/19)))
-        let sorted=plans.sorted{($0.startMinute ?? 1440)<($1.startMinute ?? 1440)}
+        let sorted=plans // already ordered in the visible snapshot
         return VStack(alignment:.leading,spacing:3) {
             Button {onDate(date)} label: {
                 HStack {

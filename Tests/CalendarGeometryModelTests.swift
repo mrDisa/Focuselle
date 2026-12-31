@@ -92,6 +92,44 @@ import Foundation
         precondition(PlanWheelMotion.number(24,count:24)==0 && PlanWheelMotion.number(-1,count:60)==59)
         precondition(PlanWheelMotion.nearest(0,to:23,count:24)==24 && PlanWheelMotion.nearest(23,to:0,count:24)==(-1))
         precondition(PlanWheelMotion.number(.infinity,count:24)==0 && PlanWheelMotion.number(0,count:0)==0)
+        // The visible-day snapshot must preserve the exact model ordering,
+        // missed/current state and occupied intervals during a drag/redraw.
+        var large=DayBook()
+        var synthetic=[ActivityPlan]()
+        for offset in -80...80 {
+            let date=cal.date(byAdding:.day,value:offset,to:today)!
+            for index in 0..<18 {
+                let start=index%5 == 0 ? nil : 360+(index%8)*45
+                var event=ActivityPlan(id:"event-\(offset)-\(index)",item:item("item-\(index)",30),
+                                       day:LocalDay.string(date),startMinute:start)
+                if index%3==0 {event.completedAt=date}
+                synthetic.append(event)
+            }
+        }
+        large.activityPlans=Array(synthetic.reversed())
+        large.active=DayEntry(item:item("active",30),start:now,end:now.addingTimeInterval(1800))
+        let dates=PlannerCalendarGeometry.days(today,mode:.week,calendar:cal)
+        let display=CalendarVisiblePlans(large,dates:dates)
+        for date in dates {
+            let plans=display.plans(on:date)
+            precondition(plans==large.plans(on:date))
+            let old=DayAgenda(large,date:date,now:now)
+            let new=DayAgenda(large,date:date,now:now,displayPlans:plans)
+            precondition(old.plans==new.plans && old.missed==new.missed &&
+                         old.pending==new.pending && old.current==new.current &&
+                         old.upcoming==new.upcoming && old.flexible==new.flexible &&
+                         old.gaps==new.gaps && old.freeNow==new.freeNow &&
+                         old.capacity==new.capacity && old.needed==new.needed && old.end==new.end)
+            precondition(PlannerCalendarGeometry.manualGaps(large,date:date,now:now) ==
+                         PlannerCalendarGeometry.manualGaps(large,date:date,now:now,displayPlans:plans))
+        }
+        let outside=cal.date(byAdding:.day,value:45,to:today)!
+        precondition(display.plans(on:outside).isEmpty && !large.plans(on:outside).isEmpty)
+        let previous=display.plans(on:today)
+        large.activityPlans?.append(ActivityPlan(item:item("fresh",10),day:key,startMinute:1300))
+        precondition(display.plans(on:today)==previous)
+        precondition(CalendarVisiblePlans(large,dates:dates).plans(on:today).count==previous.count+1)
+        print("PASS visible-week snapshot: exact order, agenda, gaps, active interval, out-of-range dates and fresh render")
         print("PASS Calendar geometry: drag offset/column, invalid coordinates, current/future windows, conflict, free entry reuse, keyboard and wheel")
     }
 }

@@ -344,7 +344,11 @@ struct DayBook: Codable {
 
     func plans(on date: Date) -> [ActivityPlan] {
         let day = LocalDay.string(date)
-        return (activityPlans ?? []).filter { $0.day == day }.sorted { left, right in
+        return Self.orderedPlans((activityPlans ?? []).filter { $0.day == day })
+    }
+
+    fileprivate static func orderedPlans(_ plans:[ActivityPlan])->[ActivityPlan] {
+        plans.sorted { left, right in
             let leftMinute = left.startMinute ?? 1440
             let rightMinute = right.startMinute ?? 1440
             return leftMinute < rightMinute
@@ -755,7 +759,10 @@ struct DayAgenda {
     }
     var remaining: Int { capacity - needed }
 
-    init(_ book: DayBook, date: Date, now: Date) {
+    // A render-only caller may supply the already sorted plans for this
+    // date from its immutable visible-calendar snapshot. Mutating paths
+    // still read the live book and validate their original records.
+    init(_ book: DayBook, date: Date, now: Date, displayPlans:[ActivityPlan]?=nil) {
         let calendar = Calendar.current
         let same = calendar.isDate(date, inSameDayAs: now)
         let earlier = calendar.compare(date, to: now, toGranularity: .day) == .orderedAscending
@@ -765,7 +772,7 @@ struct DayAgenda {
         partialMinute = calendar.dateInterval(of: .minute, for: now)?.start != now
         today = same
         past = earlier
-        let all = book.plans(on: date)
+        let all = displayPlans ?? book.plans(on: date)
         plans = all
         let open = all.filter { $0.isOpen && $0.id != book.active?.planID }
         pending = open
@@ -975,6 +982,26 @@ enum PlannerCalendarMode: String, CaseIterable, Identifiable {
     var key: String { "plannerCalendarMode"+rawValue.capitalized }
 }
 
+/// A single, immutable render snapshot of the visible dates. Grouping the
+/// whole history separately in every timeline column and header used to
+/// repeat even while dragging. Retain only the days currently on screen.
+struct CalendarVisiblePlans {
+    private let grouped:[String:[ActivityPlan]]
+
+    init(_ book:DayBook,dates:[Date]) {
+        let visible=Set(dates.map{LocalDay.string($0)})
+        var result=[String:[ActivityPlan]]()
+        for plan in book.activityPlans ?? [] where visible.contains(plan.day) {
+            result[plan.day,default:[]].append(plan)
+        }
+        grouped=result.mapValues(DayBook.orderedPlans)
+    }
+
+    func plans(on date:Date)->[ActivityPlan] {
+        grouped[LocalDay.string(date)] ?? []
+    }
+}
+
 enum PlannerCalendarGeometry {
     static func days(_ date: Date, mode: PlannerCalendarMode, calendar: Calendar) -> [Date] {
         switch mode {
@@ -1063,10 +1090,11 @@ enum PlannerCalendarGeometry {
         let minute=calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now)
         return min(1440,minute+(calendar.dateInterval(of:.minute,for:now)?.start==now ? 0:1))
     }
-    static func manualGaps(_ book:DayBook,date:Date,now:Date,excludingID:String?=nil)->[Range<Int>] {
+    static func manualGaps(_ book:DayBook,date:Date,now:Date,excludingID:String?=nil,
+                           displayPlans:[ActivityPlan]?=nil)->[Range<Int>] {
         let cal=Calendar.current
         guard let earliest=earliestManualMinute(date:date,now:now),earliest<1440 else{return []}
-        var occupied=book.plans(on:date).compactMap { plan -> Range<Int>? in
+        var occupied=(displayPlans ?? book.plans(on:date)).compactMap { plan -> Range<Int>? in
             guard plan.id != excludingID,let start=plan.startMinute,(0..<1440).contains(start),plan.item.minutes>0 else{return nil}
             return start..<min(1440,start+min(1440,plan.item.minutes))
         }
