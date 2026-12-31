@@ -99,6 +99,7 @@ struct AccountSyncTests {
         precondition(a.enableAccountSync(importExisting: true))
         precondition(a.day.proGoalPreferences?.isEmpty != false && !a.hasPro)
         try await wait { a.accountSyncStatus == .synced }
+        precondition(a.accountCalendarSyncAvailable == true)
         precondition(a.tasks.count == 1 && a.goals.count == 1 && a.sessions.count == 1)
         precondition(a.goals[0].applicationIDs.isEmpty && a.goals[0].siteHosts.isEmpty)
         precondition(b.enableAccountSync(importExisting: false))
@@ -156,14 +157,14 @@ struct AccountSyncTests {
         a.day.proTemplates?[0].name = "Pending"
         a.day.favorites.insert(item.id)
         try await wait { a.accountSyncStatus == .idle }
-        precondition(a.day.proTemplates?.first?.name == "Pending")
+        precondition(a.accountCalendarSyncAvailable == true && a.day.proTemplates?.first?.name == "Pending")
         b.syncAccountNow()
         try await wait { b.accountSyncStatus == .synced && b.day.favorites.contains(item.id) }
         precondition(b.day.proTemplates == [template])
         AccountSyncMock.version = 1
         a.day.hidden.insert(item.id)
         try await wait { a.accountSyncStatus == .idle }
-        precondition(a.day.hidden.contains(item.id) && a.day.proTemplates?.first?.name == "Pending")
+        precondition(a.accountCalendarSyncAvailable == false && a.day.hidden.contains(item.id) && a.day.proTemplates?.first?.name == "Pending")
         AccountSyncMock.version = 3
         a.syncAccountNow()
         try await wait { a.accountSyncStatus == .synced }
@@ -211,6 +212,7 @@ struct AccountSyncTests {
         let previous = b.proWorkspaceGeneration
         b.openPro()
         b.disableAccountSync()
+        precondition(b.accountCalendarSyncAvailable == nil)
         precondition(b.proSheet == nil && b.proWorkspaceGeneration != previous)
         precondition(b.day.proGoalPreferences == nil && b.day.proTemplates == nil)
         precondition(!b.accountSyncEnabled && b.tasks.map(\.title) == ["Guest B private"] && b.goals.isEmpty)

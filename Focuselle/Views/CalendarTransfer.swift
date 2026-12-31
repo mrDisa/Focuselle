@@ -97,8 +97,11 @@ struct CalendarImportPanel: View {
                 } label: {Label(t("Выбрать файл .ics","Choose .ics file"),systemImage:"folder")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(loading)
                 if loading { Text(t("Читаем календарь…","Reading calendar…")) }
-                Text(t("Файл обрабатывается на Mac. События сохраняются в пространстве аккаунта на этом Mac. Перенос между устройствами зависит от поддержки сервера. Участники, ссылки и места не переносятся.",
-                       "The file stays on this Mac. Events are saved in the account workspace on this Mac. Transfer across devices requires server support. Attendees, descriptions and locations are omitted."))
+                Text(state.accountCalendarSyncAvailable == true
+                    ? t("Файл обрабатывается на Mac. События будут синхронизированы с твоим аккаунтом. Участники, ссылки и места не переносятся.",
+                        "The file is processed on your Mac. Events will sync with your account. Attendees, links and locations are omitted.")
+                    : t("Файл обрабатывается на Mac. Пока доступность облачной синхронизации календаря не подтверждена, события сохраняются на этом Mac. Участники, ссылки и места не переносятся.",
+                        "The file is processed on your Mac. Events stay on this Mac until calendar sync is confirmed. Attendees, links and locations are omitted."))
                     .font(.callout).foregroundStyle(palette.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
         }.disabled(loading)
@@ -169,7 +172,11 @@ struct CalendarImportPanel: View {
     }
     @ViewBuilder private func success(_ value:CalendarImport.Preview)->some View {
         Text(t("Добавлено на этом Mac · ","Added on this Mac · ")+String(value.additions.count)).font(.headline)
-        Text(t("Для переноса на другие устройства сервер должен поддерживать синхронизацию календаря. Прошедшие занятия остаются без отметок.","Transfer to other devices requires calendar sync support on the server. Past activities remain unmarked."))
+        Text(state.accountCalendarSyncAvailable == true
+            ? t("События будут доступны на других Mac после синхронизации аккаунта. Прошедшие занятия остаются без отметок.",
+                "Events will appear on your other Macs after account sync. Past activities remain unmarked.")
+            : t("Перенос на другие Mac ожидает подтверждения поддержки сервером. Прошедшие занятия остаются без отметок.",
+                "Transfer to other Macs awaits confirmation of server support. Past activities remain unmarked."))
         if let plan=value.additions.last(where:{$0.elapsed(at:Date())}),let date=LocalDay.date(plan.day) {
             Button(t("Подвести итоги за ","Review ")+plan.day) {review=EveningReviewRoute(state,date:date)}
                 .buttonStyle(WorkspaceActionStyle(palette:palette))

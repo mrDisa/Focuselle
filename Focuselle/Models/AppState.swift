@@ -518,12 +518,15 @@ final class AppState: ObservableObject {
     @Published private(set) var accountSyncStatus: AccountSyncStatus = .disabled
     @Published private(set) var accountSyncLastSync: Date?
     @Published private(set) var accountSyncConflictCount = 0
+    // Unknown until this account has received a validated response.
+    @Published private(set) var accountCalendarSyncAvailable: Bool?
     // A reopened workspace must never accept drafts from its previous lifetime.
     @Published private(set) var proWorkspaceGeneration = UUID()
     private var activeSyncScope: SyncScope? {
         didSet {
             guard oldValue != activeSyncScope else { return }
             cancelProfileSync()
+            accountCalendarSyncAvailable = nil
             // Cancel old-scope requests before the replacement DayBook is published.
             calendarReminders.update(workspace: activeSyncScope?.identifier ?? "guest", events: [], language: language)
             proWorkspaceGeneration = UUID()
@@ -1670,6 +1673,7 @@ final class AppState: ObservableObject {
                 guard let next=dayRemote[key], next.revision>=previous.revision,
                       next.revision != previous.revision || SyncCodec.same(next.payload,previous.payload) else { throw SyncFailure.invalid }
             }
+            accountCalendarSyncAvailable = version.supports(SyncKey(kind: .plan, id: ""))
             let current = try store.syncSnapshot(visits: store.syncVisits(scope))
             let dayCurrent=try DayCloudCodec.snapshot(day)
             var dayDesired=SyncMerge.merge(sent:daySent,current:dayCurrent,latest:dayRemote)

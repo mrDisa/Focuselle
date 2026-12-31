@@ -570,6 +570,12 @@ struct AccountProfilePage: View {
                     Text(state.text("profileSyncTitle")).font(.system(size: 13, weight: .medium))
                     Text(state.text(syncStatusKey)).font(.system(size: 11)).foregroundStyle(palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if state.accountSyncEnabled {
+                        Text(state.text(state.accountCalendarSyncAvailable == true ? "profileCalendarSyncAvailable" :
+                            state.accountCalendarSyncAvailable == false ? "profileCalendarSyncLocal" : "profileCalendarSyncChecking"))
+                            .font(.system(size: 11)).foregroundStyle(palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let date = state.accountSyncLastSync {
                         Text(state.text("profileSyncLast") + " " + date.formatted(.dateTime.day().month().hour().minute().locale(state.locale)))
                             .font(.system(size: 10)).foregroundStyle(palette.secondary)

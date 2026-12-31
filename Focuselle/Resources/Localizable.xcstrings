@@ -1010,55 +1010,55 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Работай без входа или синхронизируй задачи, цели и фокус. Календарь пока хранится на этом Mac."
+            "value": "Работай без входа или включи синхронизацию задач, целей, календаря и фокуса в профиле."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use without signing in or sync tasks, goals and focus. Calendar stays on this Mac for now."
+            "value": "Use without signing in or enable sync for tasks, goals, calendar and focus in your profile."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ログインなしで利用、またはタスク・目標・集中を同期。カレンダーは現在この Mac に保存。"
+            "value": "ログインなしで使うか、プロフィールでタスク・目標・カレンダー・集中の同期を有効に。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "免登录使用，或同步任务、目标和专注时间。日历暂存在此 Mac。"
+            "value": "免登录使用，或在个人资料中启用任务、目标、日历和专注记录的同步。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로그인 없이 사용하거나 작업, 목표, 집중 기록을 동기화하세요. 캘린더는 현재 이 Mac에 저장됩니다."
+            "value": "로그인 없이 사용하거나 프로필에서 작업, 목표, 캘린더와 집중 기록 동기화를 켜세요."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nutze die App ohne Anmeldung oder synchronisiere Aufgaben, Ziele und Fokus. Kalender bleibt vorerst auf diesem Mac."
+            "value": "Nutze die App ohne Anmeldung oder aktiviere im Profil den Sync von Aufgaben, Zielen, Kalender und Fokus."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilise sans compte ou synchronise tâches, objectifs et concentration. Calendrier sur ce Mac pour l’instant."
+            "value": "Utilise sans compte ou active dans le profil la synchro des tâches, objectifs, calendrier et concentration."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa sin iniciar sesión o sincroniza tareas, metas y enfoque. El calendario queda en este Mac por ahora."
+            "value": "Usa sin iniciar sesión o activa en el perfil la sincronización de tareas, metas, calendario y enfoque."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use sem entrar ou sincronize tarefas, metas e foco. Por enquanto, o calendário fica neste Mac."
+            "value": "Use sem entrar ou ative no perfil a sincronização de tarefas, metas, calendário e foco."
           }
         }
       }
@@ -32718,6 +32718,183 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭迷你计时器"
+          }
+        }
+      }
+    },
+    "profileCalendarSyncAvailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Календарь: синхронизация поддерживается"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar: sync supported"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カレンダー：同期対応"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日历：支持同步"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더: 동기화 지원"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender: Sync verfügbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendrier : synchro prise en charge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendario: sincronización compatible"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendário: sincronização disponível"
+          }
+        }
+      }
+    },
+    "profileCalendarSyncLocal": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Календарь пока только на этом Mac"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar stays on this Mac for now"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カレンダーは現在この Mac のみ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日历暂仅保存在此 Mac"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더는 현재 이 Mac에만 저장됩니다"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender vorerst nur auf diesem Mac"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendrier sur ce Mac pour l’instant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendario solo en este Mac por ahora"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendário apenas neste Mac por enquanto"
+          }
+        }
+      }
+    },
+    "profileCalendarSyncChecking": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Календарь: проверяем доступность синхронизации"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar: checking sync availability"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カレンダー：同期の確認中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日历：正在检查同步可用性"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "캘린더: 동기화 가능 여부 확인 중"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender: Sync wird geprüft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendrier : vérification de la synchro"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendario: comprobando sincronización"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendário: verificando sincronização"
           }
         }
       }
