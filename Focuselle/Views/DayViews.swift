@@ -2112,6 +2112,38 @@ struct ActivityPlannerView: View {
     private var plannerCalendar:Calendar {
         var c=Calendar.current;c.locale=state.locale;return c
     }
+    @ViewBuilder private func calendarMarkerStrip(_ dates: [Date]) -> some View {
+        let markers = state.day.calendarMarkers(on:dates)
+        if !markers.isEmpty {
+            HStack(spacing:10) {
+                Text(state.language == "ru" ? "Весь день" : "All day")
+                    .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(spacing:6) {
+                        ForEach(markers) { marker in
+                            if let date = LocalDay.date(marker.day) {
+                                let name = state.title(marker.item)
+                                let prefix = dates.count == 1 ? "" : date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))+" · "
+                                Button { state.plannerDate = date; calendarMode = .day } label: {
+                                    Text(prefix+name).lineLimit(1).font(.callout.weight(.medium))
+                                        .padding(.horizontal,10).padding(.vertical,5)
+                                        .background(palette.selected,in:Capsule())
+                                }.buttonStyle(.plain)
+                                    .help(prefix+name)
+                                    .contextMenu {
+                                        Button(state.text("desktopPlannerRemove"),role:.destructive) {
+                                            removalWorkspace=state.proWorkspaceGeneration
+                                            pendingRemoval=marker
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }.frame(height:30)
+            }.accessibilityIdentifier("calendar.allDay")
+        }
+    }
+
     private func calendarSchedule(_ agenda:DayAgenda,now:Date)->some View {
         let dates=PlannerCalendarGeometry.days(state.plannerDate,mode:calendarMode,calendar:plannerCalendar)
         let flexible=agenda.plans.filter{$0.startMinute==nil}
@@ -2190,6 +2222,7 @@ struct ActivityPlannerView: View {
                      }.frame(maxHeight:380).focusellePanelEntrance()
                  }
             }
+            calendarMarkerStrip(dates)
             if agenda.plans.contains(where:{$0.isOpen && $0.startMinute != nil && !state.day.canSchedule($0,dayLimit:1440)}) {
                 Label(state.text("profileSyncScheduleOverlap"),systemImage:"calendar.badge.exclamationmark")
                     .font(.caption).foregroundStyle(palette.secondary)
@@ -2628,7 +2661,7 @@ struct ActivityPlannerView: View {
         var calendar = Calendar.current
         calendar.locale = state.locale
         let first = calendar.dateInterval(of: .weekOfYear, for: state.plannerDate)?.start ?? state.plannerDate
-        let plannedDays = Dictionary(grouping: state.day.activityPlans ?? [], by: \.day)
+        let plannedDays = Dictionary(grouping: state.day.scheduledPlans, by: \.day)
         return HStack(spacing: 2) {
             ForEach(0..<7, id: \.self) { index in
                 if let day = calendar.date(byAdding: .day, value: index, to: first) {

@@ -139,8 +139,8 @@ struct CalendarImportPanel: View {
             LazyVStack(alignment:.leading,spacing:11) {
                 Text(t("Проверка перед импортом","Review import")).font(.headline)
                 Text((state.displayedName ?? "")+" · "+r.zone).font(.caption).foregroundStyle(palette.secondary)
-                Text(t("Добавятся только планы. Фактическое время не начисляется.","Plans only. No time will be logged.")).font(.callout)
-                if r.allDay>0 {Text(t("На весь день · \(r.allDay). Без времени начала, по 24 ч плана за день.","All day · \(r.allDay). Untimed, 24 planned hours per day."))}
+                Text(t("Добавятся планы и отметки календаря. Фактическое время не начисляется.","Schedules and calendar markers only. No time will be logged.")).font(.callout)
+                if r.allDay>0 {Text(t("На весь день · \(r.allDay). Отметки без плановых минут.","All day · \(r.allDay). Markers without planned time."))}
                 if r.split>0 {Text(t("Разделены по дням или границам периода · \(r.split)","Split by day or range boundary · \(r.split)"))}
                 if r.rounded>0 {Text(t("Округлены до целых минут · \(r.rounded)","Rounded to minute boundaries · \(r.rounded)"))}
                 if p.duplicates+r.repeated>0 {Text(t("Повторы и ранее перенесённые события · ","Duplicates and prior imports · ")+String(p.duplicates+r.repeated))}
@@ -154,7 +154,7 @@ struct CalendarImportPanel: View {
                     ForEach(p.conflicts) { row($0) }
                 }
                 Divider()
-                Text(t("Новые занятия · ","New activities · ")+String(p.additions.count)).font(.headline)
+                Text(t("Новые записи · ","New entries · ")+String(p.additions.count)).font(.headline)
                 ForEach(p.additions) { row($0) }
             }.frame(maxWidth:.infinity,alignment:.leading).font(.callout)
         }
@@ -162,7 +162,8 @@ struct CalendarImportPanel: View {
     private func row(_ plan:ActivityPlan)->some View {
         VStack(alignment:.leading,spacing:3) {
             Text(state.title(plan.item)).fontWeight(.medium)
-            Text(plan.day+" · "+(plan.startMinute.map(plannedTime) ?? t("Весь день","All day"))+" · \(plan.item.minutes) "+t("мин","min"))
+            Text(plan.day+" · "+(plan.isCalendarMarker ? t("Весь день","All day") :
+                (plan.startMinute.map(plannedTime) ?? "")+" · \(plan.item.minutes) "+t("мин","min")))
                 .font(.caption).foregroundStyle(palette.secondary)
         }
     }

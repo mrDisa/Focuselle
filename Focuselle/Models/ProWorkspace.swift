@@ -136,7 +136,7 @@ enum NativeProPlanning {
                     day:session.localDay,seconds:session.focusSeconds,spans:session.focusSpans ?? [])
         }
         seen.removeAll()
-        for plan in (book.activityPlans ?? []).filter({$0.day>=lower && $0.day<upper}).sorted(by:{$0.id<$1.id}) where seen.insert(plan.id).inserted {
+        for plan in book.scheduledPlans.filter({$0.day>=lower && $0.day<upper}).sorted(by:{$0.id<$1.id}) where seen.insert(plan.id).inserted {
             // Closed or explicit marks only; elapsed open plans never enter the denominator.
             if let review=plan.review,review.outcome != .skipped,
                let minutes=review.minutes,(1...1440).contains(minutes) {
@@ -262,7 +262,7 @@ enum NativeProPlanning {
         let referenced=Set(local.history.compactMap(\.planID))
             .union((book.focusLinks ?? [:]).values.compactMap(\.planID))
             .union(directSessions.compactMap{$0.taskID.map{"legacy-task-"+$0}})
-        local.activityPlans=(book.activityPlans ?? []).filter{
+        local.activityPlans=book.scheduledPlans.filter{
             ($0.day>=firstKey && $0.day<=lastKey) || referenced.contains($0.id)
         }
         // Explicitly configured automatic goal progress still counts toward
@@ -589,7 +589,7 @@ enum NativeProPlanning {
         let scope = workspace ?? proWorkspaceGeneration
         guard hasPro,!dayError,scope == proWorkspaceGeneration else {throw ProWorkspaceFailure.access}
         let template=try ProTemplates.capture(id:UUID().uuidString,name:name,day:LocalDay.string(date),
-            plans:day.activityPlans ?? [],activePlanID:day.active?.planID,goalAssignments:day.goalAssignments ?? [:])
+            plans:day.scheduledPlans,activePlanID:day.active?.planID,goalAssignments:day.goalAssignments ?? [:])
         // A template too large for v3 must not disable sync for the account.
         _ = try SyncCodec.encode(template)
         var book=day;book.proTemplates=(book.proTemplates ?? [])+[template]
@@ -598,7 +598,7 @@ enum NativeProPlanning {
     func proTemplateInput(_ template: ProTemplates.Template, start: Date, weeks: Int, now: Date = .now) throws -> ProTemplates.Input {
         guard hasPro,!dayError,LocalDay.string(start)>=LocalDay.string(now) else {throw ProWorkspaceFailure.access}
         guard day.proTemplates?.contains(template) == true else { throw ProWorkspaceFailure.stale }
-        var input = ProTemplates.Input(template:template,startDay:LocalDay.string(start),weeks:weeks,plans:day.activityPlans ?? [],
+        var input = ProTemplates.Input(template:template,startDay:LocalDay.string(start),weeks:weeks,plans:day.scheduledPlans,
             activePlanID:day.active?.planID,goalAssignments:day.goalAssignments ?? [:],goalIDs:Set(goals.map(\.id)),endMinute:day.dayEndMinutes)
         input.workspaceGeneration = proWorkspaceGeneration
         if Calendar.current.isDate(start,inSameDayAs:now) {

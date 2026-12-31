@@ -487,7 +487,7 @@ enum ProAnalytics {
                                     goalActivity:[GoalActivitySegment],calendar:Calendar)
       -> (plans:[Plan],entries:[Entry],goals:[Goal]) {
         let zone = calendar.timeZone
-        let plans = (dayBook.activityPlans ?? []).map {
+        let plans = dayBook.scheduledPlans.map {
             Plan(id: $0.id, day: $0.day, minutes: Double($0.item.minutes), completed: $0.completedAt != nil, outcome: $0.review?.outcome)
         }
         let knownPlans = Set(plans.map(\.id))
@@ -572,7 +572,7 @@ enum ProAnalytics {
         let count=min(366,max(1,dayCount))
         let end=dayKey(endingAt,zone:calendar.timeZone),start=shiftDay(end,by:1-count)
         var metadata:[String:(Pastime?,String?)]=[:],planned:[String:Double]=[:],seen=Set<String>()
-        for plan in dayBook.activityPlans ?? [] where seen.insert(plan.id).inserted && plan.day>=start && plan.day<=end {
+        for plan in dayBook.scheduledPlans where seen.insert(plan.id).inserted && plan.day>=start && plan.day<=end {
             metadata[plan.item.id]=(plan.item,plan.item.name)
             planned[plan.item.id,default:0] += Double(plan.item.minutes)
         }

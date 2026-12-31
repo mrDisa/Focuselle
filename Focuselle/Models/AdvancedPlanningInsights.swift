@@ -84,7 +84,7 @@ struct AdvancedPlanningInsights {
         }
         func day(_ date:Date) -> String { LocalDay.string(date,timeZone:calendar.timeZone) }
         let firstDay = day(first), today = day(cutoff)
-        let plans = book.activityPlans ?? []
+        let plans = book.scheduledPlans
         let duplicates = duplicateIDs(plans), duplicateRows = duplicateIDs(book.history)
         let realSessions = sessions.filter { !$0.isRecordedActivityTime && !$0.id.hasPrefix("activity-") }
         let duplicateSessions = duplicateIDs(realSessions)

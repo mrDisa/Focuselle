@@ -38,7 +38,7 @@ struct CalendarCopy: Equatable {
         let previews = try targets.map { date -> ProTemplates.Preview in
             let target = LocalDay.string(date)
             guard target != key, target >= LocalDay.string(now) else { throw ProWorkspaceFailure.invalid }
-            var input = ProTemplates.Input(template:template,startDay:target,plans:day.activityPlans ?? [],
+            var input = ProTemplates.Input(template:template,startDay:target,plans:day.scheduledPlans,
                 goalAssignments:day.goalAssignments ?? [:],goalIDs:Set(goals.map(\.id)),endMinute:day.dayEndMinutes)
             input.workspaceGeneration = proWorkspaceGeneration
             input.recordedPlanIDs = recorded

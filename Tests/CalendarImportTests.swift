@@ -105,6 +105,24 @@ import SwiftUI
         }
         precondition(state.day.activityPlans?.count==6 && state.day.history.isEmpty)
         precondition(state.day.activityPlans!.allSatisfy{$0.isOpen})
+        state.plannerDate = date
+        for dark in [false,true] {
+            for width:CGFloat in [490,760] {
+                state.language = (dark == (width == 490)) ? "ru":"en"
+                let window = NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:width,height:700),styleMask:[.borderless],backing:.buffered,defer:false)
+                window.appearance = NSAppearance(named:dark ? .darkAqua:.aqua)
+                let palette = FocusPalette(phase:.focus,dark:dark)
+                let host = NSHostingView(rootView:ActivityPlannerView(state:state,contentHeight:680,wide:false,catalogWidth:290,initialMode:.day)
+                    .padding(12).frame(width:width,height:700).foregroundStyle(palette.ink).background(palette.background)
+                    .environment(\.colorScheme,dark ? .dark:.light))
+                window.contentView=host
+                window.orderFront(nil)
+                try await Task.sleep(for:.milliseconds(500))
+                let name = "marker-\(Int(width))-" + (dark ? "dark":"light")
+                try capture(host,output.appendingPathComponent(name+".png"))
+                window.orderOut(nil)
+            }
+        }
         state.syncAccountNow()
         try await PlanNavigationTests.wait {state.accountSyncStatus == .synced}
         precondition(AccountSyncMock.rows.values.flatMap{$0.values}.filter{$0.kind == .plan}.count == 6)
@@ -125,7 +143,30 @@ import SwiftUI
         let again = CalendarImport.preview(parsed,book:restored.day,workspace:restored.proWorkspaceGeneration)
         precondition(again.duplicates == 6 && again.additions.isEmpty && restored.day.history.isEmpty)
         let agenda = DayAgenda(restored.day,date:date,now:Date())
-        precondition(agenda.missed.isEmpty && agenda.pending.count == 3 && agenda.flexible.count == 1)
+        precondition(agenda.missed.isEmpty && agenda.pending.count == 2 && agenda.flexible.isEmpty)
+        let markers = restored.day.calendarMarkers(on:[date])
+        precondition(markers.count == 1 && markers.first?.item.name == "Выходной")
+        precondition(CalendarVisiblePlans(restored.day,dates:[date]).plans(on:date).count == 2)
+        let summary = TodayTimeSummary(book:restored.day,sessions:[],activity:[],now:date)
+        precondition(summary.planned == 150 && summary.count == 2 && summary.measured == 0 && summary.manual == 0)
+        let report = ProAnalytics.report(dayBook:restored.day,goals:[],sessions:[],endingAt:date,dayCount:7)
+        precondition(report.current.plannedMinutes == 150 && report.current.actualMinutes == 0 && report.current.totalPlans == 2)
+        var empty = DayBook()
+        empty.activityPlans = markers
+        precondition(!empty.canRecordPlan(markers[0],now:Date()))
+        precondition(empty.removingPlan(markers[0])?.activityPlans?.isEmpty == true)
+        precondition(empty.pendingReviewDays(now:Date()).isEmpty)
+        let allocation = ProAnalytics.activityAllocation(dayBook:restored.day,goals:[],sessions:[],endingAt:date,dayCount:7)
+        precondition(allocation.rows.count == 2 && allocation.rows.reduce(0) { $0 + $1.plannedMinutes } == 150)
+        let markerAllocation = ProAnalytics.activityAllocation(dayBook:empty,goals:[],sessions:[],endingAt:date,dayCount:7)
+        precondition(markerAllocation.rows.isEmpty)
+        let only = ProAnalytics.report(dayBook:empty,goals:[],sessions:[],endingAt:date,dayCount:7)
+        precondition(!only.hasData && only.current.totalPlans == 0 && only.current.plannedMinutes == 0)
+        let ahead = Calendar.current.date(byAdding:.day,value:-1,to:date)!
+        let withMarker = DayAgenda(empty,date:date,now:ahead)
+        let baseline = DayAgenda(DayBook(),date:date,now:ahead)
+        precondition(withMarker.remaining == baseline.remaining && withMarker.freeNow == baseline.freeNow)
+        print("PASS synced all-day marker, mixed agenda, zero marker plan/actual, no attendance or capacity impact")
         precondition((try? restored.applyCalendarImport(again,accountID:SupabaseAuthMock.id)) == nil)
         await restored.account.logout()
         SupabaseAuthMock.accessToken = "other_test_token"

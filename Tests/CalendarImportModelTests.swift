@@ -49,6 +49,21 @@ import Foundation
         let nyDaily = try parse(daily)
         let utcDaily = try parse(daily,zone:TimeZone(secondsFromGMT:0)!)
         precondition(nyDaily.plans.count == 3 && nyDaily.plans == utcDaily.plans)
+        let timed = try parse("""
+        BEGIN:VEVENT
+        UID:midnight
+        SUMMARY:Night shift
+        DTSTART:20260310T000000
+        DTEND:20260311T000000
+        END:VEVENT
+        """)
+        precondition(timed.plans.count == 1 && timed.plans[0].startMinute == 0)
+        precondition(!timed.plans[0].isCalendarMarker && timed.plans[0].item.minutes == 1440)
+        precondition(nyDaily.plans.allSatisfy(\.isCalendarMarker))
+        var mixed = DayBook()
+        mixed.activityPlans = nyDaily.plans + timed.plans
+        precondition(mixed.scheduledPlans == timed.plans)
+        precondition(CalendarImport.preview(nyDaily,book:mixed,workspace:UUID()).duplicates == 3)
         let duplicate=try parse(repeating+"\n"+repeating)
         precondition(duplicate.plans==data.plans && duplicate.repeated==3)
         let other=try parse("""

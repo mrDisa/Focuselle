@@ -46,10 +46,18 @@ struct ActivityPlan: Codable, Identifiable, Equatable {
     // Absent on older plans. A skipped/partial plan is closed, but never
     // contributes a completed plan to statistics.
     var review: PlanReview? = nil
+    // The existing sync format requires a positive duration. This signature
+    // also recognizes date-only records imported before marker support.
+    // A real midnight-to-midnight interval has a non-nil startMinute.
+    var isCalendarMarker: Bool {
+        id.hasPrefix("ics-") && item.id.hasPrefix("icsitem-") &&
+            startMinute == nil && item.minutes == 1440 && completedAt == nil && review == nil
+    }
     var isOpen: Bool { completedAt == nil && review == nil }
     var isDone: Bool { review.map { $0.outcome == .done } ?? (completedAt != nil) }
 
     func elapsed(at now: Date) -> Bool {
+        guard !isCalendarMarker else { return false }
         let today = LocalDay.string(now)
         if day != today { return day < today }
         guard let startMinute, (0..<1440).contains(startMinute), (1...1440).contains(item.minutes) else { return false }
@@ -103,7 +111,7 @@ extension DayBook {
     // as the review itself, with one scan of history, newest date first.
     func pendingReviewDays(now: Date) -> [PendingReviewDay] {
         let today = LocalDay.string(now)
-        let candidates = (activityPlans ?? []).filter {
+        let candidates = scheduledPlans.filter {
             $0.day <= today && $0.isOpen && $0.id != active?.planID &&
                 ($0.day < today || $0.elapsed(at: now))
         }
@@ -225,6 +233,12 @@ struct DayBook: Codable {
     var last: Pastime?
     var anchor: Date?
     var activityPlans: [ActivityPlan]?
+    var scheduledPlans: [ActivityPlan] { (activityPlans ?? []).filter { !$0.isCalendarMarker } }
+    func calendarMarkers(on dates: [Date]) -> [ActivityPlan] {
+        let keys = Set(dates.map { LocalDay.string($0) })
+        return (activityPlans ?? []).filter { keys.contains($0.day) && $0.isCalendarMarker }
+            .sorted { ($0.day,$0.id) < ($1.day,$1.id) }
+    }
     var goalAssignments: [String: String]?
     var migratedActivityPlanner: Bool?
     // Optional for day books saved before habits were introduced.
@@ -344,7 +358,7 @@ struct DayBook: Codable {
 
     func plans(on date: Date) -> [ActivityPlan] {
         let day = LocalDay.string(date)
-        return Self.orderedPlans((activityPlans ?? []).filter { $0.day == day })
+        return Self.orderedPlans((activityPlans ?? []).filter { $0.day == day && !$0.isCalendarMarker })
     }
 
     fileprivate static func orderedPlans(_ plans:[ActivityPlan])->[ActivityPlan] {
@@ -414,7 +428,7 @@ struct DayBook: Codable {
     /// permission to overwrite or recreate that plan.
     func canEditPlan(_ proposed:ActivityPlan,replacing expected:ActivityPlan?,dayLimit:Int?=nil)->Bool {
         let existing=(activityPlans ?? []).filter{$0.id==proposed.id}
-        guard proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id,
+        guard !proposed.isCalendarMarker, expected?.isCalendarMarker != true, proposed.isOpen,Self.safeItem(proposed.item),active?.planID != proposed.id,
               !hasRecordedPlan(proposed.id) else{return false}
         if let expected {
             guard expected.id==proposed.id,expected.isOpen,existing==[expected] else{return false}
@@ -700,7 +714,7 @@ struct DayBook: Codable {
     /// already recorded activity. A legacy/synced open flag alone is not
     /// enough to permit adding a second completion for the same plan.
     func canRecordPlan(_ plan: ActivityPlan, now: Date) -> Bool {
-        guard plan.isOpen, plan.day <= LocalDay.string(now),
+        guard !plan.isCalendarMarker, plan.isOpen, plan.day <= LocalDay.string(now),
               let date = LocalDay.date(plan.day), LocalDay.string(date) == plan.day,
               active?.planID != plan.id, !hasRecordedPlan(plan.id),
               let matches = activityPlans?.filter({ $0.id == plan.id }),
@@ -772,7 +786,7 @@ struct DayAgenda {
         partialMinute = calendar.dateInterval(of: .minute, for: now)?.start != now
         today = same
         past = earlier
-        let all = displayPlans ?? book.plans(on: date)
+        let all = displayPlans?.filter { !$0.isCalendarMarker } ?? book.plans(on: date)
         plans = all
         let open = all.filter { $0.isOpen && $0.id != book.active?.planID }
         pending = open
@@ -834,7 +848,7 @@ struct SharedPlan: Codable {
     }
 
     static func export(from book: DayBook, today: String) throws -> Data {
-        let plans = (book.activityPlans ?? []).filter { $0.isOpen && $0.day >= today }
+        let plans = book.scheduledPlans.filter { $0.isOpen && $0.day >= today }
         guard plans.count <= maxPlans else { throw CocoaError(.fileReadTooLarge) }
         let data = try JSONEncoder().encode(Self(plans: plans))
         guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
@@ -889,7 +903,7 @@ struct SharedPlan: Codable {
                   item.name.map({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? builtIns.contains(item.id)
             else { throw CocoaError(.fileReadCorruptFile) }
             let elapsedToday = plan.day == today && plan.startMinute.map { $0 < (earliestTodayMinute ?? 0) } == true
-            if !plan.isOpen || plan.day < today || elapsedToday {
+            if plan.isCalendarMarker || !plan.isOpen || plan.day < today || elapsedToday {
                 preview.inactive += 1
             } else if ids.contains(plan.id) {
                 preview.duplicates += 1
@@ -929,7 +943,7 @@ struct TodayTimeSummary {
         let start = calendar.startOfDay(for: now)
         let range = DateInterval(start: start, end: now)
         let key = LocalDay.string(now, timeZone: calendar.timeZone)
-        let plans = (book.activityPlans ?? []).filter { $0.day == key }
+        let plans = book.scheduledPlans.filter { $0.day == key }
         planned = plans.reduce(0) { $0 + ((1...1440).contains($1.item.minutes) ? $1.item.minutes : 0) }
         // Explicit reviews are authoritative. Legacy completions have only
         // completedAt. A skipped/partial review never counts as done.
@@ -992,7 +1006,7 @@ struct CalendarVisiblePlans {
     init(_ book:DayBook,dates:[Date]) {
         let visible=Set(dates.map{LocalDay.string($0)})
         var result=[String:[ActivityPlan]]()
-        for plan in book.activityPlans ?? [] where visible.contains(plan.day) {
+        for plan in book.activityPlans ?? [] where visible.contains(plan.day) && !plan.isCalendarMarker {
             result[plan.day,default:[]].append(plan)
         }
         grouped=result.mapValues(DayBook.orderedPlans)
@@ -1204,7 +1218,7 @@ enum CalendarQuickPlan {
         let loggedPlans=Set(records.compactMap(\.planID))
         var counts=[String:Int]()
         for record in records{counts[record.item.id,default:0]+=1}
-        for plan in book.activityPlans ?? [] where plan.day>=first && plan.day<=last && !loggedPlans.contains(plan.id) {
+        for plan in book.scheduledPlans where plan.day>=first && plan.day<=last && !loggedPlans.contains(plan.id) {
             counts[plan.item.id,default:0]+=1
         }
         let queued=Set(book.plans(on:date).filter{$0.startMinute==nil && $0.isOpen}.map{$0.item.id})
