@@ -103,6 +103,106 @@ struct ProActivityAllocation: Equatable {
     let totalMinutes:Double
     let ambiguousMinutes:Double
     let unplacedMinutes:Double
+    var week:ProWeekDetail? = nil
+}
+
+/// Only built for seven-day activity allocations. Exact pieces come from
+/// the same sweep as the totals, never from a planned start or a day average.
+struct ProWeekDetail:Equatable {
+    struct Key:Hashable { let day:String; let activity:String }
+    struct Slice:Equatable { let key:Key; let span:FocusSpan }
+    struct Cell:Equatable {
+        var planned=0.0, actual=0.0, unplaced=0.0, unplanned=0.0
+        var comparisons=[Comparison]()
+    }
+    struct Comparison:Equatable {
+        let planned:Double
+        let actual:Double
+        var extra:Double {max(0,actual-planned)}
+    }
+    struct Pattern:Equatable {
+        let count:Int
+        let overruns:Int
+        let extra:Double
+    }
+    var cells=[Key:Cell]()
+    var intervals=[Slice]()
+    var ambiguous=[String:Double]()
+    var patterns=[String:Pattern]()
+
+    fileprivate final class Builder {
+        private var detail=ProWeekDetail()
+        private var plans=[String:ActivityPlan]()
+        private var invalid=Set<String>()
+        private var recorded=[String:Double]()
+        private var untimed=Set<String>()
+        private let start:String,end:String
+
+        init(start:String,end:String,plans:[ActivityPlan],entries:[ProAnalytics.Entry]) {
+            self.start=start;self.end=end
+            var seen=Set<String>()
+            for plan in plans where !plan.id.isEmpty {
+                guard seen.insert(plan.id).inserted else {invalid.insert(plan.id);continue}
+                guard plan.day>=start,plan.day<=end else{continue}
+                self.plans[plan.id]=plan
+                detail.cells[Key(day:plan.day,activity:plan.item.id),default:Cell()].planned+=Double(max(0,plan.item.minutes))
+            }
+            // Never compare a truncated part of a cross-day record to a whole
+            // plan. An entry without a plan link is not inferred by name.
+            for entry in entries {
+                guard let id=entry.planID,let plan=self.plans[id] else{continue}
+                if entry.activityKey != plan.item.id || entry.day != plan.day ||
+                    entry.spans.contains(where:{$0.day != plan.day}) { invalid.insert(id) }
+            }
+        }
+
+        func record(_ day:String,_ entries:[ProAnalytics.Entry],_ minutes:Double,_ span:FocusSpan?) {
+            guard day>=start,day<=end,let first=entries.first else{return}
+            let ids=Set(entries.compactMap(\.planID))
+            guard let activity=first.activityKey,entries.allSatisfy({$0.activityKey==activity}) else {
+                detail.ambiguous[day,default:0]+=minutes
+                invalid.formUnion(ids)
+                return
+            }
+            let key=Key(day:day,activity:activity)
+            detail.cells[key,default:Cell()].actual+=minutes
+            if ids.isEmpty {detail.cells[key,default:Cell()].unplanned+=minutes}
+            if let span {detail.intervals.append(Slice(key:key,span:span))}
+            else {detail.cells[key,default:Cell()].unplaced+=minutes}
+            guard let id=first.planID,entries.allSatisfy({$0.planID==id}),
+                  let plan=plans[id],plan.day==day,plan.item.id==activity else {
+                invalid.formUnion(ids)
+                return
+            }
+            // Multiple scalar logs or scalar + exact cannot be deduplicated.
+            if untimed.contains(id) || (span==nil && recorded[id] != nil) {invalid.insert(id)}
+            if span==nil {untimed.insert(id)}
+            recorded[id,default:0]+=minutes
+        }
+
+        func finish()->ProWeekDetail {
+            var samples=[String:[Comparison]](),days=[String:Set<String>]()
+            for id in recorded.keys.sorted() where !invalid.contains(id) {
+                guard let plan=plans[id],plan.isDone,plan.item.minutes>0,
+                      let actual=recorded[id],actual>0 else{continue}
+                let comparison=Comparison(planned:Double(plan.item.minutes),actual:actual)
+                let key=Key(day:plan.day,activity:plan.item.id)
+                detail.cells[key,default:Cell()].comparisons.append(comparison)
+                samples[key.activity,default:[]].append(comparison)
+                if comparison.extra>0 {days[key.activity,default:[]].insert(key.day)}
+            }
+            // A majority of comparable completions and at least two distinct
+            // days. A single long day never becomes a recurring pattern.
+            for (id,values) in samples where (days[id]?.count ?? 0)>=2 {
+                let longer=values.filter{$0.extra>0}
+                if longer.count*2>values.count {
+                    detail.patterns[id]=Pattern(count:values.count,overruns:longer.count,
+                        extra:longer.reduce(0){$0+$1.extra})
+                }
+            }
+            return detail
+        }
+    }
 }
 
 enum ProAnalytics {
@@ -319,7 +419,8 @@ enum ProAnalytics {
     /// sized range are compared, using only recorded time.
     static func report(plans: [Plan], entries: [Entry], goals: [Goal],
                        endingDay: String, dayCount: Int = 7, calendar: Calendar = .current,
-                       currentDate: Date = Date()) -> ProAnalyticsReport {
+                       currentDate: Date = Date(),
+                       visit: ((String,[Entry],Double,FocusSpan?)->Void)? = nil) -> ProAnalyticsReport {
         let zone = calendar.timeZone, count = min(366, max(1, dayCount))
         let today = dayKey(currentDate, zone: zone)
         let end = validDay(endingDay) ? endingDay : today
@@ -355,6 +456,7 @@ enum ProAnalytics {
                     if planByID[planID] == nil { bucket.orphans.insert(entry.id) }
                 } else if scalar > 0 { bucket.unplanned.insert(entry.id) }
                 if scalar > 0 {
+                    visit?(entry.day,[entry],scalar,nil)
                     bucket.actualMinutes += scalar
                     if entry.planID != nil { bucket.plannedActualMinutes += scalar }
                     else { bucket.unplannedMinutes += scalar }
@@ -398,6 +500,7 @@ enum ProAnalytics {
                     let minutes = date.timeIntervalSince(previousDate) / 60
                     let directEntries = unique(direct.map(\.entry))
                     if !directEntries.isEmpty {
+                        visit?(label,directEntries,minutes,FocusSpan(start:previousDate,end:date))
                         bucket.actualMinutes += minutes
                         if directEntries.contains(where: { $0.planID != nil }) { bucket.plannedActualMinutes += minutes }
                         else { bucket.unplannedMinutes += minutes }
@@ -616,8 +719,9 @@ enum ProAnalytics {
             return value
         }
         let buckets=metadata.keys.sorted().map{Goal(id:$0,title:$0,targetMinutes:1,period:"day")}
+        let detail=count==7 ? ProWeekDetail.Builder(start:start,end:end,plans:dayBook.scheduledPlans,entries:entries):nil
         let report=report(plans:native.plans,entries:entries,goals:buckets,endingDay:end,
-                          dayCount:count,calendar:calendar,currentDate:currentDate)
+                          dayCount:count,calendar:calendar,currentDate:currentDate,visit:detail.map{$0.record})
         let rows=report.goals.compactMap{ goal -> ProActivityAllocation.Row? in
             let plan=planned[goal.id] ?? 0
             guard goal.actualMinutes>0 || goal.previousActualMinutes>0 || plan>0 else{return nil}
@@ -625,7 +729,7 @@ enum ProAnalytics {
             return .init(id:goal.id,item:detail?.0,title:detail?.1,plannedMinutes:plan,actualMinutes:goal.actualMinutes,previousMinutes:goal.previousActualMinutes)
         }.sorted{$0.actualMinutes == $1.actualMinutes ? ($0.plannedMinutes == $1.plannedMinutes ? $0.id<$1.id : $0.plannedMinutes>$1.plannedMinutes) : $0.actualMinutes>$1.actualMinutes}
         return .init(rows:rows,totalMinutes:report.current.actualMinutes,
-                     ambiguousMinutes:report.current.ambiguousGoalMinutes,unplacedMinutes:report.current.unplacedMinutes)
+                     ambiguousMinutes:report.current.ambiguousGoalMinutes,unplacedMinutes:report.current.unplacedMinutes,week:detail?.finish())
     }
 
 }

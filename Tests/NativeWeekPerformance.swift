@@ -49,6 +49,30 @@ import Foundation
             let report = ProAnalytics.report(dayBook:book,goals:[],sessions:sessions,endingAt:now,dayCount:7,currentDate:now)
             return Int(report.current.actualMinutes)
         }
+        let last = calendar.date(byAdding:.day,value:-1,to:now)!
+        measure("completedWeekWithAllocation") {
+            let pair = ProAnalytics.reportAndAllocation(dayBook:book,goals:[],sessions:sessions,goalActivity:[],endingAt:last,dayCount:7,currentDate:now)
+            return Int(pair.1.totalMinutes)
+        }
+        let range = DateInterval(start:calendar.date(byAdding:.day,value:-7,to:now)!,end:now)
+        let samples = sessions.suffix(42).flatMap { session in
+            (0..<100).map { index -> ProUsageSpan in
+                let t = session.startedAt.addingTimeInterval(Double(index*15))
+                return ProUsageSpan(bundleID:index%5==0 ? "fixture.video":"fixture.editor",start:t,end:t.addingTimeInterval(15))
+            }
+        }
+        print("usage=\(samples.count)")
+        measure("observedFocusSeconds") {
+            let insight = ProAttentionInsight.make(range:range,usage:samples,sessions:sessions,categories:["fixture.video":.distracting])
+            precondition(insight.observedSeconds==63000 && insight.distractingSeconds==12600)
+            return Int(insight.observedSeconds)
+        }
+        let detail = ProAnalytics.activityAllocation(dayBook:book,goals:[],sessions:sessions,endingAt:last,dayCount:7,currentDate:now).week!
+        measure("weeklyActivityIntersections") {
+            let value = ProWeekObservations(intervals:detail.intervals,usage:samples,categories:["fixture.video":.distracting],excluded:[])
+            precondition(value.total.observed==63000 && value.total.marked==12600 && value.days.count==7)
+            return Int(value.total.observed)
+        }
         measure("reminderQueue") {
             let specs = CalendarReminderPlanner.specs(events:events,prefs:.init(lead:.fiveMinutes),scope:"week",language:"ru",now:now,calendar:calendar,pendingOnly:true)
             return CalendarReminderPlanner.pending(specs,now:now).count

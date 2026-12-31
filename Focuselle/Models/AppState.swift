@@ -440,6 +440,29 @@ final class AppState: ObservableObject {
         } catch{return nil}
     }
 
+    /// Read by absolute bounds, not report labels. A focus session can
+    /// retain a different source-local day after travel.
+    func proWeekSamples(_ intervals:[ProWeekDetail.Slice],now:Date = .now)->[ProUsageSpan]? {
+        guard hasPro,activeSyncScope != nil,storageReady,!dayError,let store else{return nil}
+        let calendar=Calendar.current
+        guard let first=intervals.first,let last=intervals.last,
+              let cutoff=calendar.date(byAdding:.day,value:-14,to:now) else{return []}
+        let lower=max(cutoff,first.span.start),upper=min(now,last.span.end)
+        guard upper>lower else{return []}
+        var day=calendar.startOfDay(for:lower),result=[ProUsageSpan]()
+        do {
+            while day<upper {
+                guard let next=calendar.date(byAdding:.day,value:1,to:day),next>day else{return nil}
+                for sample in try store.proUsage(on:day,now:now) where sample.valid {
+                    let start=max(lower,day,sample.start),end=min(upper,next,sample.end)
+                    if start<end {result.append(.init(bundleID:sample.bundleID,start:start,end:end))}
+                }
+                day=next
+            }
+            return result
+        } catch {return nil}
+    }
+
     func proAttentionInsight(range:ReportRange,now:Date = .now)->ProAttentionInsight? {
         guard hasPro,activeSyncScope != nil,storageReady,!dayError,let store else{return nil}
         let cal=range.calendar
