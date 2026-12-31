@@ -728,15 +728,6 @@ final class AppState: ObservableObject {
     var transportTitle: String { timer.isRunning ? "pause" : (hasProgress ? "resume" : "start") }
 
     func text(_ key: String) -> String {
-        if key == "profileCacheUnavailable" {return language == "ru" ? "Не удалось прочитать настройки профиля. Данные не сброшены." : "Profile settings couldn't be read. Existing data hasn't been reset."}
-        if key == "editSnapshotChanged" { return language == "ru" ? "Данные изменились. Закройте и откройте редактирование заново." : "This data changed. Reopen the editor before saving." }
-        if key == "dayStorageUnavailableTitle" { return language == "ru" ? "Расписание недоступно" : "Schedule unavailable" }
-        if key == "dayStorageUnavailableDetail" {
-            return language == "ru" ? "Не удалось прочитать или сохранить распорядок. Сохранённые данные не сброшены. Попробуй перезапустить Focuselle." : "Your schedule couldn't be read or saved. Existing data hasn't been reset. Try reopening Focuselle."
-        }
-        if key == "activityLaunchUnavailable" {
-            return language == "ru" ? "Занятие больше не помещается в свободное окно. Проверь календарь." : "This activity no longer fits the available time. Check your calendar."
-        }
         if key == "reviewed" { return language == "ru" ? "Отмечено" : "Reviewed" }
         if key == "dayMissed" { return language == "ru" ? "Не отмечено" : "Unmarked" }
         if catalog.labels[key] != nil { return catalog.text(key, language) }

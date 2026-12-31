@@ -42,4 +42,5 @@ done
     "${calendar_sources[@]}" "$model/AccountSync.swift" Tests/AccountSyncModelTests.swift -o .build/AccountSyncModelTests
 .build/AccountSyncModelTests
 python3 Tests/IsolatedReviewBuildTests.py
+python3 Tests/LocalizationTests.py
 node --test Tests/BrowserDomainTests.mjs Tests/ProductionBrowserWorkerTests.mjs

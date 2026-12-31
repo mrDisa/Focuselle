@@ -941,7 +941,7 @@ struct TodayView: View {
             if !records.isEmpty {
                 Button { showingRecords.toggle() } label: {
                     HStack(spacing: 6) {
-                        Text((state.language == "ru" ? "Записи" : "Records") + " · \(records.count)")
+                        Text(state.text("todayRecordsLabel") + " · \(records.count)")
                         Image(systemName: showingRecords ? "chevron.up" : "chevron.down").font(.caption)
                     }
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32))
@@ -1912,10 +1912,10 @@ struct ActivityPlannerView: View {
                     Text(notice.text).font(.system(size:12,weight:.medium)).fixedSize(horizontal:false,vertical:true)
                     if let reversal=notice.undo,let workspace=notice.workspace {
                         Divider().frame(height:18)
-                        Button(state.language == "ru" ? "Отменить":"Undo") {
+                        Button(state.text("calendarUndoMove")) {
                             reverseCalendarMove(reversal,workspace:workspace)
                         }.buttonStyle(WorkspaceRowStyle(palette:palette)).font(.system(size:12,weight:.semibold))
-                            .accessibilityLabel(state.language == "ru" ? "Отменить перенос занятия":"Undo activity move")
+                            .accessibilityLabel(state.text("calendarUndoMoveAccessibility"))
                     }
                 }.foregroundStyle(palette.ink).padding(.horizontal,14).padding(.vertical,10)
                     .background(palette.elevated,in:RoundedRectangle(cornerRadius:12))
@@ -2051,7 +2051,7 @@ struct ActivityPlannerView: View {
                              planGroup(loose,title:"desktopPlannerNoTime")
                              planGroup(flexible.filter{!$0.isOpen},title:"reviewed")
                              Button(action:openWithoutTime) {
-                                 Label(state.language == "ru" ? "Добавить без времени":"Add without time",systemImage:"plus")
+                                 Label(state.text("calendarAddUntimed"),systemImage:"plus")
                              }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
                                  .disabled(!state.canRequestNewActivity)
                          }.padding(16).frame(width:340,alignment:.leading)
@@ -2149,7 +2149,7 @@ struct ActivityPlannerView: View {
         // Keep the viewport stationary after a direct drag; a highlighted
         // selection would trigger an unrelated scroll-to-hour request.
         // Neither the selected day nor the scroll-anchor token changes.
-        calendarNotice=CalendarNotice(text:state.language == "ru" ? "Занятие перенесено":"Activity moved",
+        calendarNotice=CalendarNotice(text:state.text("calendarMoved"),
             undo:CalendarMoveUndo(original:plan,moved:updated),workspace:workspace)
         return true
     }

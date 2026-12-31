@@ -76,6 +76,7 @@ xcrun swiftc -module-cache-path "$PWD/.build/module-cache" \
     BrowserIntegration/BridgeState.swift BrowserIntegration/Host.swift -o .build/BrowserHostTests
 FOCUS_BROWSER_HOST="$PWD/.build/BrowserHostTests" python3 Tests/BrowserHostRuntimeTests.py
 python3 Tests/IsolatedReviewBuildTests.py
+python3 Tests/LocalizationTests.py
 python3 Tests/UpdatePackagingTests.py
 bash scripts/test-update-signing.sh
 
