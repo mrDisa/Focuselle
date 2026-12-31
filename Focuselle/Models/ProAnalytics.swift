@@ -530,3 +530,51 @@ enum ProAnalytics {
                       calendar: calendar, currentDate: currentDate)
     }
 }
+
+/// Uses persisted activity and focus records. Calendar minutes are only a target.
+struct ProgressInsight {
+    enum Step: Equatable {
+        case review(String, Int)
+        case reserve(Int)
+        case adjust(Int,Int)
+        case repeatGoal(String, Int)
+        case checkOverlap
+        case record
+        case none
+    }
+    let report: ProAnalyticsReport
+    let step: Step
+    var delta: Double? {
+        guard report.current.actualMinutes > 0, report.previous.actualMinutes > 0 else { return nil }
+        return report.current.actualMinutes - report.previous.actualMinutes
+    }
+    init(report:ProAnalyticsReport,pending:[String:Int]) {
+        self.report = report
+        let actual = report.current
+        let overruns = report.days.filter { $0.plannedMinutes > 0 && $0.plannedActualMinutes - $0.plannedMinutes >= 5 }
+        if let latest = report.days.last(where:{ (pending[$0.day] ?? 0) > 0 }) {
+            step = .review(latest.day,pending[latest.day] ?? 0)
+        } else if actual.actualMinutes <= 0 {
+            step = .record
+        } else if actual.overlapMinutes >= 1 {
+            step = .checkOverlap
+        } else if overruns.count >= 2, actual.ambiguousCalendarMinutes == 0,
+                  !report.observations.contains(where:{ $0.code == "missingPlanReference" }) {
+            let excess = overruns.reduce(0.0) { $0 + $1.plannedActualMinutes - $1.plannedMinutes }
+            let average = excess / Double(overruns.count)
+            step = .adjust(overruns.count, Int(min(30,average)/5)*5)
+        } else if actual.unplannedMinutes >= 10 && actual.activeDays > 0 && actual.ambiguousCalendarMinutes == 0 &&
+                  !report.observations.contains(where:{ $0.code == "missingPlanReference" }) {
+            // Reserve at most a half-hour, rounded down to a five-minute slot.
+            let mean = actual.unplannedMinutes / Double(max(1,report.days.filter { $0.unplannedMinutes > 0 }.count))
+            let slot = Int(min(30,mean) / 5) * 5
+            step = slot >= 5 ? .reserve(slot) : .none
+        } else if let goal = report.goals.filter({ $0.actualMinutes > 0 && $0.actualMinutes < $0.targetMinutes })
+            .sorted(by:{ $0.actualMinutes > $1.actualMinutes }).first, actual.ambiguousGoalMinutes == 0 {
+            let next = Int(min(25,ceil(goal.targetMinutes-goal.actualMinutes)))
+            step = .repeatGoal(goal.title,next)
+        } else {
+            step = .none
+        }
+    }
+}

@@ -56,6 +56,18 @@ struct ProAnalyticsTests {
             ProAnalytics.Entry(id:"c",day:sampleDay,spans:[span(sampleDay,660,670)]),
             ProAnalytics.Entry(id:"prev",day:"2026-12-02",goalID:"g1",goalSource:"explicit",manual:true,scalarMinutes:60)
         ],goals:goals)
+        let over = report(plans:[.init(id:"work1",day:sampleDay,minutes:20,completed:true),
+                                 .init(id:"work2",day:end,minutes:20,completed:true)],
+                          entries:[.init(id:"d1",day:sampleDay,planID:"work1",scalarMinutes:30),
+                                   .init(id:"d2",day:end,planID:"work2",scalarMinutes:40)])
+        precondition(ProgressInsight(report:over,pending:[:]).step == .adjust(2,15))
+        let insight = ProgressInsight(report:mixed,pending:[:])
+        precondition(insight.delta == 60 && insight.step == .checkOverlap)
+        precondition(ProgressInsight(report:mixed,pending:[sampleDay:2]).step == .review(sampleDay,2))
+        precondition(ProgressInsight(report:empty,pending:[:]).step == .record)
+        let unplanned = report(entries:[.init(id:"unscheduled",day:sampleDay,manual:true,scalarMinutes:38)])
+        let suggestion = ProgressInsight(report:unplanned,pending:[:])
+        precondition(suggestion.step == .reserve(30) && suggestion.delta == nil)
         near(mixed.current.actualMinutes,120)
         near(mixed.current.plannedActualMinutes,90)
         near(mixed.current.unplannedMinutes,30)
