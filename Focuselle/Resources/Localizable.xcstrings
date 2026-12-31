@@ -2361,6 +2361,65 @@
         }
       }
     },
+    "shelfRemoveDetail": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Занятие исчезнет из полки и текущих привычек. Календарь и история времени останутся."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This activity will be removed from the shelf and current habits. Calendar activities and time history will remain."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアクティビティはライブラリと現在の習慣から削除されます。カレンダーと時間の履歴は残ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此活动将从活动库和当前习惯中移除。日历活动和时间记录会保留。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 활동은 보관함과 현재 습관에서 제거됩니다. 캘린더 활동과 시간 기록은 유지됩니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aktivität wird aus der Sammlung und den aktuellen Gewohnheiten entfernt. Kalender und Zeitverlauf bleiben erhalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette activité sera retirée de la bibliothèque et des habitudes actuelles. Le calendrier et l’historique du temps seront conservés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta actividad se eliminará de la biblioteca y de los hábitos actuales. El calendario y el historial de tiempo se conservarán."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta atividade será removida da biblioteca e dos hábitos atuais. O calendário e o histórico de tempo serão preservados."
+          }
+        }
+      }
+    },
     "planFileLimit": {
       "extractionState": "manual",
       "localizations": {

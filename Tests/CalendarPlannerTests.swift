@@ -46,6 +46,26 @@ import SwiftUI
         precondition(state.removeCalendarPlan(updated,workspace:currentWorkspace))
         let saved=try JSONDecoder().decode(DayBook.self,from:defaults.data(forKey:"dayBook.v1")!)
         precondition(saved.plans(on:tomorrow).isEmpty,"Calendar mutation persisted before reporting success")
+        // Real AppState entry points reject a stale account workspace and
+        // preserve time history when the custom activity is removed from the shelf.
+        let originalBook = state.day
+        var shelf = originalBook
+        shelf.own = [work]; shelf.activityPlans = [localPlan]
+        state.day = shelf
+        precondition(!state.setHabitMembership(work.id,enabled:true,workspace:UUID()))
+        precondition(state.setHabitMembership(work.id,enabled:true,workspace:currentWorkspace))
+        let habitNow = Date()
+        let displayedDay = LocalDay.string(habitNow)
+        precondition(!state.setTodayHabitMark(work.id,checked:true,displayedDay:displayedDay,workspace:UUID(),now:habitNow))
+        precondition(state.setTodayHabitMark(work.id,checked:true,displayedDay:displayedDay,workspace:currentWorkspace,now:habitNow))
+        precondition(!state.setShelfPreference(work,favorite:true,workspace:UUID()))
+        precondition(state.setShelfPreference(work,favorite:true,workspace:currentWorkspace))
+        precondition(!state.link(work,to:nil,replacing:"wrong",workspace:currentWorkspace))
+        precondition(!state.link(work,to:nil,replacing:nil,workspace:UUID()))
+        precondition(!state.removeShelfItem(work,workspace:UUID()))
+        precondition(state.removeShelfItem(work,workspace:currentWorkspace))
+        precondition(state.day.plans(on:tomorrow)==[localPlan] && state.day.habitChecks?[work.id]==[displayedDay])
+        state.day = originalBook
         var book=state.day;book.own=items;book.dayEndMinutes=23*60
         var plans=[ActivityPlan]()
         for (i,date) in dates.enumerated() {

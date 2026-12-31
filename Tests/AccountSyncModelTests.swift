@@ -89,6 +89,7 @@ import Foundation
         try randomizedMerge()
         try historicalDayBoundary(now:now)
         try parentDeletion(now:now)
+        try shelfDeletion(now:now)
         print("PASS Account sync model: device additions, in-flight edits, tombstones, review conflicts, active protection, overlapping independent plans and privacy")
     }
     private struct Generator {
@@ -178,6 +179,28 @@ import Foundation
         precondition(dependencies == [parentRow.key,childRow.key])
         print("PASS remote parent deletion protects locally edited child from SQLite cascade")
     }
+    static func shelfDeletion(now:Date) throws {
+        let item=Pastime(id:"custom-shelf",category:"work",minutes:25,energy:1,resource:"none",name:"Shelf item")
+        let plan=ActivityPlan(item:item,day:LocalDay.string(now),startMinute:nil)
+        let goal=PersonalGoal(title:"Retained goal")
+        var book=DayBook(); book.own=[item]; book.activityPlans=[plan]
+        book.goalAssignments=[item.id:goal.id]
+        book.setHabit(item.id,enabled:true)
+        book.toggleHabitCheck(item.id,on:now)
+        book.favorites=[item.id];book.hidden=[item.id]
+        book.history=[DayEntry(item:item,start:now,end:now,goalID:goal.id,loggedMinutes:12)]
+        let before=try revisioned(DayCloudCodec.snapshot(book),revision:1)
+        let removed=book.removingCatalogItem(item)!
+        let after=try DayCloudCodec.snapshot(removed)
+        let changes=SyncMerge.changes(local:after,base:before)
+        precondition(Set(changes.map(\.kind)) == [.activity,.habit,.favorite,.hidden] &&
+                     changes.allSatisfy{$0.payload==nil})
+        let sync=try DayCloudCodec.apply(after,to:book)
+        precondition(sync.activityPlans==[plan] && sync.history.count==1 && sync.history[0].goalID==goal.id)
+        precondition(sync.habitChecks?[item.id]==[LocalDay.string(now)] && sync.goalAssignments?[item.id]==goal.id)
+        print("PASS shelf sync tombstones preserve schedule, history, habit marks and attribution")
+    }
+
     static func revisioned(_ rows:[SyncKey:SyncRecord],revision:Int) throws->[SyncKey:SyncRecord] {
         try SyncCodec.map(rows.values.map{SyncRecord(kind:$0.kind,id:$0.id,payload:$0.payload,revision:revision)},remote:true)
     }

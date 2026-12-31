@@ -36,17 +36,64 @@ extension AppState {
         goals.first { $0.id == day.goalAssignments?[item.id] }
     }
 
-    func link(_ item: Pastime, to goalID: String?) {
-        guard !dayError else { return }
-        var assignments = day.goalAssignments ?? [:]
-        assignments[item.id] = goalID
-        day.goalAssignments = assignments
+    @discardableResult
+    func link(_ item: Pastime, to goalID: String?, replacing oldGoalID: String?, workspace: UUID) -> Bool {
+        guard workspace == proWorkspaceGeneration, !dayError,
+              pastimes.filter({ $0.id == item.id }) == [item],
+              goalID.map({ id in goals.contains { $0.id == id } }) ?? true,
+              let next = day.assigningGoal(to: item.id, goalID: goalID, replacing: oldGoalID) else { return false }
+        return commitCalendarEdit(next, workspace: workspace)
+    }
+
+    @discardableResult
+    func setHabitMembership(_ id: String, enabled: Bool, workspace: UUID) -> Bool {
+        guard workspace == proWorkspaceGeneration, !dayError,
+              !enabled || pastimes.contains(where: { $0.id == id }) else { return false }
+        if (day.habitIDs?.contains(id) ?? false) == enabled { return true }
+        var next = day
+        next.setHabit(id, enabled: enabled)
+        return commitCalendarEdit(next, workspace: workspace)
+    }
+
+    @discardableResult
+    func setTodayHabitMark(_ id: String, checked: Bool, displayedDay: String,
+                           workspace: UUID, now: Date = .now) -> Bool {
+        guard workspace == proWorkspaceGeneration, !dayError,
+              let next = day.settingTodayHabitMark(id, checked: checked, displayedDay: displayedDay, now: now)
+        else { return false }
+        return commitCalendarEdit(next, workspace: workspace)
+    }
+
+    @discardableResult
+    func setShelfPreference(_ item: Pastime, favorite: Bool? = nil, hidden: Bool? = nil, workspace: UUID) -> Bool {
+        guard workspace == proWorkspaceGeneration, !dayError,
+              pastimes.filter({ $0.id == item.id }) == [item] else { return false }
+        var next = day
+        if let favorite {
+            if favorite { next.favorites.insert(item.id) } else { next.favorites.remove(item.id) }
+        }
+        if let hidden {
+            if hidden { next.hidden.insert(item.id) } else { next.hidden.remove(item.id) }
+        }
+        return commitCalendarEdit(next, workspace: workspace)
+    }
+
+    @discardableResult
+    func removeShelfItem(_ item: Pastime, workspace: UUID) -> Bool {
+        guard workspace == proWorkspaceGeneration, !dayError,
+              let next = day.removingCatalogItem(item) else { return false }
+        return commitCalendarEdit(next, workspace: workspace)
     }
 
     private func activityLaunchDraft(_ item:Pastime,from plan:ActivityPlan?,until:Int?,now:Date)
     -> (item:Pastime,aligned:Bool)? {
         guard !dayError,!hasOpenInterval,day.active==nil else{return nil}
-        var playable=pastimes.first{$0.id==item.id} ?? item
+        let currentItems = pastimes.filter { $0.id == item.id }
+        // A planned item's embedded data remains valid after removal from
+        // the shelf. An unplanned start, however, requires the current item
+        // the user actually saw, not a stale/deleted custom draft.
+        guard plan != nil || currentItems == [item] else { return nil }
+        var playable=currentItems.first ?? item
         let agenda=DayAgenda(day,date:now,now:now)
         if let plan {
             guard let live=agenda.pending.first(where:{$0.id==plan.id}),live==plan,
@@ -457,17 +504,20 @@ private struct TodayGoalsAndHabits: View {
     }
 
     private func habitRow(_ item: Pastime, keys: [String], days: Set<String>) -> some View {
-        let checked = days.contains(LocalDay.string(now))
-        let recorded = checked && (state.day.history.contains {
-            $0.item.id == item.id && Calendar.current.isDate($0.start, inSameDayAs: now)
-        } || (state.day.focusLinks ?? [:]).values.contains {
-            $0.finished && $0.item.id == item.id && Calendar.current.isDate($0.start, inSameDayAs: now)
-        })
+        let today = LocalDay.string(now)
+        let workspace = state.proWorkspaceGeneration
+        let checked = days.contains(today)
+        let recorded = checked && state.day.hasHabitRecord(item.id, on: now)
         let title = state.title(item)
         let action = state.text(recorded ? "dayDone" : checked ? "desktopHabitUndo" : "desktopHabitCheck")
         let week = state.text("desktopHabitWeek") + " · \(keys.filter(days.contains).count)/7"
         return HStack(spacing: 8) {
-            Button { state.day.toggleHabitCheck(item.id, on: Date()) } label: {
+            Button {
+                if !state.setTodayHabitMark(item.id, checked: !checked, displayedDay: today, workspace: workspace),
+                   workspace == state.proWorkspaceGeneration {
+                    state.activityLaunchNotice = .init(key: "editSnapshotChanged")
+                }
+            } label: {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 19)).foregroundStyle(checked ? palette.accent : palette.secondary)
                     .frame(width: 28, height: 32).contentShape(Rectangle())
@@ -487,9 +537,13 @@ private struct TodayGoalsAndHabits: View {
                 let end = current.flatMap { due in due.startMinute.map { min(agenda.end, $0 + due.item.minutes) } }
                 let duration = end.map { $0 - agenda.start } ?? plan?.item.minutes ?? item.minutes
                 Button(state.text("activityStartAction") + " · " + state.minutes(duration)) {
+                    guard workspace == state.proWorkspaceGeneration else { return }
                     state.launch(item, from: plan, until: end)
                 }.disabled(duration <= 0 || !state.canLaunch(item, from: plan))
-                Button(state.text("desktopHabitRemove")) { state.day.setHabit(item.id, enabled: false) }
+                Button(state.text("desktopHabitRemove")) {
+                    if !state.setHabitMembership(item.id, enabled: false, workspace: workspace),
+                       workspace == state.proWorkspaceGeneration { state.activityLaunchNotice = .init(key: "editSnapshotChanged") }
+                }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 24, height: 28)
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -504,6 +558,12 @@ private struct HabitPicker: View {
     @Environment(\.dismiss) private var dismiss
     @DayState private var query = ""
     @DayState private var creating = false
+    @DayState private var issue = false
+    @DayState private var openedWorkspace: UUID
+    init(state: AppState, palette: FocusPalette) {
+        self.state = state; self.palette = palette
+        _openedWorkspace = DayState(initialValue: state.proWorkspaceGeneration)
+    }
 
     var body: some View {
         let selected = Set(state.day.habitIDs ?? [])
@@ -522,7 +582,7 @@ private struct HabitPicker: View {
                     }
                     ForEach(options) { item in
                         Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: {
-                            state.day.setHabit(item.id, enabled: $0)
+                            issue = !state.setHabitMembership(item.id, enabled: $0, workspace: openedWorkspace)
                         })) {
                             HStack {
                                 ActivityIcon(item: item, palette: palette, size: 28)
@@ -530,12 +590,16 @@ private struct HabitPicker: View {
                                 Spacer()
                                 Text(state.minutes(item.minutes)).foregroundStyle(palette.secondary)
                             }
-                        }.toggleStyle(.checkbox)
+                        }.toggleStyle(.checkbox).disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
                     }
                 }.padding(4)
             }.frame(minHeight: 96, idealHeight: 240, maxHeight: 280)
+            if issue || openedWorkspace != state.proWorkspaceGeneration {
+                Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(palette.secondary)
+            }
             HStack {
                 Button(state.text("desktopCatalogNew")) { creating = true }
+                    .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
                 Spacer()
                 Button(state.text("doneAction")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -543,10 +607,11 @@ private struct HabitPicker: View {
         .sheet(isPresented: $creating) {
             PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 15,
                                                        energy: 1, resource: "none")) { item in
-                state.day.setHabit(item.id, enabled: true)
+                issue = !state.setHabitMembership(item.id, enabled: true, workspace: openedWorkspace)
                 query = ""
             }
         }
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 }
 
@@ -2537,6 +2602,7 @@ struct PlanLogEditor: View {
         }.padding(20).frame(minWidth: 300, idealWidth: 400, maxWidth: 400).tint(palette.accent)
             .onAppear { inputFocused = plan != nil }
             .onChange(of: selectedID) { inputFocused = true; failed = false }
+            .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 
     private var activityPicker: some View {
@@ -2638,6 +2704,7 @@ struct ActivityPlanEditor: View {
             .animation(reduceMotion ? nil:.focuselle(0.22),value:schedulePrimed)
             .animation(reduceMotion ? nil:.focuselle(0.22),value:selected?.id)
             .focusellePanelEntrance()
+            .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
             .sheet(isPresented: $creatingActivity) {
                 PastimeEditor(state: state, draft: Pastime(id: UUID().uuidString, category: "work", minutes: 25,
                                                           energy: 1, resource: "none", name: nil)) { pick($0) }
@@ -3173,6 +3240,11 @@ struct TodayActivityPicker: View {
     @DayState private var query = ""
     @DayState private var selectedID: String?
     @DayState private var startFailed = false
+    @DayState private var openedWorkspace: UUID
+    init(state: AppState, listHeight: CGFloat = 188) {
+        self.state = state; self.listHeight = listHeight
+        _openedWorkspace = DayState(initialValue: state.proWorkspaceGeneration)
+    }
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
 
     var body: some View {
@@ -3202,7 +3274,7 @@ struct TodayActivityPicker: View {
             .onChange(of: energy) { resetSelection(); skipped.removeAll() }
             .onChange(of: maximum) { resetSelection(); skipped.removeAll() }
             .onChange(of: query) { resetSelection() }
-        }
+        }.onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 
     private func header(_ agenda: DayAgenda) -> some View {
@@ -3303,7 +3375,8 @@ struct TodayActivityPicker: View {
             Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 .buttonStyle(WorkspaceActionStyle(palette: palette, compact: true))
             Button(state.text("activityStartAction")) {
-                guard let selected else { return }
+                guard openedWorkspace == state.proWorkspaceGeneration, let selected,
+                      state.pastimes.filter({ $0.id == selected.id }) == [selected] else { startFailed = true; return }
                 let now = Date()
                 let free = DayAgenda(state.day, date: now, now: now).freeNow
                 guard state.day.todayChoices([selected], upTo: free, now: now).contains(selected) else {
@@ -3315,7 +3388,8 @@ struct TodayActivityPicker: View {
                 else { startFailed = true }
             }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true, compact: true))
                 .keyboardShortcut(.defaultAction)
-                .disabled(selected == nil || state.hasOpenInterval || state.day.active != nil || state.dayError)
+                .disabled(selected == nil || state.hasOpenInterval || state.day.active != nil || state.dayError ||
+                          openedWorkspace != state.proWorkspaceGeneration)
         }.frame(maxWidth: .infinity, alignment: .trailing)
     }
 
@@ -3406,7 +3480,8 @@ struct LibraryView: View {
     @DayState private var filter = "all"
     @DayState private var category = "all"
     @DayState private var editing: Pastime?
-    @DayState private var deleting: Pastime?
+    private struct ShelfDeletion { let item: Pastime; let workspace: UUID }
+    @DayState private var deleting: ShelfDeletion?
     @DayState private var linking: Pastime?
     @DayState private var planning: Pastime?
     @DayState private var planningExisting: ActivityPlan?
@@ -3511,14 +3586,20 @@ struct LibraryView: View {
             let minute=gaps.first{$0.count>=plan.item.minutes}?.lowerBound
             ActivityPlanEditor(state:state,date:day,existing:plan,moving:true,initialMinute:minute)
         }
-        .alert(state.text("askDelete"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { item in
+        .alert(state.text("askDelete"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { request in
             Button(state.text("deleteItem"), role: .destructive) {
-                state.day.own.removeAll { $0.id == item.id }
-                state.day.queue.removeAll { $0.id == item.id }
-                state.day.hidden.remove(item.id)
-                state.day.favorites.remove(item.id)
+                if !state.removeShelfItem(request.item, workspace: request.workspace),
+                   request.workspace == state.proWorkspaceGeneration {
+                    state.activityLaunchNotice = .init(key: "editSnapshotChanged")
+                }
             }
             Button(state.text("cancelItem"), role: .cancel) {}
+        } message: { request in
+            Text(state.title(request.item) + "\n" + state.text("shelfRemoveDetail"))
+        }
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in
+            editing = nil; deleting = nil; linking = nil; planning = nil; planningExisting = nil
+            resetSearch()
         }
     }
 
@@ -3587,13 +3668,20 @@ struct LibraryView: View {
     }
 
     private func addToPlanButton(_ item: Pastime, planned: Bool) -> some View {
+        let workspace = state.proWorkspaceGeneration
+        let shownDay = LocalDay.string(state.plannerDate)
         let existing=state.day.plans(on:state.plannerDate).first{$0.item.id==item.id && $0.isOpen}
         let action = state.text(existing?.startMinute != nil ? "desktopCatalogAdded" : "desktopCatalogSchedule")
         let addedInk: Color = palette.isClassic ? palette.buttonInk : palette.success
         let addedFill: Color = palette.isClassic ? palette.accent : palette.success.opacity(0.12)
         let label = [action, state.title(item), dateLabel].joined(separator: " · ")
         return Button {
+            guard workspace == state.proWorkspaceGeneration, shownDay == LocalDay.string(state.plannerDate),
+                  state.pastimes.filter({ $0.id == item.id }) == [item] else { return }
             if let existing {
+                guard state.day.plans(on: state.plannerDate).contains(existing) else {
+                    state.activityLaunchNotice = .init(key: "editSnapshotChanged"); return
+                }
                 if existing.startMinute != nil {
                     state.highlightedPlanID=existing.id;state.plannerCatalogOpen=false
                 } else {planningExisting=existing}
@@ -3624,7 +3712,8 @@ struct LibraryView: View {
     }
 
     private func activityDetails(_ item: Pastime, planned: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let workspace = state.proWorkspaceGeneration
+        return VStack(alignment: .leading, spacing: 8) {
             if let detail = item.detail, !detail.isEmpty {
                 Text(detail).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
             }
@@ -3634,7 +3723,7 @@ struct LibraryView: View {
                     .font(.system(size: 13)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button { planning = item } label: {
+                Button { if workspace == state.proWorkspaceGeneration { planning = item } } label: {
                     Label(state.text(planned ? "desktopCatalogRepeat" : "desktopCatalogSchedule"), systemImage: "calendar")
                 }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true)).disabled(state.dayError)
                 Spacer(minLength: 0)
@@ -3645,7 +3734,7 @@ struct LibraryView: View {
             }
             if Calendar.current.isDateInToday(state.plannerDate) {
                 if canStart(item) {
-                    Button { start(item) } label: { Label(state.text("desktopCatalogStart"), systemImage: "play.fill") }
+                    Button { if workspace == state.proWorkspaceGeneration { start(item) } } label: { Label(state.text("desktopCatalogStart"), systemImage: "play.fill") }
                         .buttonStyle(WorkspaceActionStyle(palette: palette))
                 } else {
                     Text(state.text(blockedReason)).font(.callout).foregroundStyle(palette.secondary)
@@ -3662,10 +3751,6 @@ struct LibraryView: View {
 
     private func start(_ item: Pastime) {
         state.launch(item, from: pendingToday(item))
-    }
-
-    private func toggleFavorite(_ item: Pastime) {
-        if !state.day.favorites.insert(item.id).inserted { state.day.favorites.remove(item.id) }
     }
 
     private func canStart(_ item: Pastime) -> Bool {
@@ -3700,20 +3785,29 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private func actions(_ item: Pastime, includeStart: Bool = true) -> some View {
+        let workspace = state.proWorkspaceGeneration
+        let favorite = state.day.favorites.contains(item.id)
         if includeStart && Calendar.current.isDateInToday(state.plannerDate) {
-            Button(state.text("desktopCatalogStart")) { start(item) }.disabled(!canStart(item))
+            Button(state.text("desktopCatalogStart")) { if workspace == state.proWorkspaceGeneration { start(item) } }.disabled(!canStart(item))
         }
-        Button(state.text(state.day.favorites.contains(item.id) ? "removeFavorite" : "addFavorite")) {
-            toggleFavorite(item)
-        }
+        Button(state.text(favorite ? "removeFavorite" : "addFavorite")) {
+            if !state.setShelfPreference(item, favorite: !favorite, workspace: workspace),
+               workspace == state.proWorkspaceGeneration { state.activityLaunchNotice = .init(key: "editSnapshotChanged") }
+        }.disabled(state.dayError)
         if includeStart {
-            Button(state.text("desktopPlannerConfirmAdd")) { planning = item }.disabled(state.dayError)
+            Button(state.text("desktopPlannerConfirmAdd")) { if workspace == state.proWorkspaceGeneration { planning = item } }.disabled(state.dayError)
         }
-        Button(state.text("desktopPlannerLinkGoal")) { linking = item }.disabled(state.goals.isEmpty)
-        Button(state.text("hide")) { state.day.hidden.insert(item.id) }.disabled(state.day.hidden.contains(item.id))
+        Button(state.text("desktopPlannerLinkGoal")) { if workspace == state.proWorkspaceGeneration { linking = item } }
+            .disabled(state.dayError || state.goals.isEmpty)
+        Button(state.text("hide")) {
+            if !state.setShelfPreference(item, hidden: true, workspace: workspace),
+               workspace == state.proWorkspaceGeneration { state.activityLaunchNotice = .init(key: "editSnapshotChanged") }
+        }.disabled(state.dayError || state.day.hidden.contains(item.id))
         if item.name != nil {
-            Button(state.text("editItem")) { editing = item }
-            Button(state.text("deleteItem"), role: .destructive) { deleting = item }
+            Button(state.text("editItem")) { if workspace == state.proWorkspaceGeneration { editing = item } }.disabled(state.dayError)
+            Button(state.text("deleteItem"), role: .destructive) {
+                if workspace == state.proWorkspaceGeneration { deleting = .init(item: item, workspace: workspace) }
+            }.disabled(state.dayError || state.day.active?.item.id == item.id)
         }
     }
 }
@@ -3722,11 +3816,16 @@ private struct ActivityGoalEditor: View {
     @ObservedObject var state: AppState
     let item: Pastime
     @DayState private var goalID: String?
+    @DayState private var failed = false
+    @DayState private var openedWorkspace: UUID
+    @DayState private var originalGoalID: String?
     @Environment(\.dismiss) private var dismiss
 
     init(state: AppState, item: Pastime) {
         self.state = state
         self.item = item
+        _openedWorkspace = DayState(initialValue: state.proWorkspaceGeneration)
+        _originalGoalID = DayState(initialValue: state.day.goalAssignments?[item.id])
         _goalID = DayState(initialValue: state.goal(for: item)?.id)
     }
 
@@ -3734,15 +3833,20 @@ private struct ActivityGoalEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.title(item)).font(.title2).accessibilityAddTraits(.isHeader)
             activityGoalPicker(state, selection: $goalID)
+            if failed || openedWorkspace != state.proWorkspaceGeneration {
+                Text(state.text("editSnapshotChanged")).font(.callout).foregroundStyle(.secondary)
+            }
             HStack {
                 Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("saveItem")) {
-                    state.link(item, to: goalID)
-                    dismiss()
+                    if state.link(item, to: goalID, replacing: originalGoalID, workspace: openedWorkspace) { dismiss() }
+                    else { failed = true }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 380)
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 }
 
@@ -3820,6 +3924,7 @@ private struct PastimeEditor: View {
                     .disabled(state.dayError || openedWorkspace != state.proWorkspaceGeneration || (draft.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(24).frame(minWidth: 300, idealWidth: 400)
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in dismiss() }
     }
 }
 

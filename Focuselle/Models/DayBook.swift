@@ -284,6 +284,50 @@ struct DayBook: Codable {
         habitChecks = checks
     }
 
+    func hasHabitRecord(_ id: String, on date: Date) -> Bool {
+        let calendar = Calendar.current
+        return history.contains { $0.item.id == id && calendar.isDate($0.start, inSameDayAs: date) } ||
+            (focusLinks ?? [:]).values.contains { $0.finished && $0.item.id == id && calendar.isDate($0.start, inSameDayAs: date) }
+    }
+
+    /// The displayed date and explicit intended value travel with a click.
+    /// A delayed click cannot toggle a newly synchronized mark or mark the
+    /// next day after midnight, and real recorded time cannot be unchecked.
+    func settingTodayHabitMark(_ id: String, checked: Bool, displayedDay: String, now: Date) -> DayBook? {
+        guard habitIDs?.contains(id) == true, displayedDay == LocalDay.string(now),
+              !hasHabitRecord(id, on: now) else { return nil }
+        var copy = self
+        var checks = copy.habitChecks ?? [:]
+        if checked { checks[id, default: []].insert(displayedDay) }
+        else { checks[id]?.remove(displayedDay) }
+        copy.habitChecks = checks
+        return copy
+    }
+
+    /// Removing a custom shelf item is not deleting the user's calendar or
+    /// time history. The embedded item in every existing plan/entry stays
+    /// intact, as do goal attribution and past habit marks.
+    func removingCatalogItem(_ expected: Pastime) -> DayBook? {
+        guard own.filter({ $0.id == expected.id }) == [expected],
+              active?.item.id != expected.id else { return nil }
+        var copy = self
+        copy.own.removeAll { $0.id == expected.id }
+        copy.queue.removeAll { $0.id == expected.id }
+        copy.hidden.remove(expected.id)
+        copy.favorites.remove(expected.id)
+        copy.setHabit(expected.id, enabled: false)
+        return copy
+    }
+
+    func assigningGoal(to itemID: String, goalID: String?, replacing oldGoalID: String?) -> DayBook? {
+        guard goalAssignments?[itemID] == oldGoalID else { return nil }
+        var copy = self
+        var links = goalAssignments ?? [:]
+        links[itemID] = goalID
+        copy.goalAssignments = links
+        return copy
+    }
+
     // A check records consistency only. Activity time still comes from history.
     func habitDays(since start: Date) -> [String: Set<String>] {
         let ids = Set(habitIDs ?? [])

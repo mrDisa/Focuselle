@@ -372,7 +372,7 @@ final class AppState: ObservableObject {
     @Published private(set) var accountSyncLastSync: Date?
     @Published private(set) var accountSyncConflictCount = 0
     // A reopened workspace must never accept drafts from its previous lifetime.
-    private(set) var proWorkspaceGeneration = UUID()
+    @Published private(set) var proWorkspaceGeneration = UUID()
     private var activeSyncScope: SyncScope? {
         didSet {
             guard oldValue != activeSyncScope else { return }

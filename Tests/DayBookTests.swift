@@ -10,6 +10,7 @@ struct DayBookTests {
         testReviewAcrossDays()
         testAlreadyRecordedPlan()
         testFinishSnapshot()
+        testHabitAndShelfTransactions()
         testLaunchSafety()
         testInteractiveEditSnapshots()
         testSafeLocalValues()
@@ -203,6 +204,44 @@ struct DayBookTests {
         book.activityPlans=[shorter,next,flexible]
         let moved=DayAgenda(book,date:now,now:now)
         precondition(moved.needed==35 && moved.remaining == -5 && moved.missed.isEmpty)
+    }
+
+    static func testHabitAndShelfTransactions() {
+        let now = LocalDay.date("2026-12-31")!.addingTimeInterval(10*3600)
+        let day = LocalDay.string(now)
+        let item = Pastime(id: "habit-record", category: "work", minutes: 25, energy: 1, resource: "none", name: "Study")
+        let plan = ActivityPlan(item: item, day: day, startMinute: 720)
+        var book = DayBook()
+        book.own = [item]; book.queue = [item]; book.activityPlans = [plan]
+        book.setHabit(item.id, enabled: true); book.favorites = [item.id]; book.hidden = [item.id]
+        book.goalAssignments = [item.id: "goal-id"]
+        precondition(book.settingTodayHabitMark(item.id, checked: true, displayedDay: "2026-12-30", now: now)==nil)
+        let checked = book.settingTodayHabitMark(item.id, checked: true, displayedDay: day, now: now)!
+        let twice = checked.settingTodayHabitMark(item.id, checked: true, displayedDay: day, now: now)!
+        precondition(twice.habitChecks?[item.id] == [day], "A duplicate click is idempotent, not a toggle")
+        let tomorrow = Calendar.current.date(byAdding:.day,value:1,to:now)!
+        precondition(twice.settingTodayHabitMark(item.id,checked:false,displayedDay:day,now:tomorrow)==nil)
+        let unchecked = twice.settingTodayHabitMark(item.id,checked:false,displayedDay:day,now:now)!
+        precondition(unchecked.habitChecks?[item.id]?.isEmpty == true)
+        var recorded = checked
+        recorded.history = [DayEntry(item:item,start:now,end:now,goalID:"goal-id",loggedMinutes:12)]
+        precondition(recorded.hasHabitRecord(item.id,on:now))
+        precondition(recorded.settingTodayHabitMark(item.id,checked:false,displayedDay:day,now:now)==nil,
+                     "Actual time that arrived from sync cannot be unchecked by a stale UI")
+        precondition(recorded.assigningGoal(to:item.id,goalID:"new-goal",replacing:"other-goal")==nil)
+        let relinked = recorded.assigningGoal(to:item.id,goalID:"new-goal",replacing:"goal-id")!
+        precondition(relinked.goalAssignments?[item.id]=="new-goal" && recorded.goalAssignments?[item.id]=="goal-id")
+        var changed = item; changed.name = "Remote edit"
+        precondition(recorded.removingCatalogItem(changed)==nil)
+        var active = recorded; active.active = DayEntry(item:item,start:now,end:now.addingTimeInterval(60))
+        precondition(active.removingCatalogItem(item)==nil)
+        let removed = recorded.removingCatalogItem(item)!
+        precondition(removed.own.isEmpty && removed.queue.isEmpty && removed.favorites.isEmpty && removed.hidden.isEmpty)
+        precondition(removed.habitIDs?.isEmpty == true && removed.habitChecks?[item.id] == [day])
+        precondition(removed.activityPlans == [plan] && removed.history.map(\.id) == recorded.history.map(\.id))
+        precondition(removed.goalAssignments?[item.id]=="goal-id")
+        precondition(recorded.own == [item] && recorded.habitIDs == [item.id])
+        print("PASS stale habit/goal edits, idempotent marks and shelf deletion preserves plans and actual history")
     }
 
     static func testFinishSnapshot() {
