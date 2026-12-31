@@ -9,3 +9,5 @@ xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.build/
     "${sources[@]}" Tests/SupabaseAuthMock.swift Tests/AccountSyncTests.swift -F "$sdk" -framework Sparkle \
     -Xlinker -rpath -Xlinker "$sdk" -lsqlite3 -o .build/AccountSyncTests
 .build/AccountSyncTests
+.build/AccountSyncTests --manual-calendar
+.build/AccountSyncTests --calendar-time-boundary

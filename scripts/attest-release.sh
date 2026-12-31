@@ -19,6 +19,10 @@ rm -f "$out/Focuselle-$version-arm64.attestation.json" "$out/Focuselle-$version-
 # Keep the entire Mac test gate. Both test suites use synthetic accounts/keys.
 FOCUS_TEST_NETWORK=1 ./scripts/test.sh
 ./scripts/test-account-sync.sh
+# Test the actual bundled cues and local system sample without playing audio.
+xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
+    Focuselle/Models/FocusTimer.swift Tests/TransitionCueTests.swift -o .build/TransitionCueTests
+.build/TransitionCueTests "$PWD/.build/Focuselle.app"
 python3 Tests/ReleaseAttestationTests.py
 ./scripts/prepare-sparkle.sh
 ./scripts/verify-release.sh
