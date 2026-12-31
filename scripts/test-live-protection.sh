@@ -20,4 +20,4 @@ while IFS= read -r file; do sources+=("$file"); done < <(find Focuselle -name '*
 xcrun swiftc -j 4 -D PRO_FLOW_TESTS -parse-as-library -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     "${sources[@]}" Tests/SupabaseAuthMock.swift Tests/PlanNavigationTests.swift Tests/AccountSyncTests.swift Tests/LiveProProtectionTests.swift \
     -F "$sdk" -framework Sparkle -Xlinker -rpath -Xlinker "$sdk" -lsqlite3 -o .build/LiveProProtectionTests
-.build/LiveProProtectionTests
+if [[ "${FOCUSELLE_LIVE_BUILD_ONLY:-0}" != 1 ]]; then .build/LiveProProtectionTests; fi

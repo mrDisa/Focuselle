@@ -16,7 +16,8 @@ const root = await fs.mkdtemp(path.join(os.tmpdir(),'focuselle-chromium-pilot-')
 const profile=path.join(root,'profile'), extension=path.join(root,'extension'), bridge=path.join(root,'bridge');
 const server=http.createServer((_,res)=>{res.setHeader('content-type','text/html');res.end('<!doctype html><title>Focuselle isolated page</title><h1>Local test page</h1>')});
 const exec=promisify(execFile);
-let child;
+let child, shield;
+const visible=process.env.FOCUSELLE_CHROMIUM_VISIBLE==='1';
 let stderr='';
 let seq=0, input='';
 const pending=new Map(), sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -58,7 +59,7 @@ try{
   await fs.writeFile(path.join(bridge,'browser-consent'),'com.google.Chrome');
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const port=server.address().port;
-  child=spawn(chrome,['--headless=new','--remote-debugging-pipe','--enable-unsafe-extension-debugging','--user-data-dir='+profile,
+  child=spawn(chrome,[...(visible?['--new-window','--window-size=980,720']:['--headless=new']),'--remote-debugging-pipe','--enable-unsafe-extension-debugging','--user-data-dir='+profile,
     '--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking','--disable-component-update','--no-proxy-server',
     '--host-resolver-rules=MAP blocked.focuselle.test 127.0.0.1, MAP allowed.focuselle.test 127.0.0.1, EXCLUDE localhost','about:blank'],
     {stdio:['ignore','ignore','pipe','pipe','pipe']});
@@ -93,10 +94,20 @@ try{
   assert.deepEqual(Object.keys(blocked).sort(),['browserID','domain','observedAt','status']);
   console.log('PASS actual active tab -> native host: blocked.focuselle.test');
   console.log((await exec(path.resolve('.build/ProBrowserBridgeProtectionTests'),['--chromium-snapshot',bridge,'blocked.focuselle.test'],{timeout:8000})).stdout.trim());
+  const uiDir=path.join(bridge,'pilot-ui');
+  if(visible){
+    shield=spawn(path.resolve('.build/LiveProProtectionTests'),['--chromium-ui',bridge,String(child.pid)],{stdio:['ignore','inherit','inherit']});
+    await wait('Scoped live Chromium shield not visible',async()=>{await fs.access(path.join(uiDir,'blocked'));return true},16000);
+  }
   await send('Page.navigate',{url:'http://allowed.focuselle.test:'+port+'/'},page);
   await wait('No allowed-tab snapshot',async()=>{const s=await snapshot();return s?.domain==='allowed.focuselle.test'});
   console.log('PASS actual tab navigation -> native host: allowed.focuselle.test');
   console.log((await exec(path.resolve('.build/ProBrowserBridgeProtectionTests'),['--chromium-snapshot',bridge,'allowed.focuselle.test'],{timeout:8000})).stdout.trim());
+  if(visible){
+    await wait('Scoped live Chromium shield did not release allowed tab',async()=>{await fs.access(path.join(uiDir,'allowed'));return true});
+    await send('Page.navigate',{url:'http://blocked.focuselle.test:'+port+'/'},page);
+    await wait('Scoped live Chromium shield did not return to blocked tab',async()=>{await fs.access(path.join(uiDir,'reentered'));return true});
+  }
   await evalWorker("chrome.storage.local.set({enabled:false})");
   // Event-based worker refresh, exactly the production popup route.
   const popup=(await send('Target.createTarget',{url:origin+'popup.html'})).targetId;
@@ -104,11 +115,17 @@ try{
   await send('Runtime.evaluate',{expression:"chrome.runtime.sendMessage({type:'refresh'})",awaitPromise:true},popupSession);
   await wait('Opt-out did not clear domain',async()=>{const s=await snapshot();return !s?.domain});
   console.log('PASS actual extension stops reporting after opt-out');
+  if(visible){
+    await wait('Scoped live Chromium shield did not release on opt-out',async()=>{await fs.access(path.join(uiDir,'stopped'));return true});
+    const code=shield.exitCode??await new Promise(r=>shield.once('exit',r));
+    assert.equal(code,0);
+  }
 }catch(error){
   console.error('Chromium pilot not confirmed:',error.message);
   if(stderr)console.error(stderr.replaceAll(root,'<temporary profile>').slice(-1200));
   process.exitCode=1;
 }finally{
+  if(shield&&shield.exitCode===null){shield.kill('SIGTERM');await Promise.race([new Promise(r=>shield.once('exit',r)),sleep(1000)])}
   if(child&&!child.killed){
     try{await Promise.race([send('Browser.close'),sleep(1500)])}catch{}
     if(child.exitCode===null){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),sleep(2000)])}

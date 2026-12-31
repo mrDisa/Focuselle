@@ -33,6 +33,9 @@ import CryptoKit
         if args.count==3,args[1]=="--fixture" {
             try await fixture(URL(fileURLWithPath:args[2]));return
         }
+        if args.count==4,args[1]=="--chromium-ui",let pid=Int32(args[3]) {
+            try await chromiumUI(URL(fileURLWithPath:args[2]),pid:pid);return
+        }
         NSApplication.shared.setActivationPolicy(.accessory)
         let root=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("focuselle-live-"+UUID().uuidString)
@@ -139,6 +142,84 @@ import CryptoKit
         print("PASS actual foreground test application, WindowServer layering, move, clock-based calendar start/end, pause/resume, process-local sleep/wake notifications")
         tracker.pause()
         try require(panel()==nil,"Tracking pause left a panel")
+    }
+
+    // A real visible Chromium window, with explicit PID scoping so any
+    // regular Chrome instance and its windows are NEVER shielded by this test.
+    static func chromiumUI(_ bridge:URL,pid:Int32)async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        try require(bridge.deletingLastPathComponent().lastPathComponent.hasPrefix("focuselle-chromium-pilot-") && bridge.lastPathComponent=="bridge",
+            "Only isolated Chromium bridge paths allowed")
+        let browserID="com.google.Chrome"
+        guard let app=NSRunningApplication(processIdentifier:pid),app.bundleIdentifier==browserID else{throw Failure("Unexpected Chromium process")}
+        let directory=bridge.appendingPathComponent("pilot-ui")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        let suite="dev.focuselle.chromium-ui."+UUID().uuidString
+        let defaults=UserDefaults(suiteName:suite)!
+        defer{defaults.removePersistentDomain(forName:suite)}
+        func fixtureFront()->Bool {NSWorkspace.shared.frontmostApplication?.processIdentifier==pid && !app.isTerminated}
+        func fixtureFrames(_ id:String)->[CGWindowID:CGRect] {
+            guard id==browserID,let main=NSScreen.screens.first,
+                  let list=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else{return [:]}
+            var frames:[CGWindowID:CGRect]=[:]
+            for item in list {
+                guard item[kCGWindowOwnerPID as String] as? Int32==pid,
+                      item[kCGWindowLayer as String] as? Int==0,
+                      let number=item[kCGWindowNumber as String] as? CGWindowID,
+                      let bounds=item[kCGWindowBounds as String] as? [String:Any],
+                      let rect=CGRect(dictionaryRepresentation:bounds as CFDictionary),
+                      rect.width>0,rect.height>0 else{continue}
+                frames[number]=ActivityLimitShield.appKitFrame(rect,mainScreenTop:main.frame.maxY)
+            }
+            return frames
+        }
+        let tracker=ActivityTracker(defaults:defaults,url:directory.appendingPathComponent("tracking.json"),
+            source:{.init(date:.now,uptime:ProcessInfo.processInfo.systemUptime,status:fixtureFront() ? "active":"unknown",bundleID:fixtureFront() ? browserID:nil)},
+            systemEvents:true,categoryType:{_ in nil},notificationClient:NoNotifications())
+        defer{tracker.shutdown()}
+        let project=SupabaseAuthMock.project
+        let base=URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        let state=AppState(defaults:defaults,storageURL:directory.appendingPathComponent("fixture.sqlite"),
+            resourceBundle:Bundle(url:base.appendingPathComponent(".build/LiveShield.bundle"))!,accountConfiguration:nil,supabaseProject:project,
+            cloudClient:SupabaseAuthClient(project:project,protocolClasses:[SupabaseAuthMock.self]),accountSessionStore:MemoryAccountSessionStore(),
+            accountSyncClient:AccountSyncClient(project:project,protocolClasses:[AccountSyncMock.self]),
+            proEntitlementClient:ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]),activityTracker:tracker,allowBrowserHostInstallation:false)
+        state.closeOnboarding();state.language="ru";state.theme = .dark
+        PlanMock.status = .active
+        await state.account.authenticate(username:SupabaseAuthMock.email,password:"synthetic",register:false)
+        try await wait("Mock Pro not verified"){state.proVerified}
+        try require(state.enableAccountSync(importExisting:false),"Mock account scope")
+        try await wait("Mock sync"){state.accountSyncStatus == .synced}
+        let browser=BrowserActivity(defaults:defaults,root:bridge,allowHostInstallation:false)
+        browser.selectedID=browserID;browser.enabled=true;browser.setActivityEnabled(true)
+        tracker.browserSnapshot={id,at in browser.snapshot(for:id,at:at)}
+        let shield=ActivityLimitShield(windowFrames:fixtureFrames,frontmostID:{fixtureFront() ? browserID:nil},runningName:{_ in "Chromium"})
+        tracker.showLimitShield={id in
+            guard id==browserID,fixtureFront() else{shield.dismiss();return}
+            shield.present(id:browserID,state:state,openFocuselle:{})
+        }
+        defer{tracker.showLimitShield=nil;shield.dismiss()}
+        try require(tracker.updateProProtection(accountID:SupabaseAuthMock.id){
+            $0.study.setActivation(.calendar);$0.study.websites=["blocked.focuselle.test"]
+        },"Website fixture mode")
+        let now=Date()
+        tracker.proScheduleProvider={_ in [.init(planID:"actual-visible-tab",title:"Английский",category:"learn",start:now.addingTimeInterval(-2),end:now.addingTimeInterval(60))]}
+        tracker.start()
+        func panel()->NSWindow?{NSApp.windows.first{$0.identifier?.rawValue=="activity-limit-shield" && $0.isVisible}}
+        try await wait("Actual Chromium block did not show scoped panel",seconds:10){fixtureFront() && tracker.proBlockedDomain=="blocked.focuselle.test" && panel() != nil}
+        guard let p=panel(),let view=p.contentView else{throw Failure("Browser panel disappeared")}
+        try require(fixtureFrames(browserID).values.contains{ActivityLimitShield.contentFrame($0)==p.frame},"Unexpected browser window covered")
+        let output=base.appendingPathComponent(".build/live-protection")
+        try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
+        try ProShieldCapture(view,output.appendingPathComponent("live-chromium-shield.png"))
+        try Data().write(to:directory.appendingPathComponent("blocked"))
+        try await wait("Allowed real tab was not released",seconds:12){fixtureFront() && tracker.blockedAppID==nil && panel()==nil && browser.snapshot(for:browserID,at:.now)?.domain=="allowed.focuselle.test"}
+        try Data().write(to:directory.appendingPathComponent("allowed"))
+        try await wait("Blocked domain was not covered on return",seconds:12){fixtureFront() && tracker.proBlockedDomain=="blocked.focuselle.test" && panel() != nil}
+        try Data().write(to:directory.appendingPathComponent("reentered"))
+        try await wait("Disabled extension retained its live overlay",seconds:12){tracker.blockedAppID==nil && panel()==nil && browser.snapshot(for:browserID,at:.now)==nil}
+        try Data().write(to:directory.appendingPathComponent("stopped"))
+        print("PASS actual Chromium PID-scoped window shield, allowed tab releases, return to blocked tab re-shields, opt-out releases")
     }
 
     static func requireFixtureIdentity(_ running:NSRunningApplication,_ id:String)throws {
