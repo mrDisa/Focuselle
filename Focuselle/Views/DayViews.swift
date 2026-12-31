@@ -1908,7 +1908,7 @@ struct ActivityPlannerView: View {
 
     init(state:AppState,contentHeight:CGFloat,wide:Bool,catalogWidth:CGFloat,initialMode:PlannerCalendarMode?=nil) {
         self.state=state;self.contentHeight=contentHeight;self.wide=wide;self.catalogWidth=catalogWidth
-        _calendarMode=DayState(initialValue:initialMode ?? (wide ? .week:.day))
+        _calendarMode=DayState(initialValue:initialMode ?? (state.proSheet?.belongsToCalendar == true ? .day : wide ? .week:.day))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1964,6 +1964,12 @@ struct ActivityPlannerView: View {
             if calendarNotice?.id==notice.id {calendarNotice=nil}
         }
         .onAppear {consumeCreateRequest()}
+        .onChange(of:state.proSheet) { _,page in
+            if page?.belongsToCalendar == true { calendarMode = .day }
+        }
+        .onChange(of:state.plannerDate) { _,date in
+            if LocalDay.string(date) < LocalDay.string(.now), state.proSheet?.belongsToCalendar == true {state.proSheet=nil}
+        }
         .onChange(of:state.plannerCreateRequested){_, requested in
             if requested {consumeCreateRequest()}
         }
@@ -2060,11 +2066,11 @@ struct ActivityPlannerView: View {
                     Spacer(minLength:0)
                     Button {state.openPro(.templates)} label:{Image(systemName:"square.stack").frame(width:16,height:16)}
                         .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("proTemplatesTitle")).accessibilityLabel(state.text("proTemplatesTitle"))
-                    Button {state.plannerCatalogOpen.toggle()} label:{Image(systemName:"books.vertical").frame(width:16,height:16)}
+                    Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{Image(systemName:"books.vertical").frame(width:16,height:16)}
                         .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32)).help(state.text("library")).accessibilityLabel(state.text("library"))
                 }
             } else {
-                Button {state.plannerCatalogOpen.toggle()} label:{Label(state.text("library"),systemImage:"books.vertical")}
+                Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{Label(state.text("library"),systemImage:"books.vertical")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30))
             }
             ViewThatFits(in:.horizontal) {
@@ -2117,21 +2123,39 @@ struct ActivityPlannerView: View {
                     .font(.caption).foregroundStyle(palette.secondary)
             }
             let gridKey=calendarMode.rawValue+"|"+(dates.first.map{LocalDay.string($0)} ?? "")
-            Group {
-                if calendarMode == .month {
-                    PlannerCalendarMonthGrid(state:state,dates:dates,selected:state.plannerDate,palette:palette,onDate:{ date in
-                        state.plannerDate=date;calendarMode = .day
-                    },onOpen:openCalendarEvent)
-                } else {
-                    PlannerCalendarTimeline(state:state,dates:dates,now:now,palette:palette,selected:state.plannerDate,
-                        onDate:{state.plannerDate=$0},onAdded:{plan,date in state.plannerDate=date;state.highlightedPlanID=plan.id},
-                        onOpen:openCalendarEvent,onMove:{p,d in state.plannerDate=d;moving=p},
-                        onRecord:{p,d in state.plannerDate=d;recording=p},
-                        onRemove:{p,d in state.plannerDate=d;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=p},onDropPlan:dropCalendarPlan)
-                }
-            }.id(gridKey).transition(.opacity)
-                .animation(reduceMotion ? nil:.focuselle(0.18),value:gridKey)
+            GeometryReader { available in
+                let page = state.hasPro && !agenda.past && state.proSheet?.belongsToCalendar == true ? state.proSheet : nil
+                let split = page != nil && available.size.width >= 880
+                HStack(alignment:.top,spacing:12) {
+                    if page == nil || split {
+                        calendarGrid(dates:dates,now:now,gridKey:gridKey)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }
+                    if let page {
+                        CalendarProTools(state:state,palette:palette,page:page,compact:!split)
+                            .frame(width:split ? min(420,available.size.width*0.43) : nil)
+                            .transition(.opacity.combined(with:.offset(x:reduceMotion ? 0 : 8)))
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                 .animation(reduceMotion ? nil:.focuselle(0.20),value:state.proSheet)
+            }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+    }
+    private func calendarGrid(dates:[Date],now:Date,gridKey:String)->some View {
+        Group {
+            if calendarMode == .month {
+                PlannerCalendarMonthGrid(state:state,dates:dates,selected:state.plannerDate,palette:palette,onDate:{ date in
+                    state.plannerDate=date;calendarMode = .day
+                },onOpen:openCalendarEvent)
+            } else {
+                PlannerCalendarTimeline(state:state,dates:dates,now:now,palette:palette,selected:state.plannerDate,
+                    onDate:{state.plannerDate=$0},onAdded:{plan,date in state.plannerDate=date;state.highlightedPlanID=plan.id},
+                    onOpen:openCalendarEvent,onMove:{p,d in state.plannerDate=d;moving=p},
+                    onRecord:{p,d in state.plannerDate=d;recording=p},
+                    onRemove:{p,d in state.plannerDate=d;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=p},onDropPlan:dropCalendarPlan)
+            }
+        }.id(gridKey).transition(.opacity)
+            .animation(reduceMotion ? nil:.focuselle(0.18),value:gridKey)
     }
     private var calendarModes:some View {
         HStack(spacing:2) {

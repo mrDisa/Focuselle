@@ -3,6 +3,7 @@ import Foundation
 enum ProPage: String, CaseIterable, Identifiable {
     case overview, plan, adapt, report, protect, templates
     var id: String { rawValue }
+    var belongsToCalendar: Bool { self == .plan || self == .adapt || self == .templates }
     func title(_ ru: Bool) -> String {
         switch self {
         case .overview: return "Focuselle Pro"

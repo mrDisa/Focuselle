@@ -113,7 +113,7 @@ import SwiftUI
         try await show(.plan,state,output)
         // The richer preview can exceed the viewport. Exercise the exact
         // production action rather than a hard-coded pixel at the old layout.
-        // The native sheet itself is still presented and rendered above.
+        // The contextual calendar controls are presented and rendered above.
         let reviewed=try state.buildProPlan(date:tomorrow,budget:nil,energy:nil,adaptive:false)
         try state.applyProPlan(reviewed)
         try stale { try state.applyProPlan(draft) }
@@ -194,32 +194,35 @@ import SwiftUI
         try await PlanNavigationTests.wait { state.accountSyncStatus == .synced }
     }
     static func plannerEntry(_ state: AppState, _ output: URL) async throws {
-        let size = CGSize(width:980,height:760)
-        let host = NSHostingView(rootView: WorkspaceView(state:state)
-            .environment(\.colorScheme,.light).frame(width:size.width,height:size.height))
-        let window = NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
-        window.contentView = host
-        window.orderFront(nil)
-        defer { window.orderOut(nil) }
-        try await Task.sleep(for:.milliseconds(350))
-        host.layoutSubtreeIfNeeded()
-        guard let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) else { throw CocoaError(.fileWriteUnknown) }
-        host.cacheDisplay(in:host.bounds,to:image)
-        try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("planner-entry.png"))
-        PlanNavigationTests.click(window, at:NSPoint(x:142,y:760-96))
-        try await Task.sleep(for:.milliseconds(500))
-        precondition(state.proSheet == .plan)
-        // SwiftUI can use a separate presentation window rather than attachedSheet.
-        guard let sheet = window.attachedSheet ?? NSApp.windows.first(where: {
-            $0 !== window && $0.isVisible && $0.frame.width >= 340 && $0.frame.height >= 400
-        }), let view = sheet.contentView,
-           let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else {
-            preconditionFailure("Planner did not present a native Pro window")
+        for (width,dark) in [(1140,false),(760,true)] {
+            state.openPlanner()
+            let size = CGSize(width:width,height:760)
+            let host = NSHostingView(rootView: WorkspaceView(state:state)
+                .environment(\.colorScheme,dark ? .dark : .light).frame(width:size.width,height:size.height))
+            let window = NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+            window.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+            window.contentView=host
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for:.milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            guard let image = host.bitmapImageRepForCachingDisplay(in:host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+            host.cacheDisplay(in:host.bounds,to:image)
+            try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-entry.png"))
+            let visible = Set(NSApp.windows.filter{$0.isVisible}.map{ObjectIdentifier($0)})
+            PlanNavigationTests.click(window, at:NSPoint(x:142,y:760-96))
+            try await Task.sleep(for:.milliseconds(500))
+            precondition(state.proSheet == .plan && state.screen == .planner)
+            precondition(window.attachedSheet == nil && NSApp.windows.filter{$0.isVisible}.allSatisfy{visible.contains(ObjectIdentifier($0))},
+                         "Calendar Pro must not present a separate window")
+            host.layoutSubtreeIfNeeded()
+            guard let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) else {throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:bitmap)
+            try bitmap.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("calendar-\(width)-pro.png"))
+            state.proSheet=nil
+            try await Task.sleep(for:.milliseconds(200))
+            precondition(state.screen == .planner)
         }
-        view.cacheDisplay(in:view.bounds,to:bitmap)
-        try bitmap.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("planner-sheet.png"))
-        state.proSheet = nil
-        try await PlanNavigationTests.wait { !sheet.isVisible }
     }
     static func show(_ page: ProPage, _ state: AppState, _ output: URL) async throws {
         state.openPro(page)

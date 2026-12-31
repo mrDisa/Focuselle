@@ -13,6 +13,9 @@ final class PlanMock: URLProtocol {
         precondition(url.host == SupabaseAuthMock.project.origin.host)
         let data: Data
         switch url.lastPathComponent {
+        case "focuselle_profile_v1":
+            client?.urlProtocol(self,didFailWithError:URLError(.unsupportedURL))
+            return
         case "focuselle_pro_entitlement":
             guard let status = Self.status else {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
@@ -98,7 +101,14 @@ final class PlanMock: URLProtocol {
         precondition(state.hasPro)
         for page in ProPage.allCases {
             state.openPro(page)
-            precondition(state.proSheet == page && !state.showsPlanComparison)
+            precondition(!state.showsPlanComparison)
+            if page == .overview { precondition(state.screen == .home && state.proSheet == nil) }
+            else {
+                precondition(state.proSheet == page)
+                if page.belongsToCalendar { precondition(state.screen == .planner) }
+                if page == .report { precondition(state.screen == .activity) }
+                if page == .protect { precondition(state.screen == .focus) }
+            }
             state.proSheet = nil
         }
         try await render(state, output, "pro")

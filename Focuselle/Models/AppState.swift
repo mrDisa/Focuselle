@@ -140,6 +140,7 @@ final class AppState: ObservableObject {
 
     @Published var screen: Screen = .home {
         didSet {
+            proSheet = nil
             showsPlanComparison = false
             showsAccountAuth = false
             showsAccountProfile = false
@@ -173,6 +174,7 @@ final class AppState: ObservableObject {
     }
 
     func openAccountProfile() {
+        proSheet = nil
         showsPlanComparison = false
         recordProfileVisit()
         guard !showsAccountProfile || showsAccountAuth else { return }
@@ -181,6 +183,7 @@ final class AppState: ObservableObject {
     }
 
     func openAccountAuth() {
+        proSheet = nil
         showsPlanComparison = false
         showsAccountProfile = true
         showsAccountAuth = true
@@ -321,12 +324,26 @@ final class AppState: ObservableObject {
         }
     }
 
-    func openPlanComparison() { showsPlanComparison = true }
+    func openPlanComparison() { proSheet = nil; showsPlanComparison = true }
     func closePlanComparison() { showsPlanComparison = false }
 
     func openPro(_ page: ProPage = .overview) {
         guard hasPro else { openPlanComparison(); return }
-        proSheet = page
+        // Pro extends each workspace, rather than opening a separate product.
+        let wasOpen = proSheet == page && !showsPlanComparison && !showsAccountProfile
+        switch page {
+        case .overview:
+            screen = .home
+            return
+        case .plan, .adapt, .templates:
+            if screen != .planner || showsPlanComparison || showsAccountProfile { openPlanner() }
+            plannerCatalogOpen = false
+        case .report:
+            if screen != .activity || showsPlanComparison || showsAccountProfile { screen = .activity }
+        case .protect:
+            if screen != .focus || showsPlanComparison || showsAccountProfile { screen = .focus }
+        }
+        proSheet = wasOpen ? nil : page
     }
     private func invalidateProVerification() {
         proRefreshGeneration += 1

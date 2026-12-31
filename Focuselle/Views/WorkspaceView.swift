@@ -150,7 +150,6 @@ struct WorkspaceView: View {
             if state.activityLaunchNotice?.id==notice.id {state.activityLaunchNotice=nil}
         }
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.screen)
-        .sheet(item:$state.proSheet) { page in ProHubView(state:state,palette:palette,entry:page) }
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountAuth)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsAccountProfile)
         .animation(reduceMotion ? nil : .focuselle(0.2), value: state.showsPlanComparison)
@@ -376,6 +375,10 @@ struct WorkspaceView: View {
         case .activity:
             VStack(alignment:.leading,spacing:18){
                 ProShortcut(state:state,page:.report,palette:palette)
+                if state.hasPro && state.proSheet == .report {
+                    ProAnalyticsPanel(state:state,palette:palette,onPlan:{state.openPro(.plan)})
+                        .focusellePanelEntrance()
+                }
                 ReviewView(state: state, contentWidth: min(1120, contentWidth))
             }
         case .settings, .planner: EmptyView()
@@ -388,6 +391,14 @@ struct WorkspaceView: View {
         return VStack(spacing: 32) {
             focusStage(diameter: diameter, small: false, wide: wide)
                 .padding(.top, max(0, (contentHeight - diameter - 268) / 2))
+            if state.hasPro {
+                VStack(alignment:.leading,spacing:12) {
+                    ProShortcut(state:state,page:.protect,palette:palette)
+                    if state.proSheet == .protect {
+                        ProProtectionView(state:state,tracker:state.activity,palette:palette).focusellePanelEntrance()
+                    }
+                }.frame(maxWidth:560)
+            }
             if state.focusTimelineSessions.contains(where: { $0.localDay == LocalDay.string(Date()) }) {
                 VStack(spacing: 18) {
                     Divider()
