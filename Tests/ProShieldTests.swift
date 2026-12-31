@@ -328,14 +328,42 @@ import SwiftUI
             precondition(try! Data(contentsOf:after) != a)
             guard case .protection?=state.workspaceModal else{preconditionFailure("Protection did not open in-place")}
             precondition(state.screen == .planner,"Protection must stay inside the calendar")
+            if case .protection(let route)? = state.workspaceModal, let settings = state.activity.proProtectionSettings {
+                // Render each real modal page with the same account-bound draft.
+                // The test route only selects its initial page; no real settings are written.
+                defer { WorkspaceProtectionPanel.testInitialPage = nil }
+                for name in ["overview","activation","categories","apps","websites","consent","browser"] {
+                    WorkspaceProtectionPanel.testInitialPage = name
+                    let pageHost=NSHostingView(rootView:WorkspaceProtectionPanel(state:state,tracker:state.activity,
+                        palette:palette,route:route,settings:settings,close:{})
+                        .frame(width:width,height:820).environment(\.colorScheme,dark ? .dark : .light))
+                    let pageWindow=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:width,height:820),
+                        styleMask:[.borderless],backing:.buffered,defer:false)
+                    pageWindow.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+                    pageWindow.contentView=pageHost;pageWindow.orderFront(nil)
+                    try await Task.sleep(for:.milliseconds(280))
+                    try capture(pageHost,folder.appendingPathComponent("menu-"+theme+"-"+name+".png"))
+                    pageWindow.orderOut(nil);pageWindow.contentView=nil
+                }
+                precondition(state.activity.proProtectionSettings==settings,"Opening every page must not change protection rules")
+            }
             if !dark {
                 let snapshot=state.activity.proProtectionSettings
+                PlanNavigationTests.click(window,at:NSPoint(x:width-60,y:445))
+                try await Task.sleep(for:.milliseconds(350))
+                let activation=folder.appendingPathComponent("protection-activation.png")
+                try capture(view,activation)
+                precondition(try! Data(contentsOf:activation) != Data(contentsOf:after),"Activation opens in the same modal")
+                PlanNavigationTests.click(window,at:NSPoint(x:47,y:600))
+                try await Task.sleep(for:.milliseconds(350))
+                precondition(state.activity.proProtectionSettings==snapshot,"Navigating back must not commit rules")
                 PlanNavigationTests.click(window,at:NSPoint(x:width-60,y:410))
                 try await Task.sleep(for:.milliseconds(350))
                 let page=folder.appendingPathComponent("protection-categories.png")
                 try capture(view,page)
                 precondition(try! Data(contentsOf:page) != Data(contentsOf:after),"The category row opens an in-place list")
                 precondition(state.activity.proProtectionSettings==snapshot,"Browsing categories must not write rules")
+                // The shared content heading now sits below the navigation bar.
                 PlanNavigationTests.click(window,at:NSPoint(x:width-65,y:615))
                 try await Task.sleep(for:.milliseconds(220))
                 precondition(state.activity.proProtectionSettings==snapshot,"Editing a category must remain a draft")

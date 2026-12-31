@@ -150,7 +150,15 @@ private struct WorkspaceModalHost<Content: View>: View {
                     } else {
                         WorkspaceModalBackdrop(palette:palette,preferredWidth:440,preferredHeight:200,canDismiss:true,close:close) {
                             VStack(alignment:.leading,spacing:14) {
-                                WorkspaceModalHeader(title:state.language=="ru" ? "Защита фокуса":"Focus protection",closeLabel:state.text("cancel"),palette:palette,close:close)
+                                HStack {
+                                    Spacer()
+                                    Button(action:close) {
+                                        Image(systemName:"xmark").font(.system(size:13,weight:.medium))
+                                            .foregroundStyle(palette.secondary).frame(width:32,height:32)
+                                    }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.text("cancel"))
+                                }
+                                Text(state.language=="ru" ? "Защита фокуса":"Focus protection")
+                                    .font(.system(size:24,weight:.semibold)).accessibilityAddTraits(.isHeader)
                                 Text(state.language=="ru" ? "Войди в аккаунт и дождись проверки Pro.":"Sign in and wait for Pro verification.").foregroundStyle(palette.secondary)
                             }.padding(20)
                         }

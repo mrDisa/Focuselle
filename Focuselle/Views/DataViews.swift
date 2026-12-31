@@ -1768,8 +1768,15 @@ struct BrowserSetupView: View {
     @Environment(\.colorScheme) private var scheme
     private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @ViewBuilder private var connectionLinks: some View {
-        Button(state.text("browserShowFiles")) { browser.showExtensionFiles() }
-        Button(state.text("browserOpenExtensions")) { browser.openExtensions() }
+        if compact {
+            Button(state.text("browserShowFiles")) { browser.showExtensionFiles() }
+                .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+            Button(state.text("browserOpenExtensions")) { browser.openExtensions() }
+                .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+        } else {
+            Button(state.text("browserShowFiles")) { browser.showExtensionFiles() }
+            Button(state.text("browserOpenExtensions")) { browser.openExtensions() }
+        }
     }
 
     var body: some View {
@@ -1783,13 +1790,19 @@ struct BrowserSetupView: View {
             }
             if browser.browser != nil {
                 if compact {
-                    Toggle(state.text("browserTracking"), isOn: $browser.enabled).tint(palette.accent)
+                    Toggle(state.text("browserTracking"), isOn: $browser.enabled).toggleStyle(ProToggleStyle(palette:palette))
                 } else {
                     SettingsSwitch(title: state.text("browserTracking"), isOn: $browser.enabled, palette:palette)
                 }
                 Text(state.text("browserStatus_" + browser.status)).font(.caption).foregroundStyle(.secondary)
-                Button(state.text("browserInstallConnection")) { browser.installConnection() }
-                Text(state.text("browserSetupSteps")).font(.caption).foregroundStyle(.secondary)
+                if compact {
+                    Button(state.text("browserInstallConnection")) { browser.installConnection() }
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:34))
+                } else {
+                    Button(state.text("browserInstallConnection")) { browser.installConnection() }
+                }
+                Text(state.text("browserSetupSteps")).font(.caption).foregroundStyle(compact ? palette.secondary : Color.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { connectionLinks }.fixedSize()
                     VStack(alignment: .leading, spacing: 8) { connectionLinks }

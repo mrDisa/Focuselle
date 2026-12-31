@@ -19,7 +19,10 @@ struct WorkspaceProtectionPanel: View {
     let route: ProtectionPanelRoute
     let original: ProProtectionSettings
     let close: ()->Void
-    private enum Page:Equatable {case overview,activation,categories,apps,websites,consent,browser}
+    private enum Page:String,Hashable {case overview,activation,categories,apps,websites,consent,browser}
+    #if PRO_FLOW_TESTS
+    static var testInitialPage: String?
+    #endif
     private struct AppChoice:Identifiable {let id:String;let name:String}
     @ProtectionViewState private var draft:ProProtectionSettings
     @ProtectionViewState private var mode:ProProtectionMode
@@ -38,6 +41,11 @@ struct WorkspaceProtectionPanel: View {
         let contextual=route.category.flatMap{settings.calendarMode(for:$0) ?? ProProtectionMode.automatic(for:$0)}
         let next=tracker.nextCalendarProtection.flatMap{settings.calendarMode(for:$0.category)}
         _mode=ProtectionViewState(initialValue:contextual ?? tracker.proProtectionActiveMode ?? next ?? settings.timerMode)
+        #if PRO_FLOW_TESTS
+        if let key=Self.testInitialPage, let initial=Page(rawValue:key) {
+            _page=ProtectionViewState(initialValue:initial)
+        }
+        #endif
     }
 
     private var ru:Bool {state.language=="ru"}
@@ -100,16 +108,32 @@ struct WorkspaceProtectionPanel: View {
         case .browser:return t("Учёт сайтов","Website tracking")
         }
     }
+    // Keep the content area proportionate without resizing while editing lists.
+    // The surrounding WorkspaceModalBackdrop still caps it to the window.
+    private func preferredHeight(for width:CGFloat)->CGFloat {
+        let compact=width < 460
+        switch page {
+        case .overview:return 690
+        case .activation:return compact ? 520 : 432
+        case .categories:return min(690,max(360,220+CGFloat(categories.count)*54))
+        case .apps:return 650
+        case .websites:return compact ? 550 : 490
+        case .consent:return compact ? 420 : 360
+        case .browser:return compact ? 520 : 460
+        }
+    }
+    private var backDestination:Page {page == .browser ? .websites : .overview}
     var body:some View {
-        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:690,
+        GeometryReader { available in
+        WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:preferredHeight(for:available.size.width),
             canDismiss:!dirty,discardPrompt:t("Изменения правил не сохранены.","Your rule changes have not been saved."),
             discardTitle:t("Отменить изменения?","Discard changes?"),
             discardAction:t("Отменить","Discard"),cancelAction:t("Продолжить","Keep editing"),close:close) {
             VStack(alignment:.leading,spacing:0) {
-                header.padding(.horizontal,22).padding(.top,18).padding(.bottom,14)
-                Divider().overlay(palette.border)
+                navigationBar.padding(.horizontal,16).padding(.top,10).padding(.bottom,4)
                 ScrollView {
                     VStack(alignment:.leading,spacing:18) {
+                        pageHeading
                         switch page {
                         case .overview:overview
                         case .activation:activationPage
@@ -119,11 +143,13 @@ struct WorkspaceProtectionPanel: View {
                         case .consent:consentPage
                         case .browser:BrowserSetupView(browser:state.browser,state:state,compact:true)
                         }
-                    }.frame(maxWidth:.infinity,alignment:.leading).padding(20)
-                }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-                Divider().overlay(palette.border)
-                footer.padding(.horizontal,20).padding(.vertical,14)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(.horizontal,22).padding(.top,6).padding(.bottom,20)
+                }.id(page).scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+                Divider().overlay(palette.border.opacity(0.65))
+                footer.padding(.horizontal,22).padding(.vertical,12)
             }.foregroundStyle(palette.ink).background(palette.panel)
+                .onAppear {if page == .apps {loadApps()}}
                 .alert(t("Отменить изменения?","Discard changes?"),isPresented:$discard){
                     Button(t("Продолжить","Keep editing"),role:.cancel){}
                     Button(t("Отменить","Discard"),role:.destructive,action:close)
@@ -137,21 +163,40 @@ struct WorkspaceProtectionPanel: View {
                     loadApps()
                 }
         }
+        }
         .accessibilityIdentifier("protection.center")
     }
-    private var header:some View {
-        HStack(spacing:10) {
+    private var navigationBar:some View {
+        HStack(spacing:8) {
             if page != .overview {
-                Button {nav(.overview)} label:{
-                    Image(systemName:"chevron.left").font(.system(size:15,weight:.medium)).frame(width:30,height:30)
+                Button {nav(backDestination)} label:{
+                    Image(systemName:"chevron.left").font(.system(size:14,weight:.medium))
+                        .foregroundStyle(palette.secondary).frame(width:32,height:32).contentShape(Rectangle())
                 }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(t("Назад","Back"))
+                    .accessibilityIdentifier("protection.center.back")
             }
-            Text(pageTitle).font(.system(size:23,weight:.semibold)).accessibilityAddTraits(.isHeader)
-            if page == .overview {ProBadge(palette:palette)}
-            Spacer(minLength:4)
-            Button(action:requestClose){Image(systemName:"xmark").font(.system(size:13,weight:.medium)).frame(width:30,height:30)}
-                .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(t("Закрыть","Close"))
+            Spacer(minLength:0)
+            Button(action:requestClose) {
+                Image(systemName:"xmark").font(.system(size:13,weight:.medium))
+                    .foregroundStyle(palette.secondary).frame(width:32,height:32).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(t("Закрыть","Close"))
+                .accessibilityIdentifier("protection.center.close")
         }
+        .frame(height:32)
+    }
+    private var pageHeading:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack(alignment:.firstTextBaseline,spacing:8) {
+                Text(pageTitle).font(.system(size:24,weight:.semibold))
+                    .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("protection.center.heading")
+                if page == .overview {ProBadge(palette:palette)}
+            }
+            if [.activation,.apps,.websites].contains(page) {
+                Text(t("Режим: ","Profile: ")+mode.title(russian:ru))
+                    .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
     }
     private var footer:some View {
         VStack(alignment:.leading,spacing:8) {
@@ -161,12 +206,9 @@ struct WorkspaceProtectionPanel: View {
                 Text(t("Для изменения действующего режима приостанови защиту.","Pause protection to edit the active profile.")).font(.caption).foregroundStyle(palette.secondary)
             }
             HStack(spacing:8) {
-                if page != .overview {
-                    Button(t("Назад","Back")){nav(.overview)}.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34))
-                } else {
-                    Text(dirty ? t("Есть изменения","Unsaved changes"):t("Правила на этом Mac","Rules on this Mac"))
-                        .font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
-                }
+                Text(dirty ? t("Есть изменения","Unsaved changes"):t("Правила на этом Mac","Rules on this Mac"))
+                    .font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength:4)
                 Button(dirty ? t("Сохранить","Save"):t("Готово","Done"),action:save)
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:36))
@@ -315,7 +357,7 @@ struct WorkspaceProtectionPanel: View {
                         Text(value.title(russian:ru)).font(.system(size:15,weight:.medium))
                         Text(activationDetail(value)).font(.caption).foregroundStyle(palette.secondary)
                             .fixedSize(horizontal:false,vertical:true)
-                    }
+                    }.padding(.vertical,7)
                     Spacer(minLength:4)
                 }.accessibilityIdentifier("protection.activation."+value.rawValue)
             }
@@ -361,7 +403,13 @@ struct WorkspaceProtectionPanel: View {
     private func loadApps() {
         var ids=Set(tracker.ledger.days.values.flatMap{$0.applications.keys})
         ids.formUnion(tracker.ledger.categories.keys)
-        if Bundle.main.bundleIdentifier?.hasPrefix("dev.focuselle.review.") == true {
+        let reviewBundle=Bundle.main.bundleIdentifier?.hasPrefix("dev.focuselle.review.") == true
+        #if PRO_FLOW_TESTS
+        let isPreview=reviewBundle || Self.testInitialPage != nil
+        #else
+        let isPreview=reviewBundle
+        #endif
+        if isPreview {
             ids.formUnion(["com.valvesoftware.steam","com.hnc.Discord","com.apple.Safari","com.google.Chrome","com.Adobe.PremierePro","com.microsoft.VSCode"])
             for profileMode in ProProtectionMode.allCases {ids.formUnion(draft[profileMode].applications)}
             appChoices=ids.filter{isEligible($0)}.map{AppChoice(id:$0,name:ActivityView.name($0))}

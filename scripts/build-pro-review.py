@@ -20,7 +20,7 @@ spec.loader.exec_module(isolated)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tier", choices=("free","pro"), default="pro")
-parser.add_argument("--screen", choices=("protection","weekly","today"), default="protection")
+parser.add_argument("--screen", choices=("protection","weekly","today","menu"), default="protection")
 args = parser.parse_args()
 tier = args.tier
 app_name = "Focuselle "+tier.capitalize()+" Review"
@@ -288,7 +288,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
     // Today review captures just the new workflow. Skip unrelated legacy
     // modal probes that can wait for an offscreen native sheet.
-    if REVIEW_TODAY {
+    if REVIEW_TODAY || REVIEW_MENU {
         state.visualStyle = .classic
         if let account=state.activity.proProtectionSettings?.accountID {
             _=state.activity.updateProProtection(accountID:account){
@@ -303,6 +303,19 @@ private final class ProReviewRejectNetwork: URLProtocol {
             state.activity.start()
         }
         state.screen = .focus
+        if REVIEW_MENU {
+            state.openProtection()
+            for page in ["overview","activation","categories","apps","websites","consent","browser"] {
+                WorkspaceProtectionPanel.testInitialPage=page
+                await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:860),to:output.appendingPathComponent("menu-"+page+".png"))
+            }
+            WorkspaceProtectionPanel.testInitialPage=nil
+            // Refresh the live modal after the isolated snapshots.
+            state.workspaceModal=nil
+            state.openProtection()
+            try? Data("PRO_REVIEW_READY".utf8).write(to:URL(fileURLWithPath:READY_PATH),options:.atomic)
+            return
+        }
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1080),to:output.appendingPathComponent("final-focus-review.png"))
         state.screen = .home
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-today-review.png"))
@@ -600,7 +613,7 @@ private func widthSafe(_ width:CGFloat)->CGFloat {width-45}
     }
     window.orderOut(nil)
 }
-""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false").replace("REVIEW_TODAY","true" if args.screen == "today" else "false")
+""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false").replace("REVIEW_TODAY","true" if args.screen == "today" else "false").replace("REVIEW_MENU","true" if args.screen == "menu" else "false")
 entry=root/"FocuselleApp.swift"
 entry.write_text(source)
 sources=sorted(str(p) for p in (repo/"Focuselle").rglob("*.swift") if p!=repo/"Focuselle/App/FocuselleApp.swift")
