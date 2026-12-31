@@ -533,15 +533,110 @@ private struct ProtectionLiveStatus: View {
     }
 }
 
+/// Rules describe the selected profile, not a claim that every target is
+/// currently blocked. An actual shield still depends on the foreground app.
+private struct TimerProtectionSummary: View {
+    @ObservedObject var state: AppState
+    let rules: ActivityTracker.TimerProtection
+    let palette: FocusPalette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ProtectionViewState private var expanded = false
+    @ProtectionViewState private var names: [String] = []
+
+    private func t(_ ru: String, _ en: String) -> String { state.language == "ru" ? ru : en }
+    private func time(_ date: Date) -> String { date.formatted(.dateTime.locale(state.locale).hour().minute()) }
+
+    private var title: String {
+        switch rules.phase {
+        case .running: return state.day.active == nil ? t("Правила фокуса включены", "Focus rules on") : t("Правила занятия включены", "Activity rules on")
+        case .paused(let until): return t("Правила таймера на паузе до ", "Timer rules paused until ") + time(until)
+        case .unavailable: return t("Защита таймера недоступна", "Timer protection unavailable")
+        case .ready:
+            if state.timer.phase != .focus { return t("На перерыве правила таймера выключены", "Timer rules off during breaks") }
+            if state.timer.remaining == 0 { return t("Фокус завершён", "Focus finished") }
+            if state.hasOpenInterval { return t("Фокус на паузе", "Focus paused") }
+            return t("При запуске фокуса", "When focus starts")
+        }
+    }
+
+    private var counts: String {
+        var parts = [String]()
+        if !rules.applications.isEmpty { parts.append(t("Приложения", "Apps") + " · \(rules.applications.count)") }
+        if !rules.websites.isEmpty { parts.append(t("Сайты", "Sites") + " · \(rules.websites.count)") }
+        if rules.strict { parts.append(t("Без исключений", "No exceptions")) }
+        return parts.joined(separator: "    ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(reduceMotion ? nil : .focuselle(0.16)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: rules.mode.symbol).font(.system(size: 16)).frame(width: 22)
+                        .foregroundStyle(palette.accentLabel)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title + " · " + rules.mode.title(russian: state.language == "ru"))
+                            .font(.callout.weight(.semibold))
+                        Text(counts).font(.caption).foregroundStyle(palette.secondary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(WorkspaceRowStyle(palette: palette))
+            .accessibilityValue(expanded ? t("Свернуть список", "Hide list") : t("Показать список", "Show list"))
+            .accessibilityIdentifier("focus.protection.timer-rules")
+            if let until = rules.exceptionUntil {
+                Label(t("Есть исключение до ", "Temporary exception until ") + time(until), systemImage: "clock")
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            if expanded {
+                Divider().overlay(palette.border)
+                if !names.isEmpty { Label(names.joined(separator: ", "), systemImage: "app") }
+                if !rules.websites.isEmpty { Label(rules.websites.sorted().joined(separator: ", "), systemImage: "globe") }
+            }
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .padding(12).background(palette.elevated, in: RoundedRectangle(cornerRadius: 12))
+        .task(id: expanded ? rules.applications : []) {
+            // Resolve names only on expansion, never on a timer tick.
+            names = expanded ? rules.applications.map(ActivityView.name).sorted() : []
+        }
+    }
+}
+
+private struct WebsiteProtectionNotice: View {
+    @ObservedObject var browser: BrowserActivity
+    let ru: Bool
+    var body: some View {
+        if !browser.enabled || browser.status == "off" {
+            Label(ru ? "Для сайтов включи учёт в настройках защиты." : "Enable website tracking in protection settings.", systemImage: "globe")
+        } else if browser.status == "unsupported" {
+            Label(ru ? "Выбранный браузер не поддерживается." : "The selected browser is unsupported.", systemImage: "globe")
+        } else if browser.status != "connected" {
+            Label(ru ? "Нет сигнала от расширения браузера." : "Waiting for the browser extension.", systemImage: "globe")
+        }
+    }
+}
+
 /// Compact status and one settings entry point on Focus and Applications.
 struct FocusProtectionCard: View {
     @ObservedObject var state:AppState
     @ObservedObject var tracker:ActivityTracker
     let palette:FocusPalette
+    @ProtectionViewState private var consentOpen = false
     private func t(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
     var body:some View {
         if tracker.proProtectionEntitled,let settings=tracker.proProtectionSettings {
-            VStack(alignment:.leading,spacing:12) {
+            let timer = tracker.timerProtection()
+            let windows = tracker.activeCalendarProtection
+            let calendarSites = windows.contains { window in
+                guard let mode = settings.calendarProtectionMode(for: window.category) else { return false }
+                return !settings[mode].websites.isEmpty
+            }
+            VStack(alignment:.leading,spacing:10) {
                 Button {state.openProtection()} label:{
                     HStack(spacing:9) {
                         Image(systemName:tracker.strictProfileRunning ? "lock.shield.fill":"shield")
@@ -552,12 +647,32 @@ struct FocusProtectionCard: View {
                         Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                     }.frame(minHeight:30).contentShape(Rectangle())
                 }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier("focus.protection.rules")
-                ProtectionLiveStatus(state:state,tracker:tracker,palette:palette,onConsent:{state.openProtection()})
-                if settings[settings.timerMode].runsOnTimer {
-                    Text(t("Режим таймера: ","Timer profile: ")+settings.timerMode.title(russian:state.language=="ru"))
-                        .font(.caption).foregroundStyle(palette.secondary)
+                if tracker.error {
+                    Text(state.text("activityStorageError")).font(.callout).foregroundStyle(palette.error)
+                } else {
+                    if tracker.enabled {
+                        if let timer {
+                            TimerProtectionSummary(state: state, rules: timer, palette: palette)
+                                .id(settings.accountID + timer.mode.rawValue)
+                        } else if windows.isEmpty && !tracker.calendarProtectionPaused && tracker.nextCalendarProtection == nil {
+                            Text(t("Для таймера нет правил. Выбери приложения или сайты в настройках.",
+                                   "No timer rules. Choose apps or websites in settings."))
+                                .font(.callout).foregroundStyle(palette.secondary)
+                        }
+                    }
+                    if !tracker.enabled || !windows.isEmpty || tracker.calendarProtectionPaused ||
+                        (tracker.nextCalendarProtection != nil && timer?.phase != .running) {
+                        ProtectionLiveStatus(state:state,tracker:tracker,palette:palette,onConsent:{consentOpen = true})
+                    }
+                    if tracker.enabled && (timer?.websites.isEmpty == false || calendarSites) {
+                        WebsiteProtectionNotice(browser: state.browser, ru: state.language == "ru")
+                            .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }.foregroundStyle(palette.ink).padding(14).workspacePanel(palette,radius:18)
+            .focuselleSheet(isPresented: $consentOpen, confirmOnBackdrop: false) {
+                ActivityConsentPrompt(state: state, tracker: tracker)
+            }
         }
     }
 }

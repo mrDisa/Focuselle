@@ -413,6 +413,39 @@ final class ActivityTracker: ObservableObject {
         if let mode=settings.timerActiveMode(for:context),settings[mode].runsOnTimer{return mode}
         return nil
     }
+    /// Describe the timer separately. A concurrent calendar window can use
+    /// another profile and continues to apply during a timer break.
+    struct TimerProtection: Equatable {
+        enum Phase: Equatable { case ready, running, paused(until: Date), unavailable }
+        let mode: ProProtectionMode
+        let phase: Phase
+        let applications: Set<String>
+        let websites: Set<String>
+        let strict: Bool
+        let exceptionUntil: Date?
+    }
+
+    func timerProtection(at now: Date = .now) -> TimerProtection? {
+        guard let context = proProtectionContext?(), context.entitled, let settings = proProtectionSettings,
+              context.canonicalID == settings.accountID else { return nil }
+        let active = settings.timerActiveMode(for: context)
+        let mode = active ?? settings.timerMode
+        let rules = settings[mode]
+        let apps = rules.applications.subtracting(ledger.excluded)
+        guard rules.runsOnTimer, !apps.isEmpty || !rules.websites.isEmpty else { return nil }
+        let phase: TimerProtection.Phase
+        if !enabled || suspended || error { phase = .unavailable }
+        else if active == nil { phase = .ready }
+        else if !rules.isStrict, let until = ledger.restrictionsPausedUntil, now < until { phase = .paused(until: until) }
+        else { phase = .running }
+        // A temporary exception is scoped to an app or a domain. Never
+        // display its name or imply that the entire profile was paused.
+        let exception = phase == .running && !rules.isStrict
+            ? proExceptions.values.filter { $0 > now }.min() : nil
+        return TimerProtection(mode: mode, phase: phase, applications: apps, websites: rules.websites,
+                               strict: rules.isStrict, exceptionUntil: exception)
+    }
+
     var strictProfileRunning: Bool {
         if !activeCalendarProtection.isEmpty {return true}
         guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:.now),
@@ -565,6 +598,7 @@ final class ActivityTracker: ObservableObject {
 
     func exclude(_ id: String) {
         refresh(reminders: false)
+        dismissCategoryEdit()
         ledger.exclude(id)
         goalDataRemoval?(id)
         if blockedAppID == id { releaseShield() }
@@ -596,7 +630,42 @@ final class ActivityTracker: ObservableObject {
         setRestriction(minutes: minutes, window: ledger.allowedWindows[id], for: id)
     }
 
+    /// A single, in-memory edit. Preserve the override itself, not the
+    /// current automatic suggestion. Never restore excluded or erased apps.
+    struct CategoryEdit {
+        let id: String
+        fileprivate let previous: ActivityCategory?
+        fileprivate let revision: UUID
+        fileprivate let workspace: UUID
+    }
+    @Published private(set) var lastCategoryEdit: CategoryEdit?
+    func dismissCategoryEdit() {
+        if lastCategoryEdit != nil { lastCategoryEdit = nil }
+    }
+
+    @discardableResult
+    func editCategory(_ category: ActivityCategory, for id: String, workspace: UUID) -> CategoryEdit? {
+        let previous = ledger.categories[id]
+        guard !error, !ledger.excluded.contains(id), (previous ?? .unknown) != category else { return nil }
+        setCategory(category, for: id)
+        let edit = CategoryEdit(id: id, previous: previous, revision: UUID(), workspace: workspace)
+        lastCategoryEdit = edit
+        return edit
+    }
+
+    func canUndoCategory(_ edit: CategoryEdit, workspace: UUID) -> Bool {
+        edit.workspace == workspace && edit.revision == lastCategoryEdit?.revision && !error && !ledger.excluded.contains(edit.id)
+    }
+
+    @discardableResult
+    func undoCategory(_ edit: CategoryEdit, workspace: UUID) -> Bool {
+        guard canUndoCategory(edit, workspace: workspace) else { return false }
+        setCategory(edit.previous ?? .unknown, for: edit.id)
+        return true
+    }
+
     func setCategory(_ category: ActivityCategory, for id: String) {
+        dismissCategoryEdit()
         if category == .unknown { ledger.categories.removeValue(forKey: id) }
         else { ledger.categories[id] = category }
         clearReminder()
@@ -712,6 +781,7 @@ final class ActivityTracker: ObservableObject {
 
     func deleteHistory() {
         pause()
+        dismissCategoryEdit()
         ledger = ActivityLedger()
         goalDataRemoval?(nil)
         automaticCategories = [:]
