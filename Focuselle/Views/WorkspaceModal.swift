@@ -1,4 +1,5 @@
 import SwiftUI
+private typealias ModalState<T> = SwiftUI.State<T>
 
 /// The scrim is a sibling, not an ancestor gesture. The card consumes its
 /// entire rectangle independently of its buttons, including empty padding.
@@ -12,7 +13,7 @@ struct WorkspaceModalBackdrop<Content: View>: View {
     var discardAction:String = "Discard"
     var cancelAction:String = "Cancel"
     let close: () -> Void
-    @State private var confirmsDiscard=false
+    @ModalState private var confirmsDiscard=false
     private func requestClose(){
         if canDismiss { close() }
         else if discardPrompt != nil { confirmsDiscard=true }
