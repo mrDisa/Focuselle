@@ -375,10 +375,10 @@ private final class ProReviewRejectNetwork: URLProtocol {
     window.contentView=host;window.orderFront(nil)
     try? await Task.sleep(for:.milliseconds(500))
     host.layoutSubtreeIfNeeded()
-    PlanNavigationTests.click(window,at:CGPoint(x:972,y:261))
+    PlanNavigationTests.click(window,at:CGPoint(x:972,y:state.hasPro ? 261 : 349))
     try? await Task.sleep(for:.milliseconds(650))
     if WorkspaceDialogProbe.activeCount == 0 {
-        PlanNavigationTests.click(window,at:CGPoint(x:972,y:236))
+        PlanNavigationTests.click(window,at:CGPoint(x:972,y:state.hasPro ? 236 : 325))
         try? await Task.sleep(for:.milliseconds(500))
     }
     let opened=WorkspaceDialogProbe.activeCount == 1
