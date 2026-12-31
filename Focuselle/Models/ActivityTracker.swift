@@ -410,7 +410,7 @@ final class ActivityTracker: ObservableObject {
     var proProtectionActiveMode:ProProtectionMode? {
         guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:.now),let settings=proProtectionSettings else{return nil}
         if let window=calendarWindows().first {return settings.calendarProtectionMode(for:window.category)}
-        if let mode=settings.timerActiveMode(for:context),settings[mode].enabled{return mode}
+        if let mode=settings.timerActiveMode(for:context),settings[mode].runsOnTimer{return mode}
         return nil
     }
     var strictProfileRunning: Bool {
@@ -418,17 +418,39 @@ final class ActivityTracker: ObservableObject {
         guard enabled,!suspended,!error,let context=resolvedProtectionContext(at:.now),
               let settings=proProtectionSettings,let mode=settings.timerActiveMode(for:context) else{return false}
         let rules=settings[mode]
-        return rules.enabled && rules.isStrict && (!rules.applications.isEmpty || !rules.websites.isEmpty)
+        return rules.runsOnTimer && rules.isStrict && (!rules.applications.isEmpty || !rules.websites.isEmpty)
+    }
+
+    /// Editing an unrelated future mode is safe during an active strict block.
+    /// The active mode, its exact rules, and its category assignment cannot be
+    /// changed until the user deliberately pauses the active protection.
+    func canApplyProProtection(_ candidate:ProProtectionSettings,at now:Date = .now)->Bool {
+        guard proProtectionEntitled,let original=proProtectionSettings,
+              candidate.accountID==original.accountID,let context=resolvedProtectionContext(at:now) else{return false}
+        let proposed=candidate.sanitized(protected:Self.protectedAppIDs)
+        if enabled && !suspended && !error {
+            for window in calendarWindows(at:now) {
+                guard let mode=original.calendarProtectionMode(for:window.category),
+                      proposed.calendarProtectionMode(for:window.category)==mode,
+                      original[mode]==proposed[mode] else{return false}
+            }
+            if let mode=original.timerActiveMode(for:context),original[mode].runsOnTimer,original[mode].isStrict,
+               !original[mode].applications.isEmpty || !original[mode].websites.isEmpty {
+                guard proposed.timerActiveMode(for:context)==mode,proposed[mode]==original[mode] else{return false}
+            }
+        }
+        return true
     }
 
     @discardableResult
     func updateProProtection(accountID: String, _ change: (inout ProProtectionSettings) -> Void) -> Bool {
         reconcileProProtectionContext()
-        guard proProtectionEntitled, !strictProfileRunning, let canonical = ProProtectionContext.canonical(accountID),
+        guard proProtectionEntitled, let canonical = ProProtectionContext.canonical(accountID),
               var settings = proProtectionSettings, settings.accountID == canonical,
               let key = ProProtectionSettings.defaultsKey(forAccount: canonical) else { return false }
         change(&settings)
         settings = settings.sanitized(protected: Self.protectedAppIDs)
+        guard canApplyProProtection(settings) else{return false}
         guard let data = try? JSONEncoder().encode(settings), data.count <= 96_000 else { return false }
         defaults.set(data, forKey: key)
         proProtectionSettings = settings

@@ -360,19 +360,25 @@ private final class ProReviewRejectNetwork: URLProtocol {
         // notifications are read and no real applications can be blocked.
         _=state.activity.updateProProtection(accountID:account){
             $0.timerMode = .study
-            $0.study.enabled=true;$0.study.calendarEnabled=true
+            $0.study.setActivation(.calendar)
             $0.study.applications=["com.valvesoftware.steam"]
             $0.study.websites=["tiktok.com"]
         }
         let p=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
-        await captureProReview(ScrollView{ProProtectionView(state:state,tracker:state.activity,palette:p).padding(20)}.background(p.background),
-            size:CGSize(width:650,height:860),to:output.appendingPathComponent("scheduled-protection-rules.png"))
+        state.screen = .planner;state.plannerDate = .now
+        let lesson=state.day.plans(on:.now).first{$0.item.id=="review-english" && $0.startMinute != nil && $0.isOpen}
+        state.openProtection(on:.now,plan:lesson)
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("scheduled-protection-rules.png"))
+        // Native in-place editor in a narrow app window as well.
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:420,height:850),to:output.appendingPathComponent("scheduled-protection-rules-compact.png"))
+        state.workspaceModal=nil
         state.activity.start()
         state.screen = .planner;state.plannerDate = .now
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("scheduled-protection-calendar.png"))
         await captureProReview(FocusProtectionCard(state:state,tracker:state.activity,palette:p).padding(20).background(p.background),
             size:CGSize(width:650,height:340),to:output.appendingPathComponent("scheduled-protection-active.png"))
-        state.openPro(.protect)
+        state.openProtection(on:.now,plan:lesson)
+        await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("scheduled-protection-center-active.png"))
     } else {
         state.progressSection = .goals
         state.selectReportPeriod(.sevenDays)

@@ -85,6 +85,8 @@ import SwiftUI
         tracker.pauseRestrictions(true,at:sample.date)
         precondition(tracker.proShieldActive && tracker.blockedAppID == dummy)
         precondition(!tracker.updateProProtection(accountID:account) { $0.work.enabled = false })
+        precondition(tracker.updateProProtection(accountID:account) {$0.rest.websites.insert("example.invalid")})
+        precondition(tracker.proShieldActive,"Editing another profile never releases the strict focus")
         state.toggleTimer()
         precondition(!tracker.strictProfileRunning && tracker.blockedAppID == nil)
         tracker.pauseRestrictions(false,at:sample.date)
@@ -280,6 +282,8 @@ import SwiftUI
     static func inlineScreens(_ state:AppState,_ folder:URL) async throws {
         for dark in [false,true] {
             state.proSheet=nil
+            state.workspaceModal=nil
+            state.screen = .planner
             let theme = dark ? "dark" : "light"
             let palette = FocusPalette(phase:.focus,dark:dark)
             let width:CGFloat = dark ? 380 : 540
@@ -287,7 +291,8 @@ import SwiftUI
             window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
             let view = NSHostingView(rootView:ScrollView {
                 FocusProtectionCard(state:state,tracker:state.activity,palette:palette).padding(12)
-            }.frame(width:width,height:820).background(palette.background).environment(\.colorScheme,dark ? .dark : .light))
+            }.frame(width:width,height:820).background(palette.background)
+                .workspaceModalHost(state:state,palette:palette).environment(\.colorScheme,dark ? .dark : .light))
             window.contentView = view
             window.orderFront(nil)
             try await Task.sleep(for:.milliseconds(200))
@@ -307,6 +312,26 @@ import SwiftUI
                 print("Verified calendar route opened protection controls")
             }
             precondition(try! Data(contentsOf:after) != a)
+            guard case .protection?=state.workspaceModal else{preconditionFailure("Protection did not open in-place")}
+            precondition(state.screen == .planner,"Protection must stay inside the calendar")
+            if !dark {
+                let snapshot=state.activity.proProtectionSettings
+                PlanNavigationTests.click(window,at:NSPoint(x:width-60,y:410))
+                try await Task.sleep(for:.milliseconds(350))
+                let page=folder.appendingPathComponent("protection-categories.png")
+                try capture(view,page)
+                precondition(try! Data(contentsOf:page) != Data(contentsOf:after),"The category row opens an in-place list")
+                precondition(state.activity.proProtectionSettings==snapshot,"Browsing categories must not write rules")
+                PlanNavigationTests.click(window,at:NSPoint(x:width-65,y:615))
+                try await Task.sleep(for:.milliseconds(220))
+                precondition(state.activity.proProtectionSettings==snapshot,"Editing a category must remain a draft")
+                PlanNavigationTests.click(window,at:NSPoint(x:width-65,y:97))
+                try await Task.sleep(for:.milliseconds(350))
+                precondition(state.workspaceModal==nil,"Saving returns to the calendar")
+                precondition(state.activity.proProtectionSettings != snapshot,"Explicit save applies the modified draft")
+                if let original=snapshot {precondition(state.activity.updateProProtection(accountID:original.accountID){$0=original})}
+            }
+            state.workspaceModal=nil
             let activity = NSHostingView(rootView:ScrollView {
                 ActivityView(state:state,tracker:state.activity).padding(12)
             }.frame(width:width,height:820).background(palette.background).environment(\.colorScheme,dark ? .dark : .light))

@@ -45,6 +45,26 @@ struct ProProtectionContext: Equatable {
     static func canonical(_ id: String) -> String? { UUID(uuidString: id)?.uuidString.lowercased() }
 }
 
+enum ProProtectionActivation:String,CaseIterable,Identifiable {
+    case off, calendar, timer, both
+    var id:String {rawValue}
+    func title(russian:Bool)->String {
+        switch self {
+        case .off:return russian ? "Выключено":"Off"
+        case .calendar:return russian ? "По календарю":"Calendar"
+        case .timer:return russian ? "По таймеру":"Timer"
+        case .both:return russian ? "Календарь и таймер":"Calendar and timer"
+        }
+    }
+}
+
+struct ProtectionPanelRoute:Equatable {
+    let workspace:UUID
+    var day:String
+    var planID:String? = nil
+    var category:String? = nil
+}
+
 struct ProProtectionProfile: Codable, Equatable {
     var enabled = false
     var applications: Set<String> = []
@@ -53,8 +73,23 @@ struct ProProtectionProfile: Codable, Equatable {
     var strict: Bool? = nil
     // Opt-in only. Older saved profiles continue to behave exactly as before.
     var calendarEnabled: Bool? = nil
+    // Older enabled profiles always applied to the timer. Preserve that as
+    // the default, while new users may choose calendar-only protection.
+    var timerEnabled: Bool? = nil
     var isStrict: Bool { strict == true }
     var runsOnCalendar: Bool { enabled && calendarEnabled == true }
+    var runsOnTimer: Bool { enabled && timerEnabled != false }
+    var activation:ProProtectionActivation {
+        if runsOnCalendar && runsOnTimer{return .both}
+        if runsOnCalendar{return .calendar}
+        if runsOnTimer{return .timer}
+        return .off
+    }
+    mutating func setActivation(_ value:ProProtectionActivation) {
+        enabled=value != .off
+        calendarEnabled=value == .calendar || value == .both
+        timerEnabled=value == .timer || value == .both
+    }
 }
 
 /// Device-specific choices are scoped by authenticated account UUID, never synced or shared.
@@ -215,7 +250,7 @@ enum ProProtectionPolicy {
             }
         }
         if let scheduled {return scheduled}
-        guard let mode=settings.timerActiveMode(for:context),let matched=rule(mode) else{return nil}
+        guard let mode=settings.timerActiveMode(for:context),settings[mode].runsOnTimer,let matched=rule(mode) else{return nil}
         return .init(mode:mode,rule:matched)
     }
 

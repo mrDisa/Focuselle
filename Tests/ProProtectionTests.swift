@@ -134,6 +134,16 @@ struct ProProtectionTests {
         precondition(match(app,scheduled)?.mode == .study)
         settings.assignCalendarCategory("learn",to:nil)
         precondition(match(app,scheduled)==nil)
+        settings.assignCalendarCategory("learn",to:.study)
+        settings.study.setActivation(.calendar)
+        settings.timerMode = .study
+        precondition(settings.study.activation == .calendar && !settings.study.runsOnTimer)
+        precondition(match(app,context)==nil)
+        precondition(match(app,scheduled)?.mode == .study)
+        settings.study.setActivation(.both);precondition(match(app,context)?.mode == .study)
+        let legacy=try JSONDecoder().decode(ProProtectionProfile.self,from:Data(#"{"enabled":true,"applications":[],"websites":[]}"#.utf8))
+        precondition(legacy.activation == .timer && legacy.runsOnTimer)
+        settings.study.setActivation(.off);precondition(match(app,scheduled)==nil && settings.study.applications.contains(app))
         print("PASS calendar opt-in, category mapping, overlap union, strict time bounds, website and entitlement")
         print("Pro protection policy tests passed")
     }

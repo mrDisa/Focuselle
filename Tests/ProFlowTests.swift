@@ -351,15 +351,20 @@ import SwiftUI
         print("PASS contextual Focus and Progress workspace renders")
     }
     static func show(_ page: ProPage, _ state: AppState, _ output: URL) async throws {
+        let previous=state.screen
         state.openPro(page)
-        precondition(state.proSheet == page)
-        defer { state.proSheet = nil }
+        if page == .protect {
+            guard case .protection?=state.workspaceModal else{preconditionFailure("Missing protection modal")}
+            precondition(state.screen==previous)
+        } else {precondition(state.proSheet==page)}
+        defer {state.proSheet=nil;state.workspaceModal=nil}
         for width in [620,390] {
             for dark in [false,true] {
                 let palette = FocusPalette(phase:.focus,dark:dark)
                 let size = CGSize(width:width,height:820)
-                let host = NSHostingView(rootView: ProHubView(state:state,palette:palette,entry:page)
-                    .environment(\.colorScheme, dark ? .dark : .light).frame(width:size.width,height:size.height))
+                let content=page == .protect ? AnyView(Color.clear.workspaceModalHost(state:state,palette:palette)) :
+                    AnyView(ProHubView(state:state,palette:palette,entry:page))
+                let host=NSHostingView(rootView:content.environment(\.colorScheme,dark ? .dark:.light).frame(width:size.width,height:size.height))
                 let window = NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:[.borderless],backing:.buffered,defer:false)
                 window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
                 window.contentView = host

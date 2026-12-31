@@ -124,7 +124,7 @@ private struct WorkspaceModalHost<Content: View>: View {
             .allowsHitTesting(state.workspaceModal == nil)
             .accessibilityHidden(state.workspaceModal != nil)
             .onChange(of:state.hasPro) { _, pro in
-                if !pro && state.workspaceModal == .calendarCopy { close() }
+                if !pro && state.workspaceModal?.requiresPro == true {close()}
             }
             .overlay {
                 ZStack {
@@ -141,6 +141,19 @@ private struct WorkspaceModalHost<Content: View>: View {
                         CalendarCopyPanel(state:state,palette:palette,close:close)
                             .id(state.proWorkspaceGeneration)
                             .transition(.opacity.combined(with:.scale(scale:reduceMotion ? 1 : 0.99)))
+                    }
+                case .protection(let route):
+                    if state.hasPro,route.workspace==state.proWorkspaceGeneration,let settings=state.activity.proProtectionSettings {
+                        WorkspaceProtectionPanel(state:state,tracker:state.activity,palette:palette,route:route,settings:settings,close:close)
+                            .id(state.proWorkspaceGeneration)
+                            .transition(.opacity.combined(with:.scale(scale:reduceMotion ? 1:0.99)))
+                    } else {
+                        WorkspaceModalBackdrop(palette:palette,preferredWidth:440,preferredHeight:200,canDismiss:true,close:close) {
+                            VStack(alignment:.leading,spacing:14) {
+                                WorkspaceModalHeader(title:state.language=="ru" ? "Защита фокуса":"Focus protection",closeLabel:state.text("cancel"),palette:palette,close:close)
+                                Text(state.language=="ru" ? "Войди в аккаунт и дождись проверки Pro.":"Sign in and wait for Pro verification.").foregroundStyle(palette.secondary)
+                            }.padding(20)
+                        }
                     }
                 case nil: EmptyView()
                 }

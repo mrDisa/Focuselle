@@ -214,7 +214,10 @@ final class AppState: ObservableObject {
         defaults.set(next.map(\.rawValue), forKey: "navigationOrder.v1")
     }
 
-    enum WorkspaceModal: Equatable { case daySummary, calendarImport, calendarCopy }
+    enum WorkspaceModal: Equatable {
+        case daySummary, calendarImport, calendarCopy, protection(ProtectionPanelRoute)
+        var requiresPro:Bool {switch self {case .calendarCopy,.protection:return true;default:return false}}
+    }
     @Published var workspaceModal: WorkspaceModal?
 
     @Published var screen: Screen = .home {
@@ -534,6 +537,14 @@ final class AppState: ObservableObject {
     func openPlanComparison() { proSheet = nil; showsPlanComparison = true }
     func closePlanComparison() { showsPlanComparison = false }
 
+    func openProtection(on date:Date?=nil,plan:ActivityPlan?=nil) {
+        guard hasPro else {openPlanComparison();return}
+        let dayKey=plan?.day ?? LocalDay.string(date ?? (screen == .planner ? plannerDate:.now))
+        let route=ProtectionPanelRoute(workspace:proWorkspaceGeneration,day:dayKey,planID:plan?.id,category:plan?.item.category)
+        proSheet=nil
+        workspaceModal = .protection(route)
+    }
+
     func openPro(_ page: ProPage = .overview) {
         guard hasPro else { openPlanComparison(); return }
         // Pro extends each workspace, rather than opening a separate product.
@@ -551,7 +562,8 @@ final class AppState: ObservableObject {
             proSheet = nil
             return
         case .protect:
-            if screen != .focus || showsPlanComparison || showsAccountProfile { screen = .focus }
+            openProtection()
+            return
         }
         proSheet = wasOpen ? nil : page
     }

@@ -1986,6 +1986,12 @@ private struct PlannerCalendarTimeline: View {
          .help(title+" · "+subtitle+protectionLabel)
          .accessibilityHint(protectionLabel)
          .contextMenu {
+             if state.hasPro && plan.isOpen && plan.startMinute != nil {
+                 Button {state.openProtection(on:date,plan:plan)} label:{
+                     Label(state.language=="ru" ? "Настроить защиту":"Configure protection",systemImage:"shield")
+                 }
+                 Divider()
+             }
              if !complete && !active {
                  Button(state.text("editItem")){onOpen(plan,date)}
                  Button(state.text("desktopJourneyMove")){onMove(plan,date)}
@@ -2471,7 +2477,7 @@ struct ActivityPlannerView: View {
     private func calendarTools(past:Bool)->some View {
         HStack(spacing:4) {
             if !past && state.hasPro {
-                Button {state.openPro(.protect)} label:{
+                Button {state.openProtection(on:state.plannerDate)} label:{
                     Image(systemName:"shield").font(.system(size:15,weight:.medium)).frame(width:18,height:18)
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34,compact:true))
                     .help(state.language=="ru" ? "Защита по расписанию":"Calendar protection")
@@ -3344,6 +3350,20 @@ struct ActivityPlanEditor: View {
             if !moving { durationField }
             startField
             if hasTime {CalendarProtectionHint(state:state,category:item.category,palette:palette)}
+            if state.hasPro,let existing,existing==plan,existing.startMinute != nil,!moving {
+                Button {
+                    let owner=openedWorkspace
+                    dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(220))
+                        guard state.hasPro,state.proWorkspaceGeneration==owner,
+                              state.day.scheduledPlans.contains(existing) else{return}
+                        state.openProtection(on:date,plan:existing)
+                    }
+                } label:{Label(state.language=="ru" ? "Защита занятия":"Activity protection",systemImage:"shield")}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+                    .accessibilityIdentifier("calendar.event.protection")
+            }
             if existing==nil && !moving { CalendarRepeatFields(state:state,palette:palette,count:$repeatCount,cadre:$repeatCadence) }
             if hasTime { CalendarReminderOverridePicker(state: state, palette: palette, lead: $reminderLead) }
             if !saving && existing != plan && (conflicts || !validTime) {

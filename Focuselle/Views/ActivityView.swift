@@ -1160,7 +1160,7 @@ struct DistractionSetupSheet:View {
                     Task { @MainActor in
                         try? await Task.sleep(for:.milliseconds(180))
                         guard state.hasPro,state.proWorkspaceGeneration==owner else{return}
-                        if state.proSheet != .protect {state.openPro(.protect)}
+                        state.openProtection()
                     }
                 }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
             }
@@ -1258,6 +1258,7 @@ struct DistractionSetupSheet:View {
             var profile=value[mode]
             profile.applications.formUnion(apps)
             profile.enabled=true
+            profile.timerEnabled=true
             value[mode]=profile
             value.timerMode=mode
         }

@@ -504,7 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 self.limitShield.present(id: id, state: state) {
                     self.limitShield.dismiss()
                     if state.activity.proShieldActive,state.hasPro {
-                        if state.screen != .focus || state.proSheet != .protect {state.openPro(.protect)}
+                        state.openProtection()
                     } else {
                         state.screen = .activity
                         state.progressSection = .apps

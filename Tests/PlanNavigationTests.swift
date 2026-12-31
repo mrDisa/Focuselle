@@ -100,16 +100,18 @@ final class PlanMock: URLProtocol {
         guard case .pro = state.planStatus else { preconditionFailure() }
         precondition(state.hasPro)
         for page in ProPage.allCases {
+            let previousScreen=state.screen
             state.openPro(page)
             precondition(!state.showsPlanComparison)
-            if page == .overview { precondition(state.screen == .home && state.proSheet == nil) }
-            else {
-                precondition(state.proSheet == page)
-                if page.belongsToCalendar { precondition(state.screen == .planner) }
-                if page == .report { precondition(state.screen == .activity) }
-                if page == .protect { precondition(state.screen == .focus) }
+            switch page {
+            case .overview:precondition(state.screen == .home && state.proSheet == nil)
+            case .report:precondition(state.screen == .activity && state.proSheet == nil)
+            case .protect:
+                guard case .protection?=state.workspaceModal else{preconditionFailure("Missing protection modal")}
+                precondition(state.screen==previousScreen && state.proSheet==nil)
+            default:precondition(state.proSheet==page && state.screen == .planner)
             }
-            state.proSheet = nil
+            state.proSheet=nil;state.workspaceModal=nil
         }
         try await render(state, output, "pro")
         state.disableAccountSync()
