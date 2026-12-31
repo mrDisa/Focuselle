@@ -13,8 +13,8 @@
     <key>CFBundleName</key><string>Focuselle</string>
     <key>CFBundleDisplayName</key><string>Focuselle</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1.4</string>
-    <key>CFBundleVersion</key><string>13</string>
+    <key>CFBundleShortVersionString</key><string>1.1.5</string>
+    <key>CFBundleVersion</key><string>14</string>
     <key>FocuselleSupabaseURL</key><string>https://urxgyuoqgahxltovpeqv.supabase.co</string>
     <key>FocuselleSupabasePublishableKey</key><string>sb_publishable_a3GhhkStv9Ch0b9wYRmh1w_qgS7KjSN</string>
     <key>FocuselleTelegramEnabled</key><true/>

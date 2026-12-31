@@ -97,8 +97,8 @@ struct CalendarImportPanel: View {
                 } label: {Label(t("Выбрать файл .ics","Choose .ics file"),systemImage:"folder")}
                     .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true)).disabled(loading)
                 if loading { Text(t("Читаем календарь…","Reading calendar…")) }
-                Text(t("Файл обрабатывается на Mac. После подтверждения названия, даты и длительности попадут в план аккаунта. Участники, ссылки из описания и место не переносятся.",
-                       "The file stays on this Mac. After confirmation, titles, dates and durations sync with your account. Attendees, descriptions and locations are omitted."))
+                Text(t("Файл обрабатывается на Mac. События сохраняются в пространстве аккаунта на этом Mac. Перенос между устройствами зависит от поддержки сервера. Участники, ссылки и места не переносятся.",
+                       "The file stays on this Mac. Events are saved in the account workspace on this Mac. Transfer across devices requires server support. Attendees, descriptions and locations are omitted."))
                     .font(.callout).foregroundStyle(palette.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
         }.disabled(loading)
