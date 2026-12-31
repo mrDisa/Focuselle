@@ -105,7 +105,7 @@ struct SettingsView: View {
                             .font(.system(size: 14, weight: area == item ? .medium : .regular))
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                             .padding(.horizontal, 12).contentShape(Rectangle())
-                            .foregroundStyle(area == item ? palette.accent : palette.secondary)
+                            .foregroundStyle(area == item ? palette.accentLabel : palette.secondary)
                             .background(area == item ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(WorkspaceRowStyle(palette: palette)).accessibilityAddTraits(area == item ? .isSelected : [])
                 }
@@ -186,10 +186,10 @@ struct SettingsView: View {
                 ForEach(TimerFace.allCases, id: \.self) { Text($0.title(language: state.language)).tag($0) }
             }
             Divider()
-            SettingsSwitch(title: state.text("autoAdvance"), isOn: $state.autoAdvance)
+            SettingsSwitch(title: state.text("autoAdvance"), isOn: $state.autoAdvance, palette:palette)
             Text(state.text("autoAdvanceDetail")).font(.callout).foregroundStyle(palette.secondary).padding(.bottom, 12)
             Divider()
-            SettingsSwitch(title: state.text("transitionSounds"), isOn: $state.soundEnabled)
+            SettingsSwitch(title: state.text("transitionSounds"), isOn: $state.soundEnabled, palette:palette)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { soundButtons }.fixedSize()
                 VStack(alignment: .leading, spacing: 8) { soundButtons }
@@ -261,12 +261,13 @@ struct SettingsPicker<Selection: Hashable, Choices: View>: View {
 struct SettingsSwitch: View {
     let title: String
     @Binding var isOn: Bool
+    let palette: FocusPalette
 
     var body: some View {
         HStack(spacing: 16) {
             Text(title).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(Color(nsColor: .controlAccentColor))
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(palette.accent)
                 .accessibilityLabel(title)
         }.frame(minHeight: 44)
     }
@@ -297,7 +298,7 @@ struct SectionTabs<Value: Hashable>: View {
                         Text(option.1).font(.system(size: 14, weight: selected ? .medium : .regular))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4).frame(minHeight: 40).contentShape(Rectangle())
-                            .foregroundStyle(selected ? palette.accent : palette.secondary)
+                            .foregroundStyle(selected ? palette.accentLabel : palette.secondary)
                             .overlay(alignment: .bottom) {
                                 if selected { Rectangle().fill(palette.accent).frame(height: 2) }
                             }
@@ -363,7 +364,7 @@ struct ActivityTrackingSettings: View {
             SettingsSwitch(title: state.text("activityAlwaysTrack"), isOn: Binding(
                 get: { tracker.trackingChoice == true },
                 set: { tracker.setTrackingEnabled($0) }
-            )).disabled(tracker.error)
+            ),palette:palette).disabled(tracker.error)
             Text(state.text("activityAlwaysDetail")).font(.callout).foregroundStyle(.secondary)
             if tracker.strictProfileRunning {
                 Text(state.language=="ru" ? "Отключение учёта также отключит защиту.":"Disabling tracking also disables protection.").font(.caption).foregroundStyle(palette.secondary)

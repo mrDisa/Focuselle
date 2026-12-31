@@ -784,8 +784,8 @@ private struct ProfileActivityCard: View, Equatable {
             return palette.midnightContribution(level == 3 ? 4 : level)
         }
         return switch level {
-        case 1: palette.chartInk.opacity(palette.dark ? 0.30 : 0.27)
-        case 2: palette.chartInk.opacity(0.61)
+        case 1: palette.chartTone(palette.dark ? 0.30 : 0.27)
+        case 2: palette.chartTone(0.61)
         case 3: palette.chartInk
         default: palette.ink.opacity(palette.dark ? 0.09 : 0.08)
         }

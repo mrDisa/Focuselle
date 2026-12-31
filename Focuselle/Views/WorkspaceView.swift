@@ -207,7 +207,7 @@ struct WorkspaceView: View {
             if let version=updates.availableVersion {
                 Button {updates.checkForUpdates()} label:{
                     Image(systemName:"arrow.down.circle.fill").font(.system(size:19,weight:.medium))
-                        .foregroundStyle(palette.accent)
+                        .foregroundStyle(palette.accentLabel)
                         .frame(width:40,height:40)
                         .background(palette.selected,in:RoundedRectangle(cornerRadius:12,style:.continuous))
                         .contentShape(Rectangle())
@@ -280,7 +280,7 @@ struct WorkspaceView: View {
         } label: {
             Image(systemName: screen.symbol)
                 .font(.system(size: 18, weight: active ? .medium : .regular))
-                .foregroundStyle(active ? palette.accent : palette.secondary)
+                .foregroundStyle(active ? palette.accentLabel : palette.secondary)
                 .frame(width: 40, height: 40)
                 .background(active || dragging ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {

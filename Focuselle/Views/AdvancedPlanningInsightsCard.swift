@@ -344,7 +344,7 @@ struct ProPeriodAllocationCard:View {
                 VStack(alignment:.leading,spacing:3) {
                     ZStack(alignment:.leading) {
                         Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.chartInk.opacity(0.82)).frame(width:proxy.size.width*actual/scale)
+                        Capsule().fill(palette.chartTone(0.82)).frame(width:proxy.size.width*actual/scale)
                     }.frame(height:5)
                     ZStack(alignment:.leading) {
                         Capsule().fill(palette.elevated)
@@ -589,7 +589,7 @@ struct ProWeeklyReviewCard:View {
                 HStack(alignment:.bottom,spacing:2) {
                     RoundedRectangle(cornerRadius:3).fill(palette.chartSecondary.opacity(day.plannedMinutes>0 ? 0.8:0.23))
                         .frame(width:width,height:planned)
-                    RoundedRectangle(cornerRadius:3).fill(palette.chartInk.opacity(day.hasRecords ? 1:0.22))
+                    RoundedRectangle(cornerRadius:3).fill(palette.chartTone(day.hasRecords ? 1:0.22))
                         .frame(width:width,height:actual)
                 }.frame(height:72,alignment:.bottom)
                 Text(dateLabel(day.day,weekday:true)).font(.caption2).lineLimit(1)

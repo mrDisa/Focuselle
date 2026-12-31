@@ -132,6 +132,16 @@ struct ActivityView: View {
                     Text((state.language=="ru" ? "Дней с учётом: ":"Recorded days: ")+"\(entries.filter{$0.day != nil}.count)/\(entries.count)")
                         .font(.caption).lineLimit(1).minimumScaleFactor(0.8).monospacedDigit().foregroundStyle(palette.secondary)
                 }
+                if !categories.isEmpty {
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:16) {
+                            ForEach(categories,id:\.self) { category in appChartLegend(category) }
+                        }.fixedSize(horizontal:true,vertical:false)
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:112),alignment:.leading)],alignment:.leading,spacing:8) {
+                            ForEach(categories,id:\.self) { category in appChartLegend(category) }
+                        }
+                    }.accessibilityIdentifier("progress.apps.chartLegend")
+                }
                 HStack(alignment:.top,spacing:10) {
                     VStack(alignment:.trailing,spacing:0) {
                         Text(time(scale));Spacer(minLength:0);Text(time(scale/2));Spacer(minLength:0);Text("0")
@@ -156,6 +166,7 @@ struct ActivityView: View {
                     }
                 }
                 if let selected {
+                    VStack(alignment:.leading,spacing:10) {
                     HStack(alignment:.center,spacing:10) {
                         VStack(alignment:.leading,spacing:4) {
                             Text(selected.date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated)))
@@ -170,6 +181,17 @@ struct ActivityView: View {
                         Button { selectedAppDay=nil } label:{Image(systemName:"xmark").frame(width:24,height:24)}
                             .buttonStyle(WorkspaceRowStyle(palette:palette))
                             .accessibilityLabel(state.language=="ru" ? "Снять выбор":"Clear selection")
+                    }
+                    if let day=selected.day {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:110),alignment:.leading)],alignment:.leading,spacing:8) {
+                            ForEach(categories.filter{categoryTotal($0,in:day)>0},id:\.self){ category in
+                                VStack(alignment:.leading,spacing:4) {
+                                    appChartLegend(category)
+                                    Text(time(categoryTotal(category,in:day))).font(.callout.weight(.medium)).monospacedDigit()
+                                }.frame(maxWidth:.infinity,alignment:.leading)
+                            }
+                        }
+                    }
                     }.padding(12).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
                     .accessibilityIdentifier("progress.apps.dayDetail")
                 }
@@ -178,6 +200,16 @@ struct ActivityView: View {
                 }
             }
         }
+    }
+
+    private func appChartLegend(_ category:ActivityCategory)->some View {
+        HStack(spacing:6) {
+            RoundedRectangle(cornerRadius:3).fill(categoryInk(category))
+                .overlay(RoundedRectangle(cornerRadius:3).strokeBorder(palette.secondary.opacity(0.2)))
+                .frame(width:12,height:10)
+            Text(state.text(category.textKey)).font(.caption).foregroundStyle(palette.secondary)
+                .lineLimit(1)
+        }.accessibilityElement(children:.combine)
     }
 
     private func dailyAppBar(_ entry:ActivityWeek.Entry,scale:Double,height:CGFloat,categories:[ActivityCategory],dense:Bool)->some View {
@@ -199,7 +231,7 @@ struct ActivityView: View {
                                         }
                                     }
                                 }.clipShape(RoundedRectangle(cornerRadius:5))
-                            } else {Capsule().fill(palette.chartInk.opacity(0.35)).frame(height:2)}
+                            } else {Capsule().fill(palette.chartTone(0.35)).frame(height:2)}
                         } else {
                             RoundedRectangle(cornerRadius:3).strokeBorder(palette.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[2,2]))
                                 .frame(height:8)
@@ -489,12 +521,7 @@ struct ActivityView: View {
         return formatter.string(from: seconds) ?? Self.duration(seconds)
     }
     private func categoryInk(_ category:ActivityCategory)->Color {
-        switch category {
-        case .helpful:return palette.chartInk.opacity(0.92)
-        case .distracting:return palette.chartInk.opacity(0.52)
-        case .neutral:return palette.chartInk.opacity(0.28)
-        case .unknown:return palette.border
-        }
+        palette.activitySeries(category)
     }
     private func categoryTotal(_ category: ActivityCategory, in day: ActivityDay) -> Double {
         day.applications.filter { tracker.category(for: $0.key) == category }.values.reduce(0, +)

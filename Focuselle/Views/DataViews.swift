@@ -167,7 +167,7 @@ struct TaskRows: View {
         } label: {
             Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(task.isCompleted ? palette.accent : palette.secondary)
+                .foregroundStyle(task.isCompleted ? palette.accentLabel : palette.secondary)
                 .frame(width: 32, height: 36).contentShape(Rectangle())
         }.buttonStyle(FocusPressStyle()).disabled(!state.storageReady)
             .help(state.text(task.isCompleted ? "restoreTask" : "markTaskDone"))
@@ -443,7 +443,7 @@ struct StatisticsView: View {
                         }
                     }
                     .chartForegroundStyleScale([state.text("completedSessions"): palette.chartInk,
-                                                state.text("interruptedSessions"): palette.chartInk.opacity(0.30)])
+                                                state.text("interruptedSessions"): palette.chartTone(0.30)])
                     .chartXAxis {
                         AxisMarks(values: .stride(by: .day, count: range.count <= 7 ? 1 : max(1, range.count / 6))) {
                             if range.count<=7 {AxisValueLabel(format:.dateTime.locale(state.locale).weekday(.abbreviated))}
@@ -509,7 +509,7 @@ struct StatisticsView: View {
                                 }.font(.system(size: 12))
                                 GeometryReader { geometry in
                                     Capsule().fill(palette.accent.opacity(0.08))
-                                    Capsule().fill(palette.chartInk.opacity(0.86))
+                                    Capsule().fill(palette.chartTone(0.86))
                                         .frame(width: geometry.size.width * (detailed.totalSeconds > 0 ? min(1,task.seconds / detailed.totalSeconds) : 0))
                                 }.frame(height: 8)
                             }
@@ -765,7 +765,7 @@ struct ReviewChartLegend: View {
     var body: some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 3)
-                .fill(outlined ? Color.clear : palette.chartInk.opacity(strength))
+                .fill(outlined ? Color.clear : palette.chartTone(strength))
                 .overlay {
                     if outlined {
                         RoundedRectangle(cornerRadius: 3).strokeBorder(palette.secondary.opacity(0.65),
@@ -934,7 +934,7 @@ private struct GoalWeekView: View {
         }
     }
     private func bar(_ seconds:Double,planned:Bool)->some View {
-        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(planned ? 0.28:0.94))
+        RoundedRectangle(cornerRadius:4).fill(palette.chartTone(planned ? 0.28:0.94))
             .frame(height:seconds>0 ? max(3,chartHeight*seconds/scale):1)
     }
     private func description(_ day:GoalWeek.Day)->String {
@@ -985,7 +985,7 @@ private struct GoalActualMeter:View {
             Text(label).font(.caption).foregroundStyle(palette.secondary).frame(width:42,alignment:.leading)
             GeometryReader {proxy in
                 Capsule().fill(palette.elevated).overlay(alignment:.leading) {
-                    Capsule().fill(palette.chartInk.opacity(strength)).frame(width:proxy.size.width*max(0,seconds)/scale)
+                    Capsule().fill(palette.chartTone(strength)).frame(width:proxy.size.width*max(0,seconds)/scale)
                 }
             }.frame(height:10)
         }
@@ -1765,6 +1765,8 @@ struct BrowserSetupView: View {
     @ObservedObject var browser: BrowserActivity
     @ObservedObject var state: AppState
     var compact = false
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     @ViewBuilder private var connectionLinks: some View {
         Button(state.text("browserShowFiles")) { browser.showExtensionFiles() }
         Button(state.text("browserOpenExtensions")) { browser.openExtensions() }
@@ -1781,9 +1783,9 @@ struct BrowserSetupView: View {
             }
             if browser.browser != nil {
                 if compact {
-                    Toggle(state.text("browserTracking"), isOn: $browser.enabled)
+                    Toggle(state.text("browserTracking"), isOn: $browser.enabled).tint(palette.accent)
                 } else {
-                    SettingsSwitch(title: state.text("browserTracking"), isOn: $browser.enabled)
+                    SettingsSwitch(title: state.text("browserTracking"), isOn: $browser.enabled, palette:palette)
                 }
                 Text(state.text("browserStatus_" + browser.status)).font(.caption).foregroundStyle(.secondary)
                 Button(state.text("browserInstallConnection")) { browser.installConnection() }
@@ -1956,7 +1958,7 @@ private struct RecordedTimeCard: View {
                 GeometryReader {geo in
                     HStack(spacing:0) {
                         Rectangle().fill(palette.chartInk).frame(width:geo.size.width*focus/max(0.000001,day.actualMinutes))
-                        Rectangle().fill(palette.chartInk.opacity(0.30)).frame(width:geo.size.width*other/max(0.000001,day.actualMinutes))
+                        Rectangle().fill(palette.chartTone(0.30)).frame(width:geo.size.width*other/max(0.000001,day.actualMinutes))
                     }.clipShape(Capsule())
                 }.frame(height:10)
             }
@@ -2010,10 +2012,10 @@ private struct RecordedTimeCard: View {
                     let planned=max(0,totals.plannedActualMinutes)
                     let scale=max(1,totals.plannedMinutes,totals.actualMinutes,planned+max(0,totals.unplannedMinutes))
                     VStack(alignment:.leading,spacing:4) {
-                        Capsule().fill(palette.chartInk.opacity(0.28)).frame(width:proxy.size.width*totals.plannedMinutes/scale,height:7)
+                        Capsule().fill(palette.chartTone(0.28)).frame(width:proxy.size.width*totals.plannedMinutes/scale,height:7)
                         HStack(spacing:0) {
-                            Capsule().fill(palette.chartInk.opacity(0.9)).frame(width:proxy.size.width*planned/scale,height:9)
-                            if totals.unplannedMinutes>0 {Capsule().fill(palette.chartInk.opacity(0.43)).frame(width:proxy.size.width*totals.unplannedMinutes/scale,height:9)}
+                            Capsule().fill(palette.chartTone(0.9)).frame(width:proxy.size.width*planned/scale,height:9)
+                            if totals.unplannedMinutes>0 {Capsule().fill(palette.chartTone(0.43)).frame(width:proxy.size.width*totals.unplannedMinutes/scale,height:9)}
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }.frame(height:20)
@@ -2040,9 +2042,9 @@ private struct RecordedTimeCard: View {
                 GeometryReader {geo in
                     let w=min(18,max(6,(geo.size.width-9)/2))
                     HStack(alignment:.bottom,spacing:3) {
-                        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(0.27))
+                        RoundedRectangle(cornerRadius:4).fill(palette.chartTone(0.27))
                             .frame(width:w,height:day.plannedMinutes>0 ? max(3,104*day.plannedMinutes/peak):1)
-                        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(selectedDay==nil || selectedDay==day.day ? 0.94:0.55))
+                        RoundedRectangle(cornerRadius:4).fill(palette.chartTone(selectedDay==nil || selectedDay==day.day ? 0.94:0.55))
                             .frame(width:w,height:day.actualMinutes>0 ? max(3,104*day.actualMinutes/peak):1)
                     }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
                 }.frame(height:104)

@@ -16,7 +16,7 @@ struct FocusPalette {
                 ? (dark ? 0x86A591 : 0x42634F)
                 : (dark ? 0x8DAEA2 : 0x426D60))
         case .midnight:
-            return Color(hex: dark ? 0x58A6FF : 0x0969DA)
+            return Color(hex: dark ? 0x3D63A6 : 0x284E8C)
         }
     }
 
@@ -29,7 +29,7 @@ struct FocusPalette {
                 ? (phase == .focus ? 0x2E4D3B : 0x304F45)
                 : (phase == .focus ? 0xD3E0D4 : 0xD0DFD8))
         case .midnight:
-            return Color(hex: dark ? 0x1F6FEB : 0x0969DA)
+            return Color(hex: dark ? 0x274470 : 0xD5DFEF)
         }
     }
 
@@ -40,13 +40,13 @@ struct FocusPalette {
         case .classic:
             return Color(hex: dark ? 0x15231C : 0xFFFFFF)
         case .midnight:
-            return Color(hex: dark ? 0x0D1117 : 0xFFFFFF)
+            return Color(hex: 0xFFFFFF)
         }
     }
 
     var selectionInk: Color {
         if style == .midnight {
-            return Color(hex: dark ? 0x0D1117 : 0xFFFFFF)
+            return Color(hex: 0xFFFFFF)
         }
         return buttonInk
     }
@@ -121,17 +121,36 @@ struct FocusPalette {
         return isClassic ? Color(hex: dark ? 0x999999 : 0x606060) : Color(hex: dark ? 0xA1A6A3 : 0x646964)
     }
     var elevated: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.06) }
-    var selected: Color { style == .midnight && dark ? Color(hex:0x21262D) : accent.opacity(0.12) }
+    var selected: Color { style == .midnight && dark ? Color(hex:0x192A47) : accent.opacity(0.12) }
+    var accentLabel: Color { style == .midnight && dark ? ink : accent }
     var hover: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.05) }
-    var success: Color { style == .midnight ? Color(hex:dark ? 0x3FB950 : 0x1A7F37) : accent }
+    var success: Color { accent }
     // Graph marks use the chosen theme, while text keeps its readable ink.
     var chartInk: Color { isClassic ? ink : accent }
-    var chartSecondary: Color { isClassic ? secondary : chartInk.opacity(0.55) }
-    // Blue contribution ramp follows Midnight's GitHub-inspired surfaces.
+    var chartSecondary: Color { isClassic ? secondary : chartTone(0.55) }
+    /// Midnight uses opaque stepped navy values to keep low series visible on
+    /// its near-black canvas. Other themes preserve their established tonal ramp.
+    func chartTone(_ strength: Double) -> Color {
+        guard style == .midnight && dark else { return chartInk.opacity(strength) }
+        if strength >= 0.8 { return chartInk }
+        if strength >= 0.45 { return Color(hex:0x304F85) }
+        if strength >= 0.23 { return Color(hex:0x233B65) }
+        return Color(hex:0x192A47)
+    }
+    /// All chart surfaces and the corresponding swatches share these exact colors.
+    func activitySeries(_ category: ActivityCategory) -> Color {
+        switch category {
+        case .helpful: return chartTone(0.92)
+        case .distracting: return chartTone(0.52)
+        case .neutral: return chartTone(0.28)
+        case .unknown: return style == .midnight && dark ? Color(hex:0x364052):border
+        }
+    }
+    // Navy contribution ramp follows Midnight's darker surfaces.
     func midnightContribution(_ level:Int)->Color {
         let shades:[UInt32] = dark
-            ? [0x161B22,0x0C2D6B,0x1158A7,0x1F6FEB,0x388BFD]
-            : [0xEAEFF5,0xC8E1FF,0x80B6F4,0x3577C8,0x0969DA]
+            ? [0x161B22,0x172B48,0x203B67,0x304F85,0x3D63A6]
+            : [0xEAEFF5,0xC7D1E2,0x8E9FC0,0x5873A0,0x284E8C]
         return Color(hex:shades[min(shades.count-1,max(0,level))])
     }
     var warning: Color { Color(hex: dark ? 0xF2C680 : 0x895617) }

@@ -97,7 +97,7 @@ struct WorkspaceSelectionRow<Content:View>:View {
             HStack(spacing:12) {
                 content()
                 Image(systemName:selected ? "checkmark.circle.fill":"circle")
-                    .font(.system(size:20,weight:.regular)).foregroundStyle(selected ? palette.accent : palette.secondary.opacity(0.65))
+                    .font(.system(size:20,weight:.regular)).foregroundStyle(selected ? palette.accentLabel : palette.secondary.opacity(0.65))
                     .frame(width:24)
             }.padding(.horizontal,10).frame(minHeight:42).contentShape(Rectangle())
                 .background(selected ? palette.elevated:.clear,in:RoundedRectangle(cornerRadius:10))

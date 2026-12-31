@@ -222,13 +222,7 @@ extension Pastime {
     }
 
     func tint(_ palette: FocusPalette) -> Color {
-        if palette.isClassic { return palette.ink }
-        return switch category {
-        case "rest", "fun": Color(hex: palette.dark ? 0xC0B4FF : 0x6445AA)
-        case "move", "home": Color(hex: palette.dark ? 0x84D7BD : 0x166649)
-        case "art", "social", "new": Color(hex: palette.dark ? 0xF5BD85 : 0x91460E)
-        default: Color(hex: palette.dark ? 0x90C4FF : 0x205FA5)
-        }
+        palette.isClassic ? palette.ink : palette.accent
     }
 }
 
@@ -243,11 +237,11 @@ struct ActivityIcon: View {
         Image(systemName: item.symbolName)
             .symbolRenderingMode(.monochrome)
             .font(.system(size: plain ? 16 : size * 0.49, weight: plain ? .regular : .medium))
-            .foregroundStyle(plain ? palette.secondary : color)
+            .foregroundStyle(plain ? palette.secondary : palette.style == .midnight ? palette.buttonInk : color)
             .frame(width: plain ? 24 : size, height: size)
             .background {
                 if !palette.isClassic {
-                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(color.opacity(0.12))
+                    RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(palette.style == .midnight ? color : color.opacity(0.12))
                 } else if !plain {
                     Circle().fill(palette.ink.opacity(0.08))
                 }
@@ -519,7 +513,7 @@ private struct TodayGoalsAndHabits: View {
                 }
             } label: {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 19)).foregroundStyle(checked ? palette.accent : palette.secondary)
+                    .font(.system(size: 19)).foregroundStyle(checked ? palette.accentLabel : palette.secondary)
                     .frame(width: 28, height: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(recorded || state.dayError)
                 .help(action).accessibilityLabel(title + " · " + action)
@@ -851,7 +845,7 @@ struct TodayView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 18))
-                    .foregroundStyle(palette.accent).accessibilityHidden(true)
+                    .foregroundStyle(palette.accentLabel).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.text("desktopJourneyRecorded")).font(.system(size: 16, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
@@ -1017,7 +1011,7 @@ struct TodayView: View {
     private func activityHeading(_ title: String, status: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(state.text(status), systemImage: status == "activityStored" ? "checkmark.circle" : "clock")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.accent)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.accentLabel)
             Text(title).font(.system(size: palette.isClassic ? 30 : 24, weight: palette.isClassic ? .semibold : .medium))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         }
@@ -3320,7 +3314,7 @@ struct ActivityPlanEditor: View {
     private var dateField: some View {
         Button { showsCalendar = true } label: {
             HStack(spacing: 12) {
-                Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(palette.accent).accessibilityHidden(true)
+                Image(systemName: "calendar").font(.system(size: 16)).foregroundStyle(palette.accentLabel).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(state.text("desktopPlannerDate")).font(.system(size: 12)).foregroundStyle(palette.secondary)
                     Text(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
@@ -3687,7 +3681,7 @@ private struct PlanWheelInput:NSViewRepresentable {
         }
         Spacer(minLength: 8)
         Text(state.minutes(item.minutes)).font(.system(size: 13)).monospacedDigit().foregroundStyle(palette.secondary)
-        Image(systemName: indicator).foregroundStyle(selected ? palette.accent : palette.secondary)
+        Image(systemName: indicator).foregroundStyle(selected ? palette.accentLabel : palette.secondary)
             .accessibilityHidden(true)
     }.padding(8).frame(minHeight: 44).contentShape(Rectangle())
         .background(selected ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
@@ -4138,8 +4132,8 @@ struct LibraryView: View {
         let shownDay = LocalDay.string(state.plannerDate)
         let existing=state.day.plans(on:state.plannerDate).first{$0.item.id==item.id && $0.isOpen}
         let action = state.text(existing?.startMinute != nil ? "desktopCatalogAdded" : "desktopCatalogSchedule")
-        let addedInk: Color = palette.isClassic ? palette.buttonInk : palette.success
-        let addedFill: Color = palette.isClassic ? palette.accent : palette.success.opacity(0.12)
+        let addedInk: Color = palette.isClassic || palette.style == .midnight ? palette.buttonInk : palette.success
+        let addedFill: Color = palette.isClassic || palette.style == .midnight ? palette.accent : palette.success.opacity(0.12)
         let label = [action, state.title(item), dateLabel].joined(separator: " · ")
         return Button {
             guard workspace == state.proWorkspaceGeneration, shownDay == LocalDay.string(state.plannerDate),
@@ -4234,7 +4228,7 @@ struct LibraryView: View {
         let active = filter != "all" || category != "all"
         return Button { showsFilters = true } label: {
             Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                .font(.system(size: 15)).foregroundStyle(active ? palette.accent : palette.secondary)
+                .font(.system(size: 15)).foregroundStyle(active ? palette.accentLabel : palette.secondary)
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette: palette))
             .delayedIconLabel(state.text("desktopActivityFilters"), palette: palette, before: true)
@@ -4460,8 +4454,8 @@ struct DayHistory: View {
                     if total>0 {
                         GeometryReader {proxy in
                             ZStack(alignment:.leading) {
-                                Capsule().fill(palette.chartInk.opacity(0.24))
-                                Capsule().fill(palette.chartInk.opacity(0.92)).frame(width:proxy.size.width*plannedTime/total)
+                                Capsule().fill(palette.chartTone(0.24))
+                                Capsule().fill(palette.chartTone(0.92)).frame(width:proxy.size.width*plannedTime/total)
                             }
                         }.frame(height:12).accessibilityHidden(true)
                     }
@@ -4519,7 +4513,7 @@ struct DayHistory: View {
     private func originMetric(_ key:String,count:Int,seconds:Double,palette:FocusPalette,strong:Bool)->some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:6) {
-                Circle().fill(palette.chartInk.opacity(strong ? 0.92:0.24)).frame(width:8,height:8)
+                Circle().fill(palette.chartTone(strong ? 0.92:0.24)).frame(width:8,height:8)
                 Text(state.text(key)).foregroundStyle(palette.secondary)
                 Text(String(count)).foregroundStyle(palette.muted).monospacedDigit()
             }.font(.caption)
@@ -4575,7 +4569,7 @@ private struct DurationBar: View {
         GeometryReader { proxy in
             ZStack(alignment:.leading) {
                 Capsule().fill(palette.elevated)
-                Capsule().fill(palette.chartInk.opacity(0.86)).frame(width:proxy.size.width*min(1,max(0,share)))
+                Capsule().fill(palette.chartTone(0.86)).frame(width:proxy.size.width*min(1,max(0,share)))
             }
         }.frame(height:9).accessibilityHidden(true)
     }

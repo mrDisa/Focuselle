@@ -30,7 +30,7 @@ struct CalendarReminderSettings: View {
             if reminders.preferences.lead != .off {
                 Divider()
                 SettingsSwitch(title: ru ? "Показывать название занятия" : "Show activity name", isOn: Binding(
-                    get: { reminders.preferences.revealNames }, set: { reminders.chooseNameVisibility($0) }))
+                    get: { reminders.preferences.revealNames }, set: { reminders.chooseNameVisibility($0) }),palette:palette)
                 if !compact { Text(ru ? "Скрывает название в Центре уведомлений и на экране блокировки." : "Hides the name in Notification Center and on the lock screen.").font(.caption).foregroundStyle(palette.secondary) }
                 permissionStatus
                 if reminders.scheduleError {

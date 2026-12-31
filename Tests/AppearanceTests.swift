@@ -78,13 +78,25 @@ struct AppearanceTests {
                     precondition(contrast(colors.buttonInk, colors.accent) >= 4.5)
                     precondition(contrast(colors.secondary, colors.background) >= 4.5)
                     precondition(contrast(colors.muted, colors.background) >= 4.5)
+                    for item in state.catalog.items {
+                        precondition(NSColor(item.tint(colors)).usingColorSpace(.sRGB)==NSColor(colors.isClassic ? colors.ink:colors.accent).usingColorSpace(.sRGB),
+                            "Every activity icon follows its theme, independent of category")
+                    }
+                    if style == .midnight {
+                        precondition(matches(colors.accent,dark ? 0x3D63A6:0x284E8C))
+                        precondition(matches(colors.success,dark ? 0x3D63A6:0x284E8C))
+                    }
                     if style == .midnight && dark {
-                        precondition(matches(colors.midnightContribution(0),0x161B22) && matches(colors.midnightContribution(1),0x0C2D6B) && matches(colors.midnightContribution(4),0x388BFD))
-                        precondition(matches(colors.chartInk,0x58A6FF))
+                        precondition(matches(colors.midnightContribution(0),0x161B22) && matches(colors.midnightContribution(1),0x172B48) && matches(colors.midnightContribution(4),0x3D63A6))
+                        precondition(matches(colors.chartInk,0x3D63A6) && matches(colors.buttonInk,0xFFFFFF) && matches(colors.selectionInk,0xFFFFFF))
                         precondition(matches(colors.background,0x010409) && matches(colors.panel,0x0D1117))
                         precondition(matches(colors.navigationBackground,0x010409) && matches(colors.elevated,0x161B22) && matches(colors.border,0x21262D))
                         precondition(contrast(colors.secondary,colors.panel)>=4.5 && contrast(colors.muted,colors.panel)>=4.5)
                         precondition(contrast(colors.buttonInk,colors.accent)>=4.5)
+                        precondition(contrast(colors.accent,colors.panel)>=3)
+                        precondition(matches(colors.activitySeries(.helpful),0x3D63A6))
+                        precondition(matches(colors.activitySeries(.distracting),0x304F85))
+                        precondition(matches(colors.activitySeries(.neutral),0x233B65))
                     }
                 }
             }

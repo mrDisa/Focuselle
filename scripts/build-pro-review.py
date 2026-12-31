@@ -293,7 +293,18 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("apps.png"),click:CGPoint(x:640,y:490))
     state.selectReportPeriod(.today)
     await captureProReview(TodaySummaryView(state:state,palette:dark,now:.now,agenda:DayAgenda(state.day,date:.now,now:.now)).padding(18).background(dark.background),size:CGSize(width:510,height:500),to:output.appendingPathComponent("today-summary.png"))
+    state.visualStyle = .classic
+    state.screen = .home
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("olive-today.png"))
+    state.screen = .activity
+    state.progressSection = .apps
+    state.selectReportPeriod(.sevenDays)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("olive-apps.png"),click:CGPoint(x:640,y:470))
+    state.progressSection = .goals
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("olive-goals.png"),click:CGPoint(x:530,y:320))
     state.visualStyle = .midnight
+    state.screen = .home
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-today.png"))
     state.screen = .activity
     state.progressSection = .goals
     state.selectReportPeriod(.sevenDays)
@@ -304,7 +315,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-activities.png"))
     state.progressSection = .apps
     state.selectReportPeriod(.sevenDays)
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-apps.png"))
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-apps.png"),click:CGPoint(x:640,y:470))
     if isProReview {
         state.progressSection = .analysis
         state.selectReportPeriod(.sevenDays)
