@@ -7,14 +7,23 @@ struct WorkspaceModalBackdrop<Content: View>: View {
     let preferredWidth: CGFloat
     let preferredHeight: CGFloat
     let canDismiss: Bool
+    var discardPrompt:String? = nil
+    var discardTitle:String = "Discard changes?"
+    var discardAction:String = "Discard"
+    var cancelAction:String = "Cancel"
     let close: () -> Void
+    @State private var confirmsDiscard=false
+    private func requestClose(){
+        if canDismiss { close() }
+        else if discardPrompt != nil { confirmsDiscard=true }
+    }
     @ViewBuilder let content: () -> Content
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black.opacity(palette.dark ? 0.60 : 0.36)
                     .contentShape(Rectangle())
-                    .onTapGesture { if canDismiss { close() } }
+                    .onTapGesture(perform:requestClose)
                     .accessibilityHidden(true)
                 ZStack {
                     RoundedRectangle(cornerRadius:20)
@@ -32,7 +41,11 @@ struct WorkspaceModalBackdrop<Content: View>: View {
                 .accessibilityElement(children:.contain)
             }
         }
-        .onExitCommand { if canDismiss { close() } }
+        .onExitCommand(perform:requestClose)
+        .alert(discardTitle,isPresented:$confirmsDiscard) {
+            Button(cancelAction,role:.cancel) {}
+            Button(discardAction,role:.destructive,action:close)
+        } message:{Text(discardPrompt ?? "")}
     }
 }
 
