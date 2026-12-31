@@ -417,9 +417,9 @@ struct ProWeeklyReviewCard:View {
                     HStack(alignment:.center,spacing:8) {
                         Image(systemName:"checklist").font(.system(size:16,weight:.medium)).foregroundStyle(palette.secondary)
                         VStack(alignment:.leading,spacing:4) {
-                            Text(t("Без отметки: ","Not reviewed: ")+String(weekly.pendingCount))
+                            Text(t("По плану: ","As planned: ")+String(weekly.pendingCount))
                                 .font(.callout.weight(.medium))
-                            Text(t("Не считаем их пропущенными автоматически.","These are not automatically counted as missed."))
+                            Text(t("Уточняй только исключения. Время не начислено.","Adjust only exceptions. No time has been logged."))
                                 .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                         }
                         Spacer(minLength:4)
@@ -498,10 +498,15 @@ struct ProWeeklyReviewCard:View {
                 Text(t("Сравнение: нужны записи за оба периода.","Comparison needs records in both periods."))
                     .font(.caption).foregroundStyle(palette.secondary)
             }
+            let assumed=state.day.assumedCompletions(firstDay:range.dayKeys.first,lastDay:range.dayKeys.last,now:.now,calendar:range.calendar).count
             HStack(alignment:.top,spacing:8) {
-                metric(t("Выполнено","Completed"),totals.totalPlans>0 ? "\(totals.completedPlans)/\(totals.totalPlans)":"—")
+                metric(t("Выполнено","Completed"),totals.totalPlans>0 ? "\(min(totals.totalPlans,totals.completedPlans+assumed))/\(totals.totalPlans)":"—")
                 metric(t("План","Planned"),time(totals.plannedMinutes))
                 metric(t("Фокус","Focus"),time(totals.focusMinutes))
+            }
+            if assumed>0 {
+                Text(t("Из них по плану без записи времени: ","As planned without logged time: ")+String(assumed))
+                    .font(.caption).foregroundStyle(palette.secondary)
             }
             if totals.plannedMinutes>0 && totals.actualMinutes>0 {
                 Text(t("По записям плана: ","Against plan: ")+time(totals.plannedActualMinutes)+t(" · Вне плана: "," · Unplanned: ")+time(totals.unplannedMinutes))

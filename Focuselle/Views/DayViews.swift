@@ -68,7 +68,7 @@ extension AppState {
     /// transaction rechecks the full snapshot, history, focus links and workspace.
     @discardableResult
     func setTodaySkipped(_ plan: ActivityPlan, skipped: Bool, workspace: UUID, now: Date = .now) -> Bool {
-        guard plan.day == LocalDay.string(now), plan.elapsed(at: now),
+        guard plan.day == LocalDay.string(now), day.reviewable(plan,now:now),
               skipped ? plan.isOpen : plan.review?.outcome == .skipped else { return false }
         let change = ReviewChange(plan: plan, outcome: skipped ? .skipped : nil, minutes: nil)
         return reviewActivities([change], workspace: workspace, now: now)
@@ -624,6 +624,7 @@ struct TodayView: View {
     @DayState private var showingRecords = false
     @DayState private var selectedPlan: String?
     @DayState private var lastSkip: (plan: ActivityPlan, workspace: UUID)?
+    @DayState private var showPastPlans=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @DayState private var showsActivityPicker = false
     @DayState private var loggingUnplanned = false
@@ -643,11 +644,13 @@ struct TodayView: View {
             let records = state.day.history.filter { calendar.isDate($0.start, inSameDayAs: now) }
             let focus = state.focusTimelineSessions.reduce(0.0) { $0 + ($1.localDay == today ? $1.focusSeconds : 0) }
             let choice = busy ? nil : agenda.suggested
-            let later = agenda.flexible.filter { $0.id != choice?.id }
+            let assumed=state.day.assumedCompletions(on:now,now:now)
+            let assumedIDs=Set(assumed.map(\.id))
+            let later = agenda.flexible.filter { $0.id != choice?.id && !assumedIDs.contains($0.id) }
             let skipped = lastSkip.flatMap { receipt in
                 receipt.workspace == state.proWorkspaceGeneration && agenda.plans.contains(receipt.plan) ? receipt.plan : nil
             }
-            let showTimed = skipped != nil || agenda.pending.contains { $0.startMinute != nil && $0.id != choice?.id }
+            let showTimed = skipped != nil || !agenda.upcoming.isEmpty || !assumed.isEmpty || (busy && agenda.current != nil)
             VStack(alignment: .leading, spacing: 24) {
                 todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
                 HStack(spacing: 20) {
@@ -675,7 +678,22 @@ struct TodayView: View {
                         VStack(alignment: .leading, spacing: 20) {
                             queueGroup(agenda.upcoming, "desktopPlannerTimed")
                             if busy, let current = agenda.current { queueGroup([current], "dayDue") }
-                            queueGroup(agenda.missed, "dayMissed", lastSkip: skipped)
+                            if !assumed.isEmpty || skipped != nil {
+                                Button {
+                                    withAnimation(reduceMotion ? nil : .focuselle(0.18)){showPastPlans.toggle()}
+                                } label:{
+                                    HStack {
+                                        Image(systemName:"checkmark.circle").foregroundStyle(palette.secondary)
+                                        Text(state.language=="ru" ? "Прошедшие по плану · \(assumed.count)":"Past as planned · \(assumed.count)")
+                                            .font(.callout.weight(.medium))
+                                        Spacer()
+                                        Image(systemName:showPastPlans ? "chevron.up":"chevron.down").font(.caption).foregroundStyle(palette.secondary)
+                                    }.padding(.vertical,8).contentShape(Rectangle())
+                                }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier("today.assumed.expand")
+                                if showPastPlans || skipped != nil {
+                                    queueGroup(assumed, "", lastSkip: skipped)
+                                }
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     queueGroup(later, "desktopPlannerNoTime")
@@ -793,12 +811,13 @@ struct TodayView: View {
                 } else {
                     let next = agenda.upcoming.first
                     let until = min(next?.startMinute ?? agenda.end, agenda.end)
-                    let complete = !agenda.plans.isEmpty && agenda.pending.isEmpty
+                    let assumedIDs=Set(state.day.assumedCompletions(on:.now,now:.now).map(\.id))
+                    let complete = !agenda.plans.isEmpty && agenda.pending.allSatisfy{assumedIDs.contains($0.id)}
                     if agenda.freeNow > 0 {
                         Label(state.text("dayFreeUntil") + " " + plannedTime(until), systemImage: "clock")
                             .font(.system(size: 14, weight: .medium)).foregroundStyle(palette.secondary)
                     }
-                    let result = agenda.plans.allSatisfy(\.isDone)
+                    let result = agenda.plans.allSatisfy{ $0.isDone || assumedIDs.contains($0.id) }
                         ? state.text("desktopMVPDayComplete") : state.text("todayNoOpenActivities")
                     Text(complete ? result : agenda.start >= agenda.end ? state.text("dayOver") :
                          state.actualActivityTime(Double((until - agenda.start) * 60)) + " " + state.text("dayFree"))
@@ -912,7 +931,7 @@ struct TodayView: View {
                 (plans + [skipped]).sorted { ($0.startMinute ?? 1440) < ($1.startMinute ?? 1440) }
             } ?? plans
             VStack(alignment: .leading, spacing: 8) {
-                Text(state.text(title)).font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                if !title.isEmpty {Text(state.text(title)).font(.system(size:18,weight:.semibold)).accessibilityAddTraits(.isHeader)}
                 ForEach(rows) { plan in
                     if plan.id == lastSkip?.id {
                         skipReceipt(plan)
@@ -1010,10 +1029,12 @@ struct TodayView: View {
 
     private func dayIndicator(_ agenda: DayAgenda, now: Date) -> some View {
         let count = agenda.plans.count
-        let done = agenda.plans.filter(\.isDone).count
+        let confirmed = agenda.plans.filter(\.isDone).count
+        let assumed = state.day.assumedCompletions(on:now,now:now).count
+        let done = confirmed+assumed
         let minute = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
         return TodayIndicator(palette: palette,
-                              label: state.text(count == 0 ? "now" : "dayDone"),
+                              label: count == 0 ? state.text("now") : assumed > 0 ? (state.language=="ru" ? "По плану" : "As planned") : state.text("dayDone"),
                               value: count == 0 ? plannedTime(minute) : "\(done)/\(count)",
                               fraction: count == 0 ? Double(minute) / 1440 : Double(done) / Double(count),
                               compact: !wide)
@@ -1024,7 +1045,7 @@ struct TodayView: View {
             if !wide && !agenda.plans.isEmpty {
                 HStack(spacing: 8) {
                     dayIndicator(agenda, now: now)
-                    Text(state.text("dayDone")).accessibilityHidden(true)
+                    Text(state.day.assumedCompletions(on:now,now:now).isEmpty ? state.text("dayDone") : (state.language=="ru" ? "По плану":"As planned")).accessibilityHidden(true)
                 }
             }
             if !records.isEmpty {
@@ -1929,7 +1950,7 @@ private struct PlannerCalendarTimeline: View {
         let chosen=Calendar.current.isDate(date,inSameDayAs:selected)
         let placements=PlannerCalendarGeometry.placements(plans)
         let manualGaps=PlannerCalendarGeometry.manualGaps(state.day,date:date,now:now,displayPlans:plans)
-        let missedIDs=Set(agenda.missed.map(\.id))
+        let missedIDs=Set(state.day.assumedCompletions(on:date,now:now).map(\.id))
         let preview=proPreview.flatMap { draft in
             !draft.proposal.errors.isEmpty || LocalDay.string(draft.date) != LocalDay.string(date) ? nil : draft
         }
@@ -2021,7 +2042,7 @@ private struct PlannerCalendarTimeline: View {
         let stamp=plannedTime(plan.startMinute ?? 0)
         let end=(plan.startMinute ?? 0)+plan.item.minutes
         let subtitle=stamp+"–"+plannedTime(end)
-        let status = plan.review?.outcome.label(state.language == "ru") ?? (missed ? state.text("dayMissed") : nil)
+        let status = plan.review?.outcome.label(state.language == "ru") ?? (missed ? (state.language=="ru" ? "По плану":"As planned") : nil)
         let highlighted=state.highlightedPlanID==plan.id
         let protectedMode:ProProtectionMode? = {
             guard state.hasPro,plan.isOpen,plan.startMinute != nil,let settings=state.activity.proProtectionSettings,
@@ -2046,13 +2067,13 @@ private struct PlannerCalendarTimeline: View {
                     let textHeight=max(14,min(height>=84 ? 39:26,height-4-(hasTime ? 14:0)-(showsMissed ? 14:0)))
                     VStack(alignment:.leading,spacing:1) {
                         HStack(alignment:.top,spacing:3) {
-                            if !plan.isOpen && width>38 {Image(systemName:plan.review?.outcome.symbol ?? "checkmark").font(.system(size:8,weight:.semibold)).padding(.top,2)}
+                            if (!plan.isOpen || missed) && width>38 {Image(systemName:missed ? "checkmark.circle" : plan.review?.outcome.symbol ?? "checkmark").font(.system(size:8,weight:.semibold)).padding(.top,2)}
                             if protectedMode != nil && width>90 && height>=42 {
                                 Image(systemName:"shield.fill").font(.system(size:9,weight:.medium)).foregroundStyle(palette.secondary).padding(.top,2)
                             }
                             Text(title).font(.system(size:height<42 ? 10.5:11,weight:.semibold))
                                 .fixedSize(horizontal:false,vertical:true)
-                                .frame(width:max(1,width-13-(complete && width>38 ? 12:0)-(protectedMode != nil && width>90 && height>=42 ? 12:0)),alignment:.leading)
+                                .frame(width:max(1,width-13-((complete || missed) && width>38 ? 12:0)-(protectedMode != nil && width>90 && height>=42 ? 12:0)),alignment:.leading)
                                 .frame(maxHeight:textHeight,alignment:.topLeading)
                                 .fixedSize(horizontal:false,vertical:true).clipped()
                                 .mask(VStack(spacing:0){Rectangle();LinearGradient(colors:[.black,.clear],startPoint:.top,endPoint:.bottom).frame(height:3)})
@@ -3010,7 +3031,7 @@ struct ActivityPlannerView: View {
                     [state.text("desktopMVPPlanShort") + " " + planned,
                      state.text("desktopMVPActualShort") + " " + state.actualActivityTime($0.duration)].joined(separator: " · ")
                 } ?? planned
-                let status = plan.review?.outcome.label(state.language == "ru") ?? (active ? state.text("activityRunning") : missed ? state.text("dayMissed") : nil)
+                let status = plan.review?.outcome.label(state.language == "ru") ?? (active ? state.text("activityRunning") : missed ? (state.language=="ru" ? "По плану":"As planned") : nil)
                 let goalTitle = result.map { saved in state.goals.first { $0.id == saved.goalID }?.title } ?? state.goal(for: item)?.title
                 Text([actual, goalTitle, status].compactMap { $0 }.joined(separator: " · "))
                     .font(.callout).foregroundStyle(palette.secondary)

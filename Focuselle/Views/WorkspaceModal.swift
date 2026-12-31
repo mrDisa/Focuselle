@@ -130,7 +130,7 @@ private struct WorkspaceModalHost<Content: View>: View {
                 ZStack {
                 switch state.workspaceModal {
                 case .daySummary:
-                    WorkspaceModalBackdrop(palette:palette,preferredWidth:510,preferredHeight:300,canDismiss:true,close:close) {
+                    WorkspaceModalBackdrop(palette:palette,preferredWidth:550,preferredHeight:610,canDismiss:true,close:close) {
                         TodaySummarySheet(state:state,palette:palette,close:close)
                     }.transition(.opacity.combined(with:.scale(scale:reduceMotion ? 1 : 0.99)))
                 case .calendarImport:

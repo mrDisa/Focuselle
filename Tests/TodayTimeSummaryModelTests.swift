@@ -30,6 +30,19 @@ import Foundation
         precondition(result.measured==160 && result.overlap==70,"Exact intervals union; duplicates and mirrors ignored")
         precondition(result.manual==600 && result.legacy==60)
         precondition(result.planned==80 && result.completed==1 && result.partial==1 && result.skipped==1 && result.count==4)
+        precondition(result.assumed == 1 && result.counted == 2)
+        precondition(book.assumedCompletions(on:now,now:now,calendar:calendar).map(\.id)==[unmarked.id])
+        let early=calendar.date(bySettingHour:10,minute:59,second:0,of:now)!
+        precondition(book.assumedCompletions(on:early,now:early,calendar:calendar).isEmpty)
+        var flexibleBook=DayBook(); flexibleBook.dayEndMinutes=14*60
+        let loose=ActivityPlan(item:item,day:key,startMinute:nil)
+        flexibleBook.activityPlans=[loose]
+        precondition(flexibleBook.assumedCompletions(on:early,now:early,calendar:calendar).isEmpty)
+        precondition(flexibleBook.assumedCompletions(on:now,now:now,calendar:calendar).map(\.id)==[loose.id])
+        let withoutRecord=TodayTimeSummary(book:flexibleBook,sessions:[],activity:[],now:now,calendar:calendar)
+        precondition(withoutRecord.counted==1 && withoutRecord.measured==0 && withoutRecord.manual==0)
+        precondition(flexibleBook.history.isEmpty && flexibleBook.activityPlans?.first?.completedAt==nil)
+        print("PASS default planned completion follows wall time and cutoff, never generates fact")
         let live=TodayTimeSummary(book:book,sessions:[focus],activity:activity,now:at(70),calendar:calendar)
         precondition(live.measured==70 && live.manual==0 && live.legacy==0,"Never count future portions of measured intervals")
         // Autumn DST day has 25 hours. Treat it as a calendar day, not 86400 seconds.

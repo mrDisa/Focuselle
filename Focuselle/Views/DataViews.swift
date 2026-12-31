@@ -1955,7 +1955,7 @@ private struct RecordedTimeCard: View {
                 }
                 let weekly=paid && range.count==7 ? ProWeeklyReport.make(report:report,allocation:allocation,
                     snapshots:snapshots,pending:pending,now:now,calendar:range.calendar):nil
-                return (ProgressInsight(report:report,pending:pending,allocation:allocation),weekly)
+                return (ProgressInsight(report:report,pending:[:],allocation:allocation),weekly)
             }.value
             guard !Task.isCancelled, (state.hasPro && expanded)==paid, state.proWorkspaceGeneration==owner else { return }
             insight = result.0;weekly = result.1

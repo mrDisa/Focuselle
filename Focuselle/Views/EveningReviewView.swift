@@ -144,7 +144,7 @@ struct EveningReviewView: View {
                 }
             } else {
                 HStack {
-                    Text(ru ? "Не отмечено · \(pending.count)" : "Unmarked · \(pending.count)")
+                    Text(ru ? "По плану · \(pending.count)" : "As planned · \(pending.count)")
                         .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondary)
                     Spacer(minLength: 4)
                     // Skip dates without reviewable work; ordinary day arrows
@@ -160,7 +160,7 @@ struct EveningReviewView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             if pending.isEmpty {
-                                Text(ru ? "Нет прошедших занятий без отметки." : "No past activities need review.")
+                                Text(ru ? "Нет занятий, учтённых по умолчанию." : "No activities counted by default.")
                                     .foregroundStyle(palette.secondary).padding(.vertical, 12)
                             }
                             ForEach(remaining) { plan in row(plan).id(plan.id) }
@@ -182,9 +182,9 @@ struct EveningReviewView: View {
                 if !remaining.isEmpty && editing == nil {
                     Divider()
                     Button { preview = remaining } label: {
-                        Text(ru ? "Выполнено по плану (\(remaining.count))…" : "Done as planned (\(remaining.count))…")
+                        Text(ru ? "Записать плановое время вручную (\(remaining.count))…" : "Log planned time manually (\(remaining.count))…")
                             .frame(maxWidth: .infinity)
-                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette))
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -228,10 +228,16 @@ struct EveningReviewView: View {
                     Label(result.outcome.label(ru) + (result.minutes.map { " · \($0) " + (ru ? "мин" : "min") } ?? ""),
                           systemImage: result.outcome.symbol).font(.callout)
                     Spacer()
+                    if result.outcome == .skipped {
+                        Button(ru ? "По плану" : "As planned") { commit(plan,nil,nil) }
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
+                    }
                     Button(ru ? "Изменить" : "Edit") { edit(plan) }
                         .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
                 }
             } else {
+                Label(ru ? "По плану · без записи времени" : "As planned · no time logged",systemImage:"checkmark.circle")
+                    .font(.caption).foregroundStyle(palette.secondary)
                 ViewThatFits(in: .horizontal) {
                     HStack { primary(plan); secondary(plan) }.fixedSize()
                     VStack(alignment: .leading, spacing: 7) { HStack { primary(plan) }; HStack { secondary(plan) } }
@@ -240,22 +246,17 @@ struct EveningReviewView: View {
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).workspacePanel(palette, radius: 14)
     }
     @ViewBuilder private func primary(_ plan: ActivityPlan) -> some View {
-        Button(ru ? "Готово · \(plan.item.minutes) мин" : "Done · \(plan.item.minutes) min") {
-            commit(plan, .done, plan.item.minutes)
-        }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:30,compact:true))
-        Button(ru ? "Частично" : "Partial") { edit(plan) }
+        Button(ru ? "Не выполнено" : "Not done") { commit(plan, .skipped, nil) }
             .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
     }
     @ViewBuilder private func secondary(_ plan: ActivityPlan) -> some View {
-        Button(ru ? "Пропустить" : "Skip") { commit(plan, .skipped, nil) }
-            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
-        Button(ru ? "Позже" : "Later") { deferred.insert(plan.id) }
+        Button(ru ? "Уточнить время" : "Adjust time") { edit(plan) }
             .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
     }
     private func pendingDayButton(_ day: PendingReviewDay, previous: Bool) -> some View {
         let title = previous
-            ? (ru ? "Ранее не отмечено" : "Earlier unmarked")
-            : (ru ? "Позже не отмечено" : "Later unmarked")
+            ? (ru ? "Ранее по плану" : "Earlier as planned")
+            : (ru ? "Позже по плану" : "Later as planned")
         let stamp = day.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
         return Button { showDay(day.date) } label: {
             HStack(spacing: 4) {

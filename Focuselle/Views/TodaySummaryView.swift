@@ -3,6 +3,8 @@ import SwiftUI
 private typealias SummaryReviewState<T> = SwiftUI.State<T>
 struct TodaySummaryView: View {
     @SummaryReviewState private var reviewRoute: EveningReviewRoute?
+    @SummaryReviewState private var correctionDate:Date?
+    @SummaryReviewState private var correctionError=false
     @ObservedObject var state: AppState
     let palette: FocusPalette
     let now: Date
@@ -30,14 +32,14 @@ struct TodaySummaryView: View {
                     if time.count > 0 {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(ru ? "Выполнено занятий" : "Activities completed").font(.system(size: 13)).foregroundStyle(palette.secondary)
+                                Text(time.assumed>0 ? (ru ? "Выполнено по плану" : "As planned") : (ru ? "Выполнено занятий" : "Activities completed")).font(.system(size: 13)).foregroundStyle(palette.secondary)
                                 Spacer()
-                                Text("\(time.completed) / \(time.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
+                                Text("\(time.counted) / \(time.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
                             }
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(palette.elevated)
-                                    Capsule().fill(palette.accent).frame(width: geo.size.width * min(1, max(0, CGFloat(time.completed) / CGFloat(time.count))))
+                                    Capsule().fill(palette.accent).frame(width: geo.size.width * min(1, max(0, CGFloat(time.counted) / CGFloat(time.count))))
                                 }
                             }.frame(height: 4).accessibilityHidden(true)
                         }
@@ -47,10 +49,14 @@ struct TodaySummaryView: View {
                         Text(ru ? "Итоги дня" : "Day summary").font(.headline)
                         Spacer()
                         if time.count > 0 {
-                            Text(ru ? "Готово \(time.completed) из \(time.count)" : "\(time.completed) of \(time.count) done")
+                            Text(ru ? "По плану \(time.counted) из \(time.count)" : "\(time.counted) of \(time.count) as planned")
                                 .font(.subheadline).foregroundStyle(palette.secondary)
                         }
                     }
+                }
+                if time.assumed>0 {
+                    Text(ru ? "\(time.assumed) по плану, без записанного времени" : "\(time.assumed) as planned, without logged time")
+                        .font(.caption).foregroundStyle(palette.secondary)
                 }
                 if time.partial > 0 || time.skipped > 0 {
                     HStack(spacing: 12) {
@@ -62,26 +68,7 @@ struct TodaySummaryView: View {
                         }
                     }.font(.caption).foregroundStyle(palette.secondary)
                 }
-                let reviewDays = state.day.pendingReviewDays(now: now)
-                if let latest = reviewDays.first {
-                    HStack {
-                        ReviewEntryButton(state: state, date: latest.date,
-                                          palette: palette, compact: false, route: $reviewRoute)
-                        VStack(alignment: .leading, spacing: 3) {
-                            let calendar = Calendar.current
-                            let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
-                            let dayLabel = calendar.isDate(latest.date, inSameDayAs: now)
-                                ? (ru ? "Сегодня" : "Today")
-                                : yesterday.map { calendar.isDate(latest.date, inSameDayAs: $0) } == true
-                                    ? (ru ? "Вчера" : "Yesterday")
-                                    : latest.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).year())
-                            Text(dayLabel + " · " + state.text("dayMissed") + " · \(latest.count)")
-                            if reviewDays.count > 1 {
-                                Text(ru ? "Ещё дней: \(reviewDays.count - 1)" : "Earlier days: \(reviewDays.count - 1)")
-                            }
-                        }.font(.caption).foregroundStyle(palette.secondary)
-                    }.accessibilityElement(children: .contain)
-                }
+                if embedded { corrections }
                 if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
                     LazyVGrid(columns: embedded ? Array(repeating:GridItem(.flexible(minimum:100),spacing:16,alignment:.leading),count:2) : [GridItem(.adaptive(minimum:107),spacing:12,alignment:.leading)],
                               alignment: .leading, spacing: 12) {
@@ -100,9 +87,9 @@ struct TodaySummaryView: View {
                                 : "The plan includes all scheduled activities today. Focus, activity and automatic goal intervals are merged. Focus pauses are excluded. Manual and older entries without intervals are separate.")
                             .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                     }.font(.caption).foregroundStyle(palette.secondary)
-                    Divider().overlay(palette.border)
+                    if !embedded { Divider().overlay(palette.border) }
                 }
-                Button {
+                if !embedded { Button {
                     state.openTodayPlan()
                     state.highlightedPlanID = next?.id
                     onOpenCalendar?()
@@ -123,12 +110,74 @@ struct TodaySummaryView: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.secondary)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain) }
             }.foregroundStyle(palette.ink).padding(embedded ? 0 : 18)
                 .background(embedded ? Color.clear : palette.panel, in: RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(embedded || palette.isClassic ? .clear : palette.border).allowsHitTesting(false))
                 .focuselleSheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         }
+    }
+
+    private var corrections:some View {
+        let calendar=Calendar.current
+        let day=correctionDate ?? now
+        let yesterday=calendar.date(byAdding:.day,value:-1,to:now) ?? now
+        let assumed=state.day.assumedCompletions(on:day,now:now)
+        let skipped=state.day.plans(on:day).filter{$0.review?.outcome == .skipped && state.day.reviewable($0,now:now)}
+        let rows=(assumed+skipped).sorted{($0.startMinute ?? 1440,$0.id)<($1.startMinute ?? 1440,$1.id)}
+        let workspace=state.proWorkspaceGeneration
+        return VStack(alignment:.leading,spacing:9) {
+            HStack {
+                Text(ru ? "Уточнить занятия":"Adjust activities").font(.callout.weight(.semibold))
+                Spacer(minLength:4)
+                Button {
+                    correctionDate=calendar.isDate(day,inSameDayAs:now) ? yesterday : nil
+                    correctionError=false
+                } label:{Text(calendar.isDate(day,inSameDayAs:now) ? (ru ? "Вчера":"Yesterday") : (ru ? "Сегодня":"Today"))}
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+            }
+            if !calendar.isDate(day,inSameDayAs:now) {
+                Text(day.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
+                    .font(.caption).foregroundStyle(palette.secondary)
+            }
+            Text(ru ? "Сними отметку только с того, что не получилось. Время по плану не добавляется в факт." : "Uncheck only what didn't happen. Planned time is not added to actual time.")
+                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            if rows.isEmpty {
+                Text(ru ? "Нет занятий, которые нужно уточнить." : "No activities to adjust.")
+                    .font(.callout).foregroundStyle(palette.secondary).padding(.vertical,4)
+            } else {
+                VStack(spacing:4) {
+                    ForEach(rows) { plan in
+                        let missed=plan.review?.outcome == .skipped
+                        Button {
+                            correctionError = !state.reviewActivities([ReviewChange(plan:plan,outcome:missed ? nil:.skipped,minutes:nil)],workspace:workspace,now:now)
+                        } label:{
+                            HStack(spacing:10) {
+                                Image(systemName:missed ? "circle":"checkmark.circle.fill")
+                                    .font(.system(size:20)).foregroundStyle(missed ? palette.secondary : palette.accentLabel)
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(state.title(plan.item)).font(.callout.weight(.medium)).fixedSize(horizontal:false,vertical:true)
+                                    Text((plan.startMinute.map(plannedTime) ?? (ru ? "Без времени":"Anytime"))+" · "+state.minutes(plan.item.minutes))
+                                        .font(.caption).foregroundStyle(palette.secondary)
+                                }
+                                Spacer(minLength:4)
+                                Text(missed ? (ru ? "Не выполнено":"Not done") : (ru ? "По плану":"As planned"))
+                                    .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                            }.padding(9).contentShape(Rectangle())
+                                .background(palette.elevated.opacity(missed ? 0.6:0.35),in:RoundedRectangle(cornerRadius:10))
+                        }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                            .accessibilityLabel(state.title(plan.item)+" · "+(missed ? (ru ? "Не выполнено":"Not done") : (ru ? "По плану":"As planned")))
+                            .accessibilityIdentifier("today.summary.exception."+plan.id)
+                    }
+                }
+            }
+            if correctionError {Text(ru ? "Не удалось сохранить. Обнови данные и попробуй снова." : "Could not save. Refresh and try again.").font(.caption).foregroundStyle(palette.error)}
+            if !rows.isEmpty || state.day.plans(on:day).contains(where:{$0.review != nil}) {
+                Button(ru ? "Уточнить время и частичное выполнение":"Adjust time and partial completion") {
+                    reviewRoute=EveningReviewRoute(state,date:day)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+            }
+        }.padding(12).background(palette.elevated.opacity(0.35),in:RoundedRectangle(cornerRadius:14))
     }
 
     private func metric(_ label: String, _ seconds: TimeInterval) -> some View {
@@ -150,10 +199,17 @@ struct TodaySummarySheet: View {
         TimelineView(.periodic(from:Date(),by:30)) { _ in
             let now=Date()
             VStack(alignment:.leading,spacing:16) {
-                WorkspaceModalHeader(title:state.language=="ru" ? "Итоги дня":"Day summary",closeLabel:state.language=="ru" ? "Закрыть":"Close",palette:palette,close:close)
+                HStack {
+                    Spacer()
+                    Button(action:close){Image(systemName:"xmark").font(.system(size:12,weight:.medium)).foregroundStyle(palette.secondary).frame(width:30,height:30)}
+                        .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.language=="ru" ? "Закрыть":"Close")
+                }
+                Text(state.language=="ru" ? "Итоги дня":"Day summary").font(.system(size:24,weight:.semibold)).accessibilityAddTraits(.isHeader)
                 ScrollView {
                     TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{close()},embedded:true)
                 }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+                HStack {Spacer();Button(state.language=="ru" ? "Готово":"Done",action:close)
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:36))}
             }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                 .foregroundStyle(palette.ink)
         }

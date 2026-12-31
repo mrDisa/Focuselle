@@ -794,7 +794,7 @@ struct ProPlannerPanel: View {
                             VStack(alignment:.leading,spacing:3) {
                                 Text(state.title(plan.item)).font(.callout)
                                 if let start=plan.startMinute {
-                                    Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+(plan.elapsed(at:Date()) ? text("Не отмечено","Unmarked"):text("Запланировано","Scheduled")))
+                                    Text(time(start)+"–"+time(start+plan.item.minutes)+" · "+(plan.elapsed(at:Date()) ? text("По плану","As planned"):text("Запланировано","Scheduled")))
                                         .font(.caption).foregroundStyle(palette.secondary)
                                 }
                                 if moves.contains(plan.id),let next=draft?.proposal.blocks.first(where:{$0.candidateID.flatMap{draft?.sources[$0]?.planID}==plan.id}) {
@@ -1281,11 +1281,14 @@ struct ProAnalyticsPanel:View{
                     }
                 }
                 HStack{Text(text("○ План","○ Plan"));Text(text("● Факт","● Actual"));Spacer()}.font(.caption).foregroundStyle(palette.secondary)
+                let assumed=state.day.assumedCompletions(firstDay:report.startDay,lastDay:report.endDay,now:.now).count
                 HStack{
-                    metric(text("Выполнено","Completed"),"\(report.current.completedPlans) / \(report.current.totalPlans)")
+                    metric(text("Выполнено","Completed"),"\(min(report.current.totalPlans,report.current.completedPlans+assumed)) / \(report.current.totalPlans)")
                     metric(text("Дней с записями","Active days"),String(report.current.activeDays))
                     metric(text("Вне плана","Unplanned"),minutes(report.current.unplannedMinutes))
                 }
+                if assumed>0 {Text(text("По плану без записи времени: ","As planned without logged time: ")+String(assumed))
+                    .font(.caption).foregroundStyle(palette.secondary)}
                 if !report.goals.isEmpty{
                     Text(text("Движение к целям","Goal progress")).font(.headline)
                     Text(text("Цели на 7 дней рассчитаны по текущим настройкам.", "Seven-day targets use your current goal settings."))
@@ -1340,7 +1343,7 @@ struct ProAnalyticsPanel:View{
         switch o.code {
         case "reviewSkipped":return text("Пропущено по отметке · ","Marked skipped · ")+String(o.count)
         case "reviewPartial":return text("Выполнено частично · ","Partially completed · ")+String(o.count)
-        case "uncompletedPastPlans":return "\(o.count) "+text("занятий без отметки.","past activities without a review.")
+        case "uncompletedPastPlans":return "\(o.count) "+text("прошедших занятий по плану, без подтверждения времени.","past activities as planned, without confirmed time.")
         case "completedWithoutTime":return "\(o.count) "+text("занятий выполнено без записи времени.","activities are complete without a time record.")
         case "unplannedTime":return minutes(o.minutes)+" "+text("учтено вне плана.","logged outside the plan.")
         case "overlapRemoved":return minutes(o.minutes)+" "+text("пересекающихся интервалов исключено из двойного учёта.","of overlapping intervals excluded from double counting.")

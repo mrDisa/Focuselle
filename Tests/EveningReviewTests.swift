@@ -16,9 +16,9 @@ import AppKit
         let api = AccountSyncClient(project: project, protocolClasses: [AccountSyncMock.self])
         let memoryA = MemoryAccountSessionStore(), memoryB = MemoryAccountSessionStore()
         let a = AppState(defaults: aDefaults, storageURL: temp.appendingPathComponent("A/guest.sqlite"), resourceBundle: bundle,
-                         accountConfiguration: nil, supabaseProject: project, cloudClient: cloud, accountSessionStore: memoryA, accountSyncClient: api, proEntitlementClient: ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]))
+                         accountConfiguration: nil, supabaseProject: project, cloudClient: cloud, accountSessionStore: memoryA, accountSyncClient: api, proEntitlementClient: ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]),allowBrowserHostInstallation:false)
         let b = AppState(defaults: bDefaults, storageURL: temp.appendingPathComponent("B/guest.sqlite"), resourceBundle: bundle,
-                         accountConfiguration: nil, supabaseProject: project, cloudClient: cloud, accountSessionStore: memoryB, accountSyncClient: api, proEntitlementClient: ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]))
+                         accountConfiguration: nil, supabaseProject: project, cloudClient: cloud, accountSessionStore: memoryB, accountSyncClient: api, proEntitlementClient: ProEntitlementClient(project:project,protocolClasses:[PlanMock.self]),allowBrowserHostInstallation:false)
         a.closeOnboarding(); b.closeOnboarding()
         a.language = "ru"
         let now = Date(), yesterday = Calendar.current.date(byAdding:.day,value:-1,to:now)!
@@ -32,6 +32,13 @@ import AppKit
         let data = try JSONEncoder().encode(book)
         let old = try JSONDecoder().decode(DayBook.self,from:data)
         precondition(old.pendingReview(on:yesterday,now:now).count == 4)
+        precondition(old.assumedCompletions(on:yesterday,now:now).count==4 && old.history.isEmpty)
+        let exception = old.reviewing([.init(plan:plans[2],outcome:.skipped,minutes:nil)],now:now)!
+        precondition(exception.assumedCompletions(on:yesterday,now:now).count==3 && exception.history.isEmpty)
+        let restored = exception.reviewing([.init(plan:exception.activityPlans![2],outcome:nil,minutes:nil)],now:now)!
+        precondition(restored.assumedCompletions(on:yesterday,now:now).count==4 && restored.history.isEmpty)
+        precondition(try! DayCloudCodec.snapshot(restored) == DayCloudCodec.snapshot(old),"Reverting an exception restores the same sync snapshot")
+        print("PASS default completion, exception and undo without fact or sync drift")
         var busy = book
         busy.active = DayEntry(item:plans[0].item,start:now,end:now,planID:plans[0].id)
         busy.activityPlans![1].completedAt = yesterday
@@ -123,16 +130,17 @@ import AppKit
                 try await Task.sleep(for:.milliseconds(250))
                 try capture(win.contentView!,folder.appendingPathComponent("review-\(Int(w))-\(dark ? "dark":"light").png"))
                 if w == 600 && dark {
-                    PlanNavigationTests.click(win,at:NSPoint(x:390,y:430))
+                    PlanNavigationTests.click(win,at:NSPoint(x:88,y:396))
                     try await Task.sleep(for:.milliseconds(200))
                     PlanNavigationTests.click(win,at:NSPoint(x:300,y:40))
                     try await Task.sleep(for:.milliseconds(200))
                     try capture(win.contentView!,folder.appendingPathComponent("preview.png"))
                     precondition(state.day.history.isEmpty)
+                    precondition(state.day.activityPlans?.filter{$0.review?.outcome == .skipped}.count == 1)
                     PlanNavigationTests.click(win,at:NSPoint(x:495,y:40))
                     try await Task.sleep(for:.milliseconds(200))
                     precondition(state.day.history.count == 3)
-                    precondition(state.day.pendingReview(on:date,now:now).count == 1)
+                    precondition(state.day.pendingReview(on:date,now:now).isEmpty)
                     try capture(win.contentView!,folder.appendingPathComponent("confirmed.png"))
                 }
                 win.orderOut(nil)
@@ -148,6 +156,10 @@ import AppKit
             older.day = LocalDay.string(Calendar.current.date(byAdding: .day, value: -8, to: date)!)
             older.completedAt = nil; older.review = nil
             state.day.activityPlans?.append(older)
+            var recent=older
+            recent.id=UUID().uuidString
+            recent.day=LocalDay.string(Calendar.current.date(byAdding:.day,value:-3,to:date)!)
+            state.day.activityPlans?.append(recent)
             precondition(state.day.pendingReviewDays(now: now).count >= 2)
             for dark in [false, true] {
                 for width: CGFloat in [360, 600] {
@@ -165,6 +177,29 @@ import AppKit
                     reviewWindow.orderOut(nil)
                 }
             }
+        }
+        if let source=savedBook.activityPlans?.first {
+            let mockNow=Calendar.current.startOfDay(for:now).addingTimeInterval(15*3600)
+            var first=source; first.id=UUID().uuidString;first.day=LocalDay.string(mockNow);first.startMinute=600;first.review=nil;first.completedAt=nil
+            var second=first; second.id=UUID().uuidString;second.startMinute=660;second.item.name="Прогулка"
+            state.day.activityPlans?.append(contentsOf:[first,second])
+            let before=state.day.history.count
+            let clock=TodayTimeSummary(book:state.day,sessions:[],activity:[],now:mockNow)
+            precondition(clock.assumed==2 && clock.counted==2)
+            let palette=FocusPalette(phase:.focus,dark:true,style:.classic)
+            let review=TodaySummaryView(state:state,palette:palette,now:mockNow,agenda:DayAgenda(state.day,date:mockNow,now:mockNow),embedded:true)
+            let window=show(review,510,550,true)
+            try await Task.sleep(for:.milliseconds(250))
+            try capture(window.contentView!,folder.appendingPathComponent("inline-default.png"))
+            precondition(state.reviewActivities([.init(plan:first,outcome:.skipped,minutes:nil)],workspace:state.proWorkspaceGeneration,now:mockNow))
+            try await Task.sleep(for:.milliseconds(250))
+            try capture(window.contentView!,folder.appendingPathComponent("inline-skipped.png"))
+            let skipped=state.day.activityPlans!.first{$0.id==first.id}!
+            precondition(state.day.history.count==before && TodayTimeSummary(book:state.day,sessions:[],activity:[],now:mockNow).counted==1)
+            precondition(state.reviewActivities([.init(plan:skipped,outcome:nil,minutes:nil)],workspace:state.proWorkspaceGeneration,now:mockNow))
+            precondition(state.day.history.count==before && TodayTimeSummary(book:state.day,sessions:[],activity:[],now:mockNow).counted==2)
+            window.orderOut(nil)
+            print("PASS inline default count, exception, undo and unchanged fact")
         }
         print("PASS entry button, previews")
     }

@@ -56,13 +56,13 @@ struct ActivityPlan: Codable, Identifiable, Equatable {
     var isOpen: Bool { completedAt == nil && review == nil }
     var isDone: Bool { review.map { $0.outcome == .done } ?? (completedAt != nil) }
 
-    func elapsed(at now: Date) -> Bool {
+    func elapsed(at now: Date, calendar: Calendar = .current) -> Bool {
         guard !isCalendarMarker else { return false }
-        let today = LocalDay.string(now)
+        let today = LocalDay.string(now,timeZone:calendar.timeZone)
         if day != today { return day < today }
-        guard let startMinute, (0..<1440).contains(startMinute), (1...1440).contains(item.minutes) else { return false }
-        let cal = Calendar.current
-        return startMinute + item.minutes <= cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        guard let startMinute, (0..<1440).contains(startMinute), (1...1440).contains(item.minutes),
+              item.minutes <= 1440-startMinute else { return false }
+        return startMinute + item.minutes <= calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
     }
 }
 
@@ -99,11 +99,39 @@ extension DayBook {
         return recorded
     }
 
+    /// A time slot is assumed to have gone according to plan once it ends.
+    /// A flexible activity is only reviewable after the day's cutoff. No
+    /// history row, completion timestamp, goal credit or sync write is invented.
+    func reviewable(_ plan:ActivityPlan, now:Date, calendar:Calendar = .current)->Bool {
+        guard !plan.isCalendarMarker, DayBook.safeItem(plan.item) else{return false}
+        if plan.elapsed(at:now,calendar:calendar){return true}
+        let today=LocalDay.string(now,timeZone:calendar.timeZone)
+        let minute=calendar.component(.hour,from:now)*60+calendar.component(.minute,from:now)
+        return plan.day==today && plan.startMinute==nil && minute>=dayEndMinutes
+    }
+
+    func assumedCompletions(firstDay:String,lastDay:String,now:Date,calendar:Calendar = .current)->[ActivityPlan] {
+        var validDays:[String:Bool]=[:]
+        func validDay(_ key:String)->Bool {
+            if let cached=validDays[key]{return cached}
+            let valid=LocalDay.date(key,timeZone:calendar.timeZone).map{LocalDay.string($0,timeZone:calendar.timeZone)==key} ?? false
+            validDays[key]=valid
+            return valid
+        }
+        let candidates=scheduledPlans.filter{$0.day>=firstDay && $0.day<=lastDay && $0.isOpen &&
+            $0.id != active?.planID && validDay($0.day) && reviewable($0,now:now,calendar:calendar)}
+        guard !candidates.isEmpty else{return []}
+        let recorded=recordedPlanIDs
+        return candidates.filter{!recorded.contains($0.id)}
+    }
+    func assumedCompletions(on date:Date,now:Date,calendar:Calendar = .current)->[ActivityPlan] {
+        let key=LocalDay.string(date,timeZone:calendar.timeZone)
+        return assumedCompletions(firstDay:key,lastDay:key,now:now,calendar:calendar)
+            .sorted{($0.startMinute ?? 1440,$0.id)<($1.startMinute ?? 1440,$1.id)}
+    }
+
     func pendingReview(on date: Date, now: Date) -> [ActivityPlan] {
-        let candidates = plans(on: date).filter { $0.isOpen && $0.elapsed(at: now) && $0.id != active?.planID }
-        guard !candidates.isEmpty else { return [] }
-        let recorded = recordedPlanIDs
-        return candidates.filter { !recorded.contains($0.id) }
+        assumedCompletions(on:date,now:now)
     }
 
     // Returning after a few days should not hide unmarked activities or
@@ -113,7 +141,7 @@ extension DayBook {
         let today = LocalDay.string(now)
         let candidates = scheduledPlans.filter {
             $0.day <= today && $0.isOpen && $0.id != active?.planID &&
-                ($0.day < today || $0.elapsed(at: now))
+                reviewable($0,now:now)
         }
         guard !candidates.isEmpty else { return [] }
         let recorded = recordedPlanIDs
@@ -146,7 +174,7 @@ extension DayBook {
         for change in changes {
             let plan = change.plan
             guard let index = indices[plan.id], plans[index] == plan, plan.day == first.plan.day,
-                  plan.elapsed(at: now), active?.planID != plan.id, !focus.contains(plan.id),
+                  reviewable(plan,now:now), active?.planID != plan.id, !focus.contains(plan.id),
                   plan.isOpen || plan.review != nil else { return nil }
             let rows = linked[plan.id] ?? []
             let previous = rows.first
@@ -828,7 +856,7 @@ struct DayAgenda {
         // Count only scheduled time still ahead and unscheduled open tasks.
         // If a user explicitly moves an old plan, it re-enters this budget.
         needed = stop - first - intervals.reduce(0) { $0 + $1.count }
-            + loose.reduce(0) { $0 + $1.item.minutes }
+            + loose.filter{!same || !book.reviewable($0,now:now)}.reduce(0) { $0 + $1.item.minutes }
     }
 }
 
@@ -934,6 +962,8 @@ struct TodayTimeSummary {
     let overlap: TimeInterval
     let planned: Int
     let completed: Int
+    let assumed: Int
+    var counted:Int {completed+assumed}
     let count: Int
     let partial: Int
     let skipped: Int
@@ -948,6 +978,7 @@ struct TodayTimeSummary {
         // Explicit reviews are authoritative. Legacy completions have only
         // completedAt. A skipped/partial review never counts as done.
         completed = plans.filter(\.isDone).count
+        assumed = book.assumedCompletions(on:now,now:now,calendar:calendar).count
         partial = plans.filter { $0.review?.outcome == .partial }.count
         skipped = plans.filter { $0.review?.outcome == .skipped }.count
         count = plans.count
