@@ -278,6 +278,7 @@ struct NativeProPlanningTests {
                 }
             }
         }
+        NativeProGoalFactsParityTests.run()
         print("PASS NativeProPlanning: exact history, partial/skip/unmarked, median and habit evidence, actual windows, daily/weekly/deadline goals, explicit adaptation, atomic scope/stale application, 300 fixed-seed scenarios")
     }
 }
