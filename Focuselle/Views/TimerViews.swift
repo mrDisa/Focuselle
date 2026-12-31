@@ -88,7 +88,7 @@ struct FocusPalette {
         switch style {
         case .focuselle: return Color(hex: dark ? 0x090909 : 0xEBEBEB)
         case .classic: return background
-        case .midnight: return Color(hex: dark ? 0x0D1117 : 0xF6F8FA)
+        case .midnight: return Color(hex: dark ? 0x010409 : 0xF6F8FA)
         }
     }
 
@@ -108,16 +108,16 @@ struct FocusPalette {
         case .classic:
             return Color.primary.opacity(dark ? 0.08 : 0.07)
         case .midnight:
-            return Color(hex: dark ? 0x30363D : 0xD0D7DE)
+            return Color(hex: dark ? 0x21262D : 0xD0D7DE)
         }
     }
 
     var secondary: Color {
-        if style == .midnight { return Color(hex: dark ? 0x9CA7B3 : 0x57606A) }
+        if style == .midnight { return Color(hex: dark ? 0x8B949E : 0x57606A) }
         return isClassic ? Color(hex: dark ? 0xB5B5B5 : 0x525252) : Color(hex: dark ? 0xB7BAB8 : 0x545956)
     }
     var muted: Color {
-        if style == .midnight { return Color(hex: dark ? 0x84909D : 0x59636E) }
+        if style == .midnight { return Color(hex: dark ? 0x848D97 : 0x59636E) }
         return isClassic ? Color(hex: dark ? 0x999999 : 0x606060) : Color(hex: dark ? 0xA1A6A3 : 0x646964)
     }
     var elevated: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.06) }

@@ -93,7 +93,7 @@ struct OnboardingView: View {
                                 .font(.system(size: 14)).foregroundStyle(palette.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             switch step {
-                            case .tour: tour
+                            case .tour: tour(wide:wide)
                             case .interests: interests
                             case .routine: routine
                             case .goal: goal
@@ -165,13 +165,13 @@ struct OnboardingView: View {
 
     /// Small, concrete examples replace a long feature description. Tour never
     /// starts a timer, tracking, blocking, or notification permission by itself.
-    private var tour:some View {
+    private func tour(wide:Bool)->some View {
         let items:[(id:String,symbol:String)] = [
             ("Today","sun.max"),("Calendar","calendar"),("Goals","target"),("Focus","timer"),
             ("Progress","chart.bar.xaxis"),("Protection","shield.lefthalf.filled"),
             ("Account","person.crop.circle"),("Pro","clock.arrow.circlepath")
         ]
-        return LazyVGrid(columns:[GridItem(.adaptive(minimum:215),spacing:12,alignment:.top)],alignment:.leading,spacing:12) {
+        return LazyVGrid(columns:[GridItem(.adaptive(minimum:wide ? 174:215),spacing:10,alignment:.top)],alignment:.leading,spacing:10) {
             ForEach(items,id:\.id){item in
                 VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:8) {
@@ -184,7 +184,7 @@ struct OnboardingView: View {
                     Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12.5))
                         .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:0)
-                }.padding(12).frame(maxWidth:.infinity,minHeight:116,alignment:.topLeading)
+                }.padding(10).frame(maxWidth:.infinity,minHeight:wide ? 126:0,alignment:.topLeading)
                  .workspacePanel(palette,radius:14).accessibilityElement(children:.combine)
             }
         }.accessibilityIdentifier("welcome.featureTour")

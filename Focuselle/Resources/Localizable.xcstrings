@@ -833,13 +833,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Приложения и защита"
+            "value": "Блокировка приложений"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apps and protection"
+            "value": "App blocking"
           }
         },
         "ja": {

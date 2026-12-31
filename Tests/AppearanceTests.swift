@@ -46,7 +46,7 @@ struct AppearanceTests {
                     precondition(contrast(colors.muted, colors.background) >= 4.5)
                     if style == .midnight && dark {
                         precondition(matches(colors.background,0x010409) && matches(colors.panel,0x0D1117))
-                        precondition(matches(colors.navigationBackground,0x0D1117) && matches(colors.elevated,0x161B22))
+                        precondition(matches(colors.navigationBackground,0x010409) && matches(colors.elevated,0x161B22) && matches(colors.border,0x21262D))
                         precondition(contrast(colors.secondary,colors.panel)>=4.5 && contrast(colors.muted,colors.panel)>=4.5)
                         precondition(contrast(colors.buttonInk,colors.accent)>=4.5)
                     }
