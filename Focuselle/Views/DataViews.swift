@@ -1676,6 +1676,8 @@ private struct RecordedTimeCard: View {
     let range: ReportRange
     let expanded:Bool
     @PlannerState private var insight: ProgressInsight?
+    @PlannerState private var weekly:ProWeeklyReport?
+    @PlannerState private var weekDetails=false
     @PlannerState private var selectedDay: String?
     @PlannerState private var review: EveningReviewRoute?
     @PlannerState private var refresh = 0
@@ -1699,11 +1701,25 @@ private struct RecordedTimeCard: View {
         Group {
             if let insight {
                 VStack(alignment:.leading,spacing:14) {
+                    if expanded && state.hasPro,let weekly {
+                        ProWeeklyReviewCard(state:state,tracker:state.activity,palette:palette,range:range,weekly:weekly)
+                    } else {
                     VStack(alignment:.leading,spacing:12) {
                         HStack {
                             Text(text("Учтённое время","Time logged")).font(.headline)
                             Spacer()
-                            if insight.report.includesPartialDay {
+                            if expanded && state.hasPro {
+                                Button {
+                                    if let week=ProWeeklyPeriod.range(calendar:range.calendar) {
+                                        state.selectReportRange(start:week.start,end:week.end)
+                                    }
+                                } label:{
+                                    Label(text("Итоги недели","Weekly review"),systemImage:"calendar")
+                                        .font(.caption.weight(.medium))
+                                }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                                    .accessibilityIdentifier("progress.pro.weekly.open")
+                                    .help(text("Последние 7 завершённых дней","Last 7 completed days"))
+                            } else if insight.report.includesPartialDay {
                                 Text(text("День ещё идёт","Day in progress")).font(.caption).foregroundStyle(palette.secondary)
                             }
                         }
@@ -1738,9 +1754,25 @@ private struct RecordedTimeCard: View {
                         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                             .accessibilityIdentifier("progress.pro.comparison")
                     }
+                    }
                     if expanded && state.hasPro {
-                        ProPeriodAllocationCard(state:state,palette:palette,insight:insight)
-                        AdvancedPlanningInsightsCard(state:state,palette:palette)
+                        if weekly != nil {
+                            Button {
+                                withAnimation(reduceMotion ? nil:.focuselle(0.18)){weekDetails.toggle()}
+                            } label:{
+                                HStack(spacing:8) {
+                                    Text(text("Подробный разбор и экспорт","Detailed breakdown and export")).font(.headline)
+                                    Spacer(minLength:4)
+                                    Image(systemName:"chevron.down").rotationEffect(.degrees(weekDetails ? 180:0))
+                                        .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                                }.padding(14).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:14)
+                            }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                                .accessibilityIdentifier("progress.pro.weekly.details")
+                        }
+                        if weekly == nil || weekDetails {
+                            ProPeriodAllocationCard(state:state,palette:palette,insight:insight)
+                            AdvancedPlanningInsightsCard(state:state,palette:palette)
+                        }
                     }
                 }
             } else { Color.clear.frame(height:1) }
@@ -1750,24 +1782,38 @@ private struct RecordedTimeCard: View {
         .onReceive(state.$goals.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$tasks.dropFirst()) { _ in refresh += 1 }
         .onReceive(state.$goalActivity.dropFirst()) { _ in refresh += 1 }
+        .onReceive(state.$dailyGoalPlans.dropFirst()) { _ in if expanded {refresh += 1} }
         .task(id:"\(refresh)-\(state.hasPro)-\(state.proWorkspaceGeneration)") {
+            try? await Task.sleep(for:.milliseconds(90))
+            guard !Task.isCancelled else{return}
             let paid=state.hasPro && expanded, owner=state.proWorkspaceGeneration
             let book = state.day, sessions = state.sessions, goals = state.goals, now = Date()
             let range = self.range, activity = state.goalActivity, tasks=state.tasks
+            let snapshots=paid && range.count==7 ? state.dailyGoalPlans:[]
             let result = await Task.detached(priority:.userInitiated) {
-                let report = ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,tasks:tasks,
-                    endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now)
+                let report:ProAnalyticsReport
+                let allocation:ProActivityAllocation?
+                if paid {
+                    let result=ProAnalytics.reportAndAllocation(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,
+                        endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now)
+                    report=result.0;allocation=result.1
+                } else {
+                    report=ProAnalytics.report(dayBook:book,goals:goals,sessions:sessions,goalActivity:activity,tasks:tasks,
+                        endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now)
+                    allocation=nil
+                }
                 var pending:[String:Int] = [:]
                 for day in report.days {
                     if let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) {
                         pending[day.day] = book.pendingReview(on:date,now:now).count
                     }
                 }
-                let allocation=paid ? ProAnalytics.activityAllocation(dayBook:book,goals:goals,sessions:sessions,endingAt:range.end,dayCount:range.count,calendar:range.calendar,currentDate:now) : nil
-                return ProgressInsight(report:report,pending:pending,allocation:allocation)
+                let weekly=paid && range.count==7 ? ProWeeklyReport.make(report:report,allocation:allocation,
+                    snapshots:snapshots,pending:pending,now:now,calendar:range.calendar):nil
+                return (ProgressInsight(report:report,pending:pending,allocation:allocation),weekly)
             }.value
             guard !Task.isCancelled, (state.hasPro && expanded)==paid, state.proWorkspaceGeneration==owner else { return }
-            insight = result
+            insight = result.0;weekly = result.1
         }
         .focuselleSheet(item:$review) { EveningReviewView(state:state,route:$0) }
     }

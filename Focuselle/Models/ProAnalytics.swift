@@ -237,6 +237,7 @@ enum ProAnalytics {
     private static func validDay(_ day: String) -> Bool { utcDate(day) != nil }
 
     private static func shiftDay(_ day: String, by delta: Int) -> String {
+        if delta==0 {return day}
         let zone = TimeZone(secondsFromGMT: 0)!
         guard let date = utcDate(day),
               let next = gregorian(zone).date(byAdding: .day, value: delta, to: date) else { return day }
@@ -253,7 +254,7 @@ enum ProAnalytics {
         let ownDay = dayKey(anchorTime ?? start, zone: zone)
         let utc = TimeZone(secondsFromGMT: 0)!
         var delta = 0
-        if let anchor = anchorDay, validDay(anchor),
+        if let anchor = anchorDay, anchor != ownDay, validDay(anchor),
            let recorded = utcDate(anchor),
            let observed = utcDate(ownDay) {
             delta = gregorian(utc).dateComponents([.day], from: observed, to: recorded).day ?? 0
@@ -326,8 +327,13 @@ enum ProAnalytics {
         let earlier = shiftDay(start, by: -count)
         let allDays = (0..<(2 * count)).map { Bucket(day: shiftDay(earlier, by: $0)) }
         let byDay = Dictionary(uniqueKeysWithValues: allDays.map { ($0.day, $0) })
+        var validity:[String:Bool]=[:]
+        func knownDay(_ day:String)->Bool {
+            if let value=validity[day]{return value}
+            let valid=validDay(day);validity[day]=valid;return valid
+        }
         var planByID: [String: Plan] = [:]
-        for plan in plans where !plan.id.isEmpty && validDay(plan.day) && planByID[plan.id] == nil {
+        for plan in plans where !plan.id.isEmpty && knownDay(plan.day) && planByID[plan.id] == nil {
             planByID[plan.id] = plan
             if let bucket = byDay[plan.day] {
                 bucket.plannedMinutes += positive(plan.minutes)
@@ -338,7 +344,7 @@ enum ProAnalytics {
 
         var seen = Set<String>(), planRecorded = Set<String>(), events: [Event] = []
         let spanFirst = shiftDay(earlier, by: -2), spanLast = shiftDay(end, by: 2)
-        for source in entries where !source.id.isEmpty && validDay(source.day) && seen.insert(source.id).inserted {
+        for source in entries where !source.id.isEmpty && knownDay(source.day) && seen.insert(source.id).inserted {
             var entry = source
             entry.planID = value(entry.planID)
             entry.goalID = value(entry.goalID)
@@ -362,7 +368,7 @@ enum ProAnalytics {
                 }
             }
             if !entry.passive, scalar > 0, let planID = entry.planID { planRecorded.insert(planID) }
-            for span in entry.spans where validDay(span.day) && span.start.timeIntervalSince1970.isFinite
+            for span in entry.spans where knownDay(span.day) && span.start.timeIntervalSince1970.isFinite
                 && span.end.timeIntervalSince1970.isFinite && span.end > span.start {
                 if !entry.passive, let planID = entry.planID { planRecorded.insert(planID) }
                 guard span.day >= spanFirst, span.day <= spanLast else { continue }
@@ -483,9 +489,10 @@ enum ProAnalytics {
                       calendar:calendar,currentDate:currentDate)
     }
 
+    private typealias NativeInput = (plans:[Plan],entries:[Entry],goals:[Goal])
     private static func nativeInput(dayBook:DayBook,goals:[PersonalGoal],sessions:[FocusSession],
                                     goalActivity:[GoalActivitySegment],calendar:Calendar)
-      -> (plans:[Plan],entries:[Entry],goals:[Goal]) {
+      -> NativeInput {
         let zone = calendar.timeZone
         let plans = dayBook.scheduledPlans.map {
             Plan(id: $0.id, day: $0.day, minutes: Double($0.item.minutes), completed: $0.completedAt != nil, outcome: $0.review?.outcome)
@@ -493,12 +500,21 @@ enum ProAnalytics {
         let knownPlans = Set(plans.map(\.id))
         let activityIDs = Set(dayBook.history.map(\.id))
         let currentGoals = Set(goals.map(\.id))
+        var taskGoals:[String:Set<String>]=[:]
+        for goal in goals {for task in goal.taskIDs {taskGoals[task,default:[]].insert(goal.id)}}
+        var activityItems:[String:Pastime]=[:]
+        for plan in dayBook.scheduledPlans where activityItems[plan.id]==nil {activityItems[plan.id]=plan.item}
+        var validDays:[String:Bool]=[:]
+        func cachedValidDay(_ key:String)->Bool {
+            if let valid=validDays[key]{return valid}
+            let valid=validDay(key);validDays[key]=valid;return valid
+        }
 
         func goalFor(explicit: String?, itemID: String?, taskID: String?) -> (String?, String?) {
             if let id = value(explicit) { return (id, "explicit") }
             if let item = itemID, let id = dayBook.goalAssignments?[item], currentGoals.contains(id) { return (id, "linked") }
             if let task = taskID {
-                let ids = Set(goals.filter { $0.taskIDs.contains(task) }.map(\.id))
+                let ids = taskGoals[task] ?? []
                 if ids.count == 1 { return (ids.first, "linked") }
             }
             return (nil, nil)
@@ -522,7 +538,7 @@ enum ProAnalytics {
                 record.id.hasPrefix("activity-") ? "activity-" : nil
             if let prefix = prefix, activityIDs.contains(String(record.id.dropFirst(prefix.count))) { continue }
             let sourceZone = TimeZone(identifier: record.timeZoneID) ?? zone
-            let day = validDay(record.localDay) ? record.localDay : dayKey(record.startedAt, zone: sourceZone)
+            let day = cachedValidDay(record.localDay) ? record.localDay : dayKey(record.startedAt, zone: sourceZone)
             let link = dayBook.focusLinks?[record.id]
             let goal = goalFor(explicit: record.goalID, itemID: link?.item.id, taskID: record.taskID)
             let legacyPlanID = record.taskID.flatMap { id in knownPlans.contains("legacy-task-" + id) ? "legacy-task-" + id : nil }
@@ -539,7 +555,7 @@ enum ProAnalytics {
                 scalar = positive(record.focusSeconds) / 60
             }
             if spans.isEmpty && scalar == 0 { scalar = positive(record.focusSeconds) / 60 }
-            let activityItem=link?.item ?? legacyPlanID.flatMap{id in dayBook.activityPlans?.first{$0.id==id}?.item}
+            let activityItem=link?.item ?? legacyPlanID.flatMap{activityItems[$0]}
             let activityKey=activityItem?.id ?? record.taskID.map{"focus-task:"+$0} ?? record.goalID.map{"focus-goal:"+$0} ?? "focus-unassigned"
             let activityTitle=activityItem?.name ?? record.taskTitle ?? record.goalTitle
             entries.append(Entry(id: "focus:" + record.id, day: day, planID: link?.planID ?? legacyPlanID,
@@ -562,6 +578,17 @@ enum ProAnalytics {
         return (plans,entries,normalizedGoals)
     }
 
+    static func reportAndAllocation(dayBook:DayBook,goals:[PersonalGoal],sessions:[FocusSession],
+                                    goalActivity:[GoalActivitySegment],endingAt:Date,dayCount:Int,
+                                    calendar:Calendar = .current,currentDate:Date = .now)
+      -> (ProAnalyticsReport,ProActivityAllocation) {
+        let normalized=nativeInput(dayBook:dayBook,goals:goals,sessions:sessions,goalActivity:goalActivity,calendar:calendar)
+        let report=report(plans:normalized.plans,entries:normalized.entries,goals:normalized.goals,
+            endingDay:dayKey(endingAt,zone:calendar.timeZone),dayCount:dayCount,calendar:calendar,currentDate:currentDate)
+        return (report,allocation(dayBook:dayBook,native:normalized,endingAt:endingAt,dayCount:dayCount,
+                                  calendar:calendar,currentDate:currentDate))
+    }
+
     /// Reuse the same overlap sweep and date anchoring as the general report:
     /// each activity is a synthetic attribution bucket, never a new goal or
     /// persisted record. Conflicting simultaneous activities remain separate.
@@ -569,6 +596,11 @@ enum ProAnalytics {
                                    endingAt:Date,dayCount:Int,calendar:Calendar = .current,
                                    currentDate:Date = .now)->ProActivityAllocation {
         let native=nativeInput(dayBook:dayBook,goals:goals,sessions:sessions,goalActivity:[],calendar:calendar)
+        return allocation(dayBook:dayBook,native:native,endingAt:endingAt,dayCount:dayCount,calendar:calendar,currentDate:currentDate)
+    }
+
+    private static func allocation(dayBook:DayBook,native:NativeInput,endingAt:Date,dayCount:Int,
+                                   calendar:Calendar,currentDate:Date)->ProActivityAllocation {
         let count=min(366,max(1,dayCount))
         let end=dayKey(endingAt,zone:calendar.timeZone),start=shiftDay(end,by:1-count)
         var metadata:[String:(Pastime?,String?)]=[:],planned:[String:Double]=[:],seen=Set<String>()
@@ -644,5 +676,95 @@ struct ProgressInsight {
         } else {
             step = .none
         }
+    }
+}
+
+// MARK: - Weekly review of seven completed local calendar days
+
+/// A rolling week deliberately ends yesterday (or an earlier selected day).
+/// It is independent of locale week-start conventions and handles DST using
+/// calendar arithmetic rather than 24-hour durations.
+enum ProWeeklyPeriod {
+    static func range(endingAt requested:Date?=nil,now:Date = .now,calendar:Calendar = .current)->ReportRange? {
+        let today=calendar.startOfDay(for:now)
+        guard let last=calendar.date(byAdding:.day,value:-1,to:today) else{return nil}
+        let end=min(last,calendar.startOfDay(for:requested ?? last))
+        guard let start=calendar.date(byAdding:.day,value:-6,to:end) else{return nil}
+        return .init(start:start,end:end,calendar:calendar)
+    }
+}
+
+/// A read-only synopsis, derived from the same time/accounting model as
+/// Progress. Goals are not additive with logged time: passive app-to-goal
+/// accrual can overlap direct activity. Historical targets are taken only
+/// from saved daily snapshots; a missing target is never a recorded zero.
+struct ProWeeklyReport:Equatable {
+    struct Goal:Equatable,Identifiable {
+        let id:String
+        let title:String
+        let actualMinutes:Double
+        let comparedMinutes:Double
+        let targetMinutes:Double
+        let savedDays:Int
+        var fraction:Double {targetMinutes>0 ? min(1,max(0,comparedMinutes/targetMinutes)):0}
+        var usesCurrentTarget:Bool {savedDays==0}
+    }
+    let report:ProAnalyticsReport
+    let allocation:ProActivityAllocation?
+    let goals:[Goal]
+    let pendingCount:Int
+    let reviewDay:String?
+    let reviewDayCount:Int
+    var delta:Double? {
+        guard report.current.recordCount>0,report.previous.recordCount>0 else{return nil}
+        return report.current.actualMinutes-report.previous.actualMinutes
+    }
+    var topActivities:[ProActivityAllocation.Row] {
+        Array((allocation?.rows ?? []).filter{$0.actualMinutes>0}.prefix(3))
+    }
+    var hasData:Bool { report.hasData || goals.contains{$0.actualMinutes>0} }
+    static func make(report:ProAnalyticsReport,allocation:ProActivityAllocation?,snapshots:[DailyGoalPlan],
+                     pending:[String:Int],now:Date,calendar:Calendar = .current)->Self? {
+        // A custom future or partial interval must not masquerade as a
+        // completed-week comparison. The date keys must match all seven days.
+        guard let end=LocalDay.date(report.endDay,timeZone:calendar.timeZone),
+              let period=ProWeeklyPeriod.range(endingAt:end,now:now,calendar:calendar),
+              period.dayKeys.last==report.endDay,period.dayKeys.first==report.startDay,
+              report.days.count==7,!report.includesPartialDay,
+              report.days.map(\.day)==period.days.map({LocalDay.string($0,timeZone:calendar.timeZone)}) else{return nil}
+        let byGoal=Dictionary(grouping:snapshots.filter{
+            period.dayKeys.contains($0.day) && $0.targetSeconds.isFinite && $0.targetSeconds>0
+        },by:\.goalID)
+        var goals:[ProWeeklyReport.Goal]=[]
+        for goal in report.goals {
+            var actualByDay:[String:Double]=[:]
+            for day in goal.days {actualByDay[day.day]=day.actualMinutes}
+            let byDay=Dictionary(grouping:byGoal[goal.id] ?? [],by:\.day)
+            var historicalTarget=0.0,historicalActual=0.0,knownDays=0
+            // Treat contradictory duplicate target snapshots as unknown.
+            for key in byDay.keys.sorted() {
+                let targets=Set((byDay[key] ?? []).map(\.targetSeconds))
+                guard targets.count==1,let target=targets.first else{continue}
+                historicalTarget += target/60
+                historicalActual += actualByDay[key] ?? 0
+                knownDays += 1
+            }
+            let compared=knownDays==0 ? goal.actualMinutes:historicalActual
+            let target=knownDays==0 ? goal.targetMinutes:historicalTarget
+            let row=ProWeeklyReport.Goal(id:goal.id,title:goal.title,actualMinutes:goal.actualMinutes,
+                comparedMinutes:compared,targetMinutes:target,savedDays:knownDays)
+            goals.append(row)
+        }
+        goals.sort {
+            if $0.actualMinutes == $1.actualMinutes {return $0.id<$1.id}
+            return $0.actualMinutes>$1.actualMinutes
+        }
+        let reviews=report.days.compactMap{day -> (String,Int)? in
+            let count=max(0,pending[day.day] ?? 0)
+            return count>0 ? (day.day,count):nil
+        }.sorted{$0.1==$1.1 ? $0.0>$1.0 : $0.1>$1.1}
+        return Self(report:report,allocation:allocation,goals:goals,
+                    pendingCount:reviews.reduce(0){$0+$1.1},reviewDay:reviews.first?.0,
+                    reviewDayCount:reviews.first?.1 ?? 0)
     }
 }

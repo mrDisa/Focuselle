@@ -231,6 +231,18 @@ private final class ProReviewRejectNetwork: URLProtocol {
     }
     if isProReview {
         state.activity.setCategory(.distracting,for:"com.google.Chrome")
+        // Synthetic exact foreground observations in the last completed week.
+        // Match the fixture's 16:00 completed focus sessions; no real Mac history.
+        for offset in [1,2,4,5,7] {
+            let day=cal.date(byAdding:.day,value:-offset,to:today)!
+            let start=cal.date(bySettingHour:16,minute:0,second:0,of:day)!
+            let focusEnd=start.addingTimeInterval(Double((25+(offset%3)*5)*60))
+            let interrupted=start.addingTimeInterval(Double((offset%3+3)*60))
+            try? state.seedProUsageFixture([
+                .init(bundleID:"com.google.Chrome",start:start,end:interrupted),
+                .init(bundleID:"com.Adobe.PremierePro",start:interrupted,end:focusEnd)
+            ])
+        }
         let now=Date(),m=cal.component(.hour,from:now)*60+cal.component(.minute,from:now)
         if m>250 {
             func at(_ minutes:Int)->Date{today.addingTimeInterval(Double(minutes*60))}
