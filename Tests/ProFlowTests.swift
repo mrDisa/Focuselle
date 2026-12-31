@@ -147,7 +147,10 @@ import SwiftUI
         let repeated = try ProTemplates.preview(state.proTemplateInput(template,start:start,weeks:2))
         precondition(repeated.additions.isEmpty)
         try await synced(state)
-        try await show(.report,state,output)
+        state.openPro(.report)
+        precondition(state.screen == .activity && state.progressSection == .analysis && state.proSheet == nil,
+                     "Reports must open the ordinary Progress review section")
+        try await renderInlineScreens(state,output)
         try await show(.protect,state,output)
         try await renderInlineScreens(state,output)
         let rows = AccountSyncMock.rows["Bearer test_access_token"]!
@@ -327,7 +330,7 @@ import SwiftUI
     static func renderInlineScreens(_ state:AppState,_ output:URL) async throws {
         for page in [Screen.home,.activity,.focus] {
             state.screen=page
-            if page == .activity {state.progressSection = .activities}
+            if page == .activity {state.progressSection = state.hasPro ? .analysis:.activities}
             for dark in [false,true] {
                 let size=CGSize(width:1020,height:900)
                 let host=NSHostingView(rootView:WorkspaceView(state:state)
