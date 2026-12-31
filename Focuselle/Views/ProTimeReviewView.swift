@@ -332,7 +332,7 @@ struct ProAttentionCard: View {
                         }
                     }
                     if insight.rows.count>4 {
-                        ProDisclosure(title:t("Ещё \\(insight.rows.count-4) приложений","\\(insight.rows.count-4) more apps"),palette:palette) {
+                        ProDisclosure(title:t("Ещё \(insight.rows.count-4) приложений","\(insight.rows.count-4) more apps"),palette:palette) {
                             ForEach(Array(insight.rows.dropFirst(4))) {row in
                                 HStack {Text(ActivityView.name(row.id));Spacer();Text(state.actualActivityTime(row.seconds))}
                                     .font(.callout)
@@ -354,7 +354,7 @@ struct ProAttentionCard: View {
          .accessibilityIdentifier("progress.pro.attention")
          .onReceive(state.$sessions.dropFirst()){_ in revision += 1}
          .onReceive(tracker.$ledger.dropFirst()){_ in revision += 1}
-         .task(id:state.proWorkspaceGeneration.uuidString+"-\\(state.proUsageRevision)-\\(range.start)-\\(range.end)-\\(revision)") {
+         .task(id:state.proWorkspaceGeneration.uuidString+"-\(state.proUsageRevision)-\(range.start)-\(range.end)-\(revision)") {
             let owner=state.proWorkspaceGeneration
             let next=state.proAttentionInsight(range:range)
             guard !Task.isCancelled,state.hasPro,owner==state.proWorkspaceGeneration else{return}

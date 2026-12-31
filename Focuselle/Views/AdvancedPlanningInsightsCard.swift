@@ -239,7 +239,11 @@ struct ProPeriodAllocationCard:View {
     let insight:ProgressInsight
     @InsightState private var byGoal=false
     private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
-    private func time(_ value:Double)->String {state.minutes(Int(max(0,value.rounded())))}
+    private func time(_ value:Double)->String {state.actualActivityTime(max(0,value)*60)}
+    private var scale:Double {
+        if byGoal {return max(1,insight.report.goals.map{max($0.actualMinutes,$0.targetMinutes)}.max() ?? 1)}
+        return max(1,insight.allocation?.rows.map{max($0.actualMinutes,$0.plannedMinutes)}.max() ?? 1)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
@@ -257,7 +261,7 @@ struct ProPeriodAllocationCard:View {
                 if goals.isEmpty { Text(t("Нет целей с учтённым временем.","No goals with logged time.")).foregroundStyle(palette.secondary).font(.callout) }
                 ForEach(Array(goals.prefix(5))) {goal in goalRow(goal)}
                 if goals.count>5 {
-                    ProDisclosure(title:t("Ещё \\(goals.count-5) целей","\\(goals.count-5) more goals"),palette:palette) {
+                    ProDisclosure(title:t("Ещё \(goals.count-5) целей","\(goals.count-5) more goals"),palette:palette) {
                         ForEach(Array(goals.dropFirst(5))) {goal in goalRow(goal)}
                     }
                 }
@@ -266,12 +270,12 @@ struct ProPeriodAllocationCard:View {
                 if allocation.rows.isEmpty {Text(t("Пока нет записей по занятиям.","No activity records yet.")).font(.callout).foregroundStyle(palette.secondary)}
                 ForEach(Array(allocation.rows.prefix(5))) {row in activityRow(row)}
                 if allocation.rows.count>5 {
-                    ProDisclosure(title:t("Ещё \\(allocation.rows.count-5) занятий","\\(allocation.rows.count-5) more activities"),palette:palette) {
+                    ProDisclosure(title:t("Ещё \(allocation.rows.count-5) занятий","\(allocation.rows.count-5) more activities"),palette:palette) {
                         ForEach(Array(allocation.rows.dropFirst(5))) { row in activityRow(row) }
                     }
                 }
-                if allocation.ambiguousMinutes>0 {Text(t("\\(time(allocation.ambiguousMinutes)) пересекаются: не отнесены к отдельному занятию.","\\(time(allocation.ambiguousMinutes)) overlap: not assigned to a single activity.")).font(.caption).foregroundStyle(palette.secondary)}
-                if allocation.unplacedMinutes>0 {Text(t("Ручные записи без точного интервала: \\(time(allocation.unplacedMinutes)).","Records without exact intervals: \\(time(allocation.unplacedMinutes)).")).font(.caption).foregroundStyle(palette.secondary)}
+                if allocation.ambiguousMinutes>0 {Text(t("\(time(allocation.ambiguousMinutes)) пересекаются: не отнесены к отдельному занятию.","\(time(allocation.ambiguousMinutes)) overlap: not assigned to a single activity.")).font(.caption).foregroundStyle(palette.secondary)}
+                if allocation.unplacedMinutes>0 {Text(t("Ручные записи без точного интервала: \(time(allocation.unplacedMinutes)).","Records without exact intervals: \(time(allocation.unplacedMinutes)).")).font(.caption).foregroundStyle(palette.secondary)}
             }
             if insight.report.includesPartialDay {Text(t("Текущий день ещё не завершён.","Today is not complete yet.")).font(.caption).foregroundStyle(palette.secondary)}
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
@@ -300,13 +304,17 @@ struct ProPeriodAllocationCard:View {
                 Text(time(actual)).font(.system(size:14,weight:.semibold)).monospacedDigit()
             }
             GeometryReader { proxy in
-                let maxValue=max(1,actual,planned)
-                ZStack(alignment:.leading) {
-                    Capsule().fill(palette.elevated)
-                    if planned>0 {Capsule().fill(palette.secondary.opacity(0.22)).frame(width:proxy.size.width*planned/maxValue)}
-                    if actual>0 {Capsule().fill(palette.ink.opacity(0.80)).frame(width:proxy.size.width*actual/maxValue)}
+                VStack(alignment:.leading,spacing:3) {
+                    ZStack(alignment:.leading) {
+                        Capsule().fill(palette.elevated)
+                        Capsule().fill(palette.ink.opacity(0.82)).frame(width:proxy.size.width*actual/scale)
+                    }.frame(height:5)
+                    ZStack(alignment:.leading) {
+                        Capsule().fill(palette.elevated)
+                        Capsule().fill(palette.secondary.opacity(0.55)).frame(width:proxy.size.width*planned/scale)
+                    }.frame(height:3)
                 }
-            }.frame(height:5)
+            }.frame(height:11)
             HStack(alignment:.top,spacing:5) {
                 Text(planned>0 ? t(byGoal ? "Норма: ":"План: ",byGoal ? "Target: ":"Plan: ")+time(planned):t("Вне плана","Not planned"))
                 Spacer(minLength:4)

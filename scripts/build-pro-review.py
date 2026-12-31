@@ -208,11 +208,44 @@ private final class ProReviewRejectNetwork: URLProtocol {
         }
     }
     state.screen = .activity
+    state.progressSection = .activities
+    state.selectReportPeriod(.sevenDays)
+    // Capture real native views of only this synthetic review account.
+    let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
+    let dark=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
+    let selected=state.reportRange
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("progress.png"))
+    if isProReview {
+        let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,
+            tasks:state.tasks,endingAt:selected.end,dayCount:selected.count,calendar:selected.calendar)
+        let allocation=ProAnalytics.activityAllocation(dayBook:state.day,goals:state.goals,sessions:state.sessions,
+            endingAt:selected.end,dayCount:selected.count,calendar:selected.calendar)
+        await captureProReview(ProPeriodAllocationCard(state:state,palette:dark,insight:ProgressInsight(report:report,pending:[:],allocation:allocation))
+            .padding(14).background(dark.background),size:CGSize(width:630,height:460),to:output.appendingPathComponent("allocation.png"))
+        state.selectReportPeriod(.today)
+        await captureProReview(ProAttentionCard(state:state,tracker:state.activity,palette:dark,range:state.reportRange)
+            .padding(14).background(dark.background),size:CGSize(width:630,height:350),to:output.appendingPathComponent("attention.png"))
+    }
     state.progressSection = isProReview ? .apps : .activities
     state.selectReportPeriod(isProReview ? .today:.sevenDays)
     state.plannerDate=Date()
     let ready=URL(fileURLWithPath:READY_PATH)
     try? Data((isProReview ? "PRO_REVIEW_READY" : "FREE_REVIEW_READY").utf8).write(to:ready,options:.atomic)
+}
+
+@MainActor private func captureProReview<V:View>(_ view:V,size:CGSize,to url:URL) async {
+    let host=NSHostingView(rootView:view.environment(\\.colorScheme,.dark).frame(width:size.width,height:size.height))
+    let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.appearance=NSAppearance(named:.darkAqua)
+    window.contentView=host
+    window.orderFront(nil)
+    try? await Task.sleep(for:.milliseconds(800))
+    host.layoutSubtreeIfNeeded()
+    if let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds) {
+        host.cacheDisplay(in:host.bounds,to:bitmap)
+        try? bitmap.representation(using:.png,properties:[:])?.write(to:url)
+    }
+    window.orderOut(nil)
 }
 """.replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false")
 entry=root/"FocuselleApp.swift"
