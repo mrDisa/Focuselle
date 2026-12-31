@@ -623,7 +623,6 @@ struct TodayView: View {
     let contentHeight: CGFloat
     @DayState private var showingRecords = false
     @DayState private var selectedPlan: String?
-    @DayState private var lastSkip: (plan: ActivityPlan, workspace: UUID)?
     @DayState private var showPastPlans=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @DayState private var showsActivityPicker = false
@@ -647,10 +646,9 @@ struct TodayView: View {
             let assumed=state.day.assumedCompletions(on:now,now:now)
             let assumedIDs=Set(assumed.map(\.id))
             let later = agenda.flexible.filter { $0.id != choice?.id && !assumedIDs.contains($0.id) }
-            let skipped = lastSkip.flatMap { receipt in
-                receipt.workspace == state.proWorkspaceGeneration && agenda.plans.contains(receipt.plan) ? receipt.plan : nil
-            }
-            let showTimed = skipped != nil || !agenda.upcoming.isEmpty || !assumed.isEmpty || (busy && agenda.current != nil)
+            let skipped = agenda.plans.filter { $0.review?.outcome == .skipped && state.day.reviewable($0,now:now) }
+            let past = (assumed + skipped).sorted{($0.startMinute ?? 1440,$0.id)<($1.startMinute ?? 1440,$1.id)}
+            let showTimed = !past.isEmpty || !agenda.upcoming.isEmpty || (busy && agenda.current != nil)
             VStack(alignment: .leading, spacing: 24) {
                 todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
                 HStack(spacing: 20) {
@@ -678,21 +676,8 @@ struct TodayView: View {
                         VStack(alignment: .leading, spacing: 20) {
                             queueGroup(agenda.upcoming, "desktopPlannerTimed")
                             if busy, let current = agenda.current { queueGroup([current], "dayDue") }
-                            if !assumed.isEmpty || skipped != nil {
-                                Button {
-                                    withAnimation(reduceMotion ? nil : .focuselle(0.18)){showPastPlans.toggle()}
-                                } label:{
-                                    HStack {
-                                        Image(systemName:"checkmark.circle").foregroundStyle(palette.secondary)
-                                        Text(state.language=="ru" ? "Прошедшие по плану · \(assumed.count)":"Past as planned · \(assumed.count)")
-                                            .font(.callout.weight(.medium))
-                                        Spacer()
-                                        Image(systemName:showPastPlans ? "chevron.up":"chevron.down").font(.caption).foregroundStyle(palette.secondary)
-                                    }.padding(.vertical,8).contentShape(Rectangle())
-                                }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier("today.assumed.expand")
-                                if showPastPlans || skipped != nil {
-                                    queueGroup(assumed, "", lastSkip: skipped)
-                                }
+                            if !past.isEmpty {
+                                pastPlanGroup(past, counted: assumed.count)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -700,7 +685,7 @@ struct TodayView: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onChange(of: state.proWorkspaceGeneration) { _, _ in lastSkip = nil; selectedPlan = nil }
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in showPastPlans = false; selectedPlan = nil }
         .focuselleSheet(item: $moving) { plan in
             ActivityPlanEditor(state: state, date: LocalDay.date(plan.day) ?? .now, existing: plan, moving: true)
         }
@@ -924,25 +909,93 @@ struct TodayView: View {
         }
     }
 
-    @ViewBuilder private func queueGroup(_ plans: [ActivityPlan], _ title: String, lastSkip: ActivityPlan? = nil) -> some View {
+    /// One disclosure for the whole archive. Each elapsed activity remains
+    /// in place when marked as an exception; no second accordion or action bar.
+    private func pastPlanGroup(_ plans:[ActivityPlan],counted:Int) -> some View {
+        let ru=state.language=="ru"
+        return VStack(alignment:.leading,spacing:0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .focuselle(0.18)){showPastPlans.toggle()}
+            } label:{
+                HStack(spacing:8) {
+                    Text(ru ? "Прошедшие занятия":"Past activities")
+                        .font(.system(size:14,weight:.medium)).lineLimit(1)
+                    Spacer(minLength:4)
+                    Text("\(counted)/\(plans.count)").font(.caption.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(palette.secondary)
+                        .accessibilityLabel(ru ? "\(counted) из \(plans.count) по плану":"\(counted) of \(plans.count) as planned")
+                    Image(systemName:showPastPlans ? "chevron.up":"chevron.down")
+                        .font(.system(size:11,weight:.medium)).foregroundStyle(palette.secondary)
+                }.padding(.horizontal,12).frame(minHeight:40).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier("today.assumed.expand")
+            if showPastPlans {
+                Divider().overlay(palette.border).padding(.horizontal,12)
+                VStack(spacing:0) {
+                    ForEach(plans){ plan in
+                        pastPlanRow(plan)
+                        if plan.id != plans.last?.id { Divider().overlay(palette.border).padding(.leading,44) }
+                    }
+                }.padding(.horizontal,4).padding(.bottom,4)
+                    .transition(.opacity.combined(with:.offset(y:-4)))
+            }
+        }.workspacePanel(palette,radius:12)
+    }
+
+    private func pastPlanRow(_ plan:ActivityPlan)->some View {
+        let ru=state.language=="ru"
+        let missed=plan.review?.outcome == .skipped
+        let workspace=state.proWorkspaceGeneration
+        let item=state.pastimes.first{$0.id==plan.item.id} ?? plan.item
+        let title=state.title(item)
+        let toggleLabel=missed ? (ru ? "Восстановить отметку":"Mark as planned") : (ru ? "Не выполнено":"Mark not done")
+        let canEdit = !missed && !state.dayError && state.storageReady
+        return HStack(spacing:6) {
+            Button {
+                changeSkip(plan,skipped:!missed,workspace:workspace)
+            } label:{
+                Image(systemName:missed ? "circle" : "checkmark.circle.fill")
+                    .font(.system(size:20,weight:.regular))
+                    .foregroundStyle(missed ? palette.secondary : palette.accentLabel)
+                    .frame(width:32,height:36).contentShape(Rectangle())
+            }.buttonStyle(WorkspaceRowStyle(palette:palette))
+                .accessibilityLabel(toggleLabel + " · " + title).help(toggleLabel)
+                .accessibilityIdentifier(missed ? "today.queue.undoSkip":"today.queue.skip")
+                .disabled(state.dayError || !state.storageReady)
+            VStack(alignment:.leading,spacing:3) {
+                Text(title).font(.system(size:14,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                    .foregroundStyle(missed ? palette.secondary:palette.ink)
+                Text([plan.startMinute.map(plannedTime),state.minutes(plan.item.minutes),missed ? (ru ? "Не выполнено":"Not done") : nil]
+                    .compactMap{$0}.joined(separator:" · "))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity,alignment:.leading).layoutPriority(1)
+            HStack(spacing:2) {
+                if state.canLaunch(plan.item,from:plan) {
+                    pastAction("play.fill",label:state.text("desktopCatalogStart"),id:"today.queue.start") {state.launch(plan.item,from:plan)}
+                }
+                pastAction("square.and.pencil",label:state.text("desktopCatalogLog"),id:"today.queue.record") {recording=plan}
+                    .disabled(!canEdit || !state.day.canRecordPlan(plan,now:.now)).opacity(canEdit ? 1:0.35)
+                pastAction("calendar.badge.clock",label:state.text("desktopJourneyMove"),id:"today.queue.move") {moving=plan}
+                    .disabled(!canEdit).opacity(canEdit ? 1:0.35)
+            }.fixedSize(horizontal:true,vertical:false)
+        }.padding(.vertical,6).padding(.horizontal,4).frame(minHeight:48)
+    }
+
+    private func pastAction(_ symbol:String,label:String,id:String,action:@escaping()->Void)->some View {
+        Button(action:action) {
+            Image(systemName:symbol).font(.system(size:14,weight:.medium))
+                .foregroundStyle(palette.secondary).frame(width:32,height:34).contentShape(Rectangle())
+        }.buttonStyle(WorkspaceRowStyle(palette:palette)).help(label).accessibilityLabel(label).accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private func queueGroup(_ plans: [ActivityPlan], _ title: String) -> some View {
         if !plans.isEmpty {
-            // Keep Undo where the user clicked, even in a long list.
-            let rows = lastSkip.map { skipped in
-                (plans + [skipped]).sorted { ($0.startMinute ?? 1440) < ($1.startMinute ?? 1440) }
-            } ?? plans
             VStack(alignment: .leading, spacing: 8) {
                 if !title.isEmpty {Text(state.text(title)).font(.system(size:18,weight:.semibold)).accessibilityAddTraits(.isHeader)}
-                ForEach(rows) { plan in
-                    if plan.id == lastSkip?.id {
-                        skipReceipt(plan)
-                    } else {
-                        queueRow(plan)
-                    }
-                    if plan.id != rows.last?.id { Divider() }
+                ForEach(plans) { plan in
+                    queueRow(plan)
+                    if plan.id != plans.last?.id { Divider() }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-        } else if let lastSkip {
-            skipReceipt(lastSkip)
         }
     }
 
@@ -998,32 +1051,14 @@ struct TodayView: View {
         }
     }
 
-    private func skipReceipt(_ plan: ActivityPlan) -> some View {
-        let workspace = state.proWorkspaceGeneration
-        return HStack(spacing: 8) {
-            Label(PlanReview.Outcome.skipped.label(state.language == "ru") + " · " + state.title(plan.item),
-                  systemImage: PlanReview.Outcome.skipped.symbol)
-                .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(state.text("calendarUndoMove")) { changeSkip(plan, skipped: false, workspace: workspace) }
-                .buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32, compact: true))
-                .fixedSize().accessibilityIdentifier("today.queue.undoSkip")
-                .disabled(state.dayError || !state.storageReady)
-        }.transition(.opacity)
-    }
-
     private func changeSkip(_ plan: ActivityPlan, skipped: Bool, workspace: UUID) {
         withAnimation(reduceMotion ? nil : .focuselle(0.18)) {
             guard state.setTodaySkipped(plan, skipped: skipped, workspace: workspace) else {
                 if workspace == state.proWorkspaceGeneration { state.activityLaunchNotice = .init(key: "editSnapshotChanged") }
                 return
             }
-            selectedPlan = skipped ? nil : plan.id
-            if skipped, let saved = state.day.activityPlans?.first(where: { $0.id == plan.id }) {
-                lastSkip = (saved, workspace)
-            } else {
-                lastSkip = nil
-            }
+            selectedPlan = nil
+            showPastPlans = true
         }
     }
 

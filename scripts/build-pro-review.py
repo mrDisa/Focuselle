@@ -20,7 +20,7 @@ spec.loader.exec_module(isolated)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tier", choices=("free","pro"), default="pro")
-parser.add_argument("--screen", choices=("protection","weekly","today","menu","day-review"), default="protection")
+parser.add_argument("--screen", choices=("protection","weekly","today","menu","day-review","past-menu"), default="protection")
 args = parser.parse_args()
 tier = args.tier
 app_name = "Focuselle "+tier.capitalize()+" Review"
@@ -156,11 +156,11 @@ private final class ProReviewRejectNetwork: URLProtocol {
             book.history.append(DayEntry(item:study,start:studyStart,end:studyEnd,goalID:english.id))
         }
         // A missed small task in the synthetic Today's queue, no fact recorded.
-        if (REVIEW_TODAY || REVIEW_DAYREVIEW) && currentMinute >= 160 {
+        if (REVIEW_TODAY || REVIEW_DAYREVIEW || REVIEW_PASTMENU) && currentMinute >= 160 {
             let missed=Pastime(id:"review-missed",category:"learn",minutes:20,energy:1,resource:"paper",name:"Повторить слова")
             book.own.append(missed)
             book.activityPlans?.append(ActivityPlan(item:missed,day:LocalDay.string(today),startMinute:currentMinute-150))
-            if REVIEW_DAYREVIEW && currentMinute >= 200 {
+            if (REVIEW_DAYREVIEW || REVIEW_PASTMENU) && currentMinute >= 200 {
                 let other=Pastime(id:"review-walk",category:"move",minutes:20,energy:0,resource:"none",name:"Прогулка")
                 book.own.append(other)
                 book.activityPlans?.append(ActivityPlan(item:other,day:LocalDay.string(today),startMinute:currentMinute-185))
@@ -293,7 +293,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     let output=URL(fileURLWithPath:READY_PATH).deletingLastPathComponent()
     // Today review captures just the new workflow. Skip unrelated legacy
     // modal probes that can wait for an offscreen native sheet.
-    if REVIEW_TODAY || REVIEW_MENU || REVIEW_DAYREVIEW {
+    if REVIEW_TODAY || REVIEW_MENU || REVIEW_DAYREVIEW || REVIEW_PASTMENU {
         state.visualStyle = .classic
         if let account=state.activity.proProtectionSettings?.accountID {
             _=state.activity.updateProProtection(accountID:account){
@@ -324,6 +324,9 @@ private final class ProReviewRejectNetwork: URLProtocol {
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1080),to:output.appendingPathComponent("final-focus-review.png"))
         state.screen = .home
         await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-today-review.png"))
+        if REVIEW_PASTMENU {
+            await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("past-menu.png"),click:CGPoint(x:160,y:260))
+        }
         if REVIEW_DAYREVIEW {
             state.workspaceModal = .daySummary
             await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("final-day-summary.png"))
@@ -622,7 +625,7 @@ private func widthSafe(_ width:CGFloat)->CGFloat {width-45}
     }
     window.orderOut(nil)
 }
-""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false").replace("REVIEW_TODAY","true" if args.screen == "today" else "false").replace("REVIEW_MENU","true" if args.screen == "menu" else "false").replace("REVIEW_DAYREVIEW","true" if args.screen == "day-review" else "false")
+""".replace("READY_PATH",json.dumps(str(data/"ready.txt"))).replace("REVIEW_TIER","true" if tier == "pro" else "false").replace("REVIEW_WEEKLY","true" if args.screen == "weekly" else "false").replace("REVIEW_TODAY","true" if args.screen == "today" else "false").replace("REVIEW_MENU","true" if args.screen == "menu" else "false").replace("REVIEW_DAYREVIEW","true" if args.screen == "day-review" else "false").replace("REVIEW_PASTMENU","true" if args.screen == "past-menu" else "false")
 entry=root/"FocuselleApp.swift"
 entry.write_text(source)
 sources=sorted(str(p) for p in (repo/"Focuselle").rglob("*.swift") if p!=repo/"Focuselle/App/FocuselleApp.swift")
