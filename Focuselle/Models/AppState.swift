@@ -14,6 +14,29 @@ enum Screen: String, CaseIterable, Identifiable {
         switch self { case .home: "todayTitle"; case .planner: "calendar"; case .activity: "progressTitle"; default: rawValue }
     }
     static let navigation = allCases.filter { $0 != .settings }
+    // Keep settings and the profile fixed; discard unknown/duplicated entries
+    // and append newly introduced navigation destinations after an update.
+    static func navigationOrder(_ raw: [String]?) -> [Screen] {
+        var result: [Screen] = []
+        for value in raw ?? [] {
+            if let screen = Screen(rawValue: value), navigation.contains(screen), !result.contains(screen) {
+                result.append(screen)
+            }
+        }
+        return result + navigation.filter { !result.contains($0) }
+    }
+    static func moving(_ screen: Screen, to destination: Int, in order: [Screen]) -> [Screen] {
+        guard let original = order.firstIndex(of: screen), navigation.contains(screen) else { return order }
+        var result = order
+        result.remove(at: original)
+        result.insert(screen, at: max(0, min(result.count, destination)))
+        return result
+    }
+    static func navigationDestination(_ screen: Screen, displacement: Double, rowHeight: Double, in order: [Screen]) -> Int? {
+        guard let initial = order.firstIndex(of: screen), displacement.isFinite, rowHeight.isFinite, rowHeight > 0 else { return nil }
+        let rows = max(-Double(order.count), min(Double(order.count), displacement / rowHeight))
+        return max(0, min(order.count - 1, initial + Int(rows.rounded())))
+    }
     var shortcutKey: Character {
         switch self {
         case .home: "1"
@@ -151,6 +174,14 @@ final class AppState: ObservableObject {
             return CalendarReminderEvent(id: plan.id, day: plan.day, startMinute: start, duration: plan.item.minutes, name: title(plan.item))
         }
         calendarReminders.update(workspace: activeSyncScope?.identifier ?? "guest", events: events, language: language)
+    }
+
+    @Published private(set) var navigationOrder: [Screen] = Screen.navigation
+    func moveNavigation(_ screen: Screen, to position: Int) {
+        let next = Screen.moving(screen, to: position, in: navigationOrder)
+        guard next != navigationOrder else { return }
+        navigationOrder = next
+        defaults.set(next.map(\.rawValue), forKey: "navigationOrder.v1")
     }
 
     @Published var screen: Screen = .home {
@@ -739,6 +770,7 @@ final class AppState: ObservableObject {
             .flatMap { NSImage(contentsOf: $0) }
         self.databaseURL = storageURL
         self.defaults = defaults
+        self.navigationOrder = Screen.navigationOrder(defaults.stringArray(forKey: "navigationOrder.v1"))
         self.calendarReminders = CalendarReminderController(defaults: defaults)
         let decoder = JSONDecoder()
         let data = resourceBundle.url(forResource: "day", withExtension: "json").flatMap { try? Data(contentsOf: $0) }

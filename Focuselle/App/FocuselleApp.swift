@@ -98,7 +98,7 @@ struct FocuselleApp: App {
             }
             CommandMenu(state.text("navigation")) {
                 if state.canNavigateWorkspace {
-                    ForEach(Screen.navigation) { screen in
+                    ForEach(state.navigationOrder) { screen in
                         Button(state.text(screen.titleKey)) {
                             if screen == .planner { state.openPlanner() }
                             else { state.screen = screen }

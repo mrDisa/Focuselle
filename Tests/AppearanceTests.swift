@@ -22,6 +22,16 @@ struct AppearanceTests {
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
         precondition(Screen.navigation == [.home, .planner, .focus, .activity])
         precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+        precondition(Screen.navigationOrder(["activity","focus","activity","settings","unknown"]) == [.activity,.focus,.home,.planner])
+        precondition(Screen.navigationDestination(.home,displacement:73,rowHeight:48,in:Screen.navigation)==2)
+        precondition(Screen.navigationDestination(.activity,displacement:-999,rowHeight:48,in:Screen.navigation)==0)
+        precondition(Screen.navigationDestination(.home,displacement:.infinity,rowHeight:48,in:Screen.navigation)==nil)
+        state.moveNavigation(.activity,to:0)
+        precondition(state.navigationOrder == [.activity,.home,.planner,.focus])
+        state.moveNavigation(.settings,to:0)
+        precondition(state.navigationOrder == [.activity,.home,.planner,.focus])
+        precondition(defaults.stringArray(forKey:"navigationOrder.v1")==["activity","home","planner","focus"])
+
         precondition(Screen.settings.shortcut == "⌘,")
         state.openPlanner(catalog: true)
         precondition(state.screen == .planner && state.plannerCatalogOpen)
@@ -175,6 +185,8 @@ struct AppearanceTests {
         precondition(reopened.day.interests == ["fun"] && reopened.day.resources == ["screen"])
         precondition(reopened.day.window == 360)
         precondition(reopened.visualStyle == .midnight && reopened.timerFace == .minimal, "Retain Midnight and independent timer face")
+        precondition(reopened.navigationOrder == [.activity,.home,.planner,.focus], "Keep the reordered rail after relaunch")
+
         precondition(matches(FocusPalette(phase: .focus, dark: true, style: .midnight).background, 0x010409))
         state.saveCustomPreset(work: 42, rest: 7)
         let custom = state.presets.first { $0.focusMinutes == 42 && $0.shortBreakMinutes == 7 }!

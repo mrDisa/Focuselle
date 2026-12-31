@@ -25,6 +25,17 @@ struct WorkspaceView: View {
     }
 
     private let sidebarWidth: CGFloat = 56
+    private let railRowHeight: CGFloat = 48
+    private struct RailDrag: Equatable {
+        let screen: Screen
+        let target: Int
+        let displacement: CGFloat
+    }
+    @GestureState private var railDrag: RailDrag? = nil
+    private var railPreview: [Screen] {
+        guard let drag = railDrag else { return state.navigationOrder }
+        return Screen.moving(drag.screen, to: drag.target, in: state.navigationOrder)
+    }
     private var intervalPresentation: WorkspaceIntervalPresentation {
         .resolve(hasPomodoro: state.hasOpenInterval, hasActivity: state.day.active != nil)
     }
@@ -181,7 +192,15 @@ struct WorkspaceView: View {
     }
     private var navigation: some View {
         VStack(spacing: 8) {
-            ForEach(Screen.navigation) { navigationButton($0) }
+            VStack(spacing: 8) {
+                ForEach(state.navigationOrder) { screen in
+                    navigationButton(screen)
+                        .offset(y: railOffset(screen))
+                        .zIndex(railDrag?.screen == screen ? 2 : 1)
+                        .animation(railDrag?.screen == screen || reduceMotion ? nil : .focuselle(0.16),
+                                   value: railPreview)
+                }
+            }.coordinateSpace(name: "focuselle-navigation-rail")
             Spacer(minLength: 12)
             if let version=updates.availableVersion {
                 Button {updates.checkForUpdates()} label:{
@@ -209,9 +228,51 @@ struct WorkspaceView: View {
         profileTriggerFocused = true
     }
 
+    private func railOffset(_ screen: Screen) -> CGFloat {
+        guard let original = state.navigationOrder.firstIndex(of: screen),
+              let target = railPreview.firstIndex(of: screen) else { return 0 }
+        if railDrag?.screen == screen, let drag = railDrag {
+            return max(-CGFloat(original) * railRowHeight,
+                       min(CGFloat(state.navigationOrder.count - 1 - original) * railRowHeight, drag.displacement))
+        }
+        return CGFloat(target - original) * railRowHeight
+    }
+
+    private func railReorderGesture(_ screen: Screen) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.30, maximumDistance: 8)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("focuselle-navigation-rail")))
+            .updating($railDrag) { value, draft, _ in
+                let dy: CGFloat
+                switch value {
+                case .first(true): dy = 0
+                case .second(true, let drag): dy = drag?.translation.height ?? 0
+                default: return
+                }
+                guard let target = Screen.navigationDestination(screen, displacement: Double(dy),
+                    rowHeight: Double(railRowHeight), in: state.navigationOrder) else { return }
+                draft = RailDrag(screen: screen, target: target, displacement: dy)
+            }
+            .onEnded { value in
+                guard case .second(true, let drag?) = value,
+                      let target = Screen.navigationDestination(screen, displacement: Double(drag.translation.height),
+                          rowHeight: Double(railRowHeight), in: state.navigationOrder) else { return }
+                withAnimation(reduceMotion ? nil : .focuselle(0.16)) {
+                    state.moveNavigation(screen, to: target)
+                }
+            }
+    }
+
+    private func railMove(_ screen: Screen, by amount: Int) {
+        guard let index = state.navigationOrder.firstIndex(of: screen) else { return }
+        withAnimation(reduceMotion ? nil : .focuselle(0.16)) { state.moveNavigation(screen, to: index + amount) }
+    }
+
     private func navigationButton(_ screen: Screen) -> some View {
         let active = !state.showsAccountProfile && !state.showsPlanComparison && state.screen == screen
+        let dragging = railDrag?.screen == screen
+        let index = state.navigationOrder.firstIndex(of: screen) ?? 0
         return Button {
+            guard railDrag == nil else { return }
             if screen == .planner { state.openPlanner() }
             else { state.screen = screen }
         } label: {
@@ -219,13 +280,27 @@ struct WorkspaceView: View {
                 .font(.system(size: 18, weight: active ? .medium : .regular))
                 .foregroundStyle(active ? palette.accent : palette.secondary)
                 .frame(width: 40, height: 40)
-                .background(active ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(active || dragging ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    if dragging {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.accent.opacity(0.65))
+                    }
+                }
+                .scaleEffect(dragging && !reduceMotion ? 1.06 : 1)
                 .contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette: palette))
-            .delayedIconLabel(state.text(screen.titleKey), palette: palette, shortcut: screen.shortcut)
+            .highPriorityGesture(railReorderGesture(screen))
+            .contextMenu {
+                Button(state.text("navigationMoveUp")) { railMove(screen, by: -1) }.disabled(index == 0)
+                Button(state.text("navigationMoveDown")) { railMove(screen, by: 1) }.disabled(index == state.navigationOrder.count - 1)
+            }
+            .delayedIconLabel(state.text(screen.titleKey), palette: palette, shortcut: screen.shortcut, enabled: railDrag == nil)
+            .accessibilityIdentifier("focuselle-navigation-" + screen.rawValue)
             .accessibilityLabel(state.text(screen.titleKey))
             .accessibilityAddTraits(active ? .isSelected : [])
-            .accessibilityHint(screen.shortcut)
+            .accessibilityHint(screen.shortcut + " · " + state.text("navigationReorderHint"))
+            .accessibilityAction(named: Text(state.text("navigationMoveUp"))) { railMove(screen, by: -1) }
+            .accessibilityAction(named: Text(state.text("navigationMoveDown"))) { railMove(screen, by: 1) }
     }
 
     private var header: some View {
@@ -609,8 +684,8 @@ struct WorkspaceView: View {
 }
 
 extension View {
-    func delayedIconLabel(_ text: String, palette: FocusPalette, before: Bool = false, shortcut: String? = nil) -> some View {
-        modifier(DelayedIconLabel(title: text, palette: palette, before: before, shortcut: shortcut))
+    func delayedIconLabel(_ text: String, palette: FocusPalette, before: Bool = false, shortcut: String? = nil, enabled: Bool = true) -> some View {
+        modifier(DelayedIconLabel(title: text, palette: palette, before: before, shortcut: shortcut, enabled: enabled))
     }
 }
 
@@ -619,13 +694,14 @@ private struct DelayedIconLabel: ViewModifier {
     let palette: FocusPalette
     let before: Bool
     let shortcut: String?
+    let enabled: Bool
     @Environment(\.controlActiveState) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<Bool> private var hovering = false
     @ViewState<Bool> private var visible = false
 
     func body(content: Content) -> some View {
-        let eligible = hovering && window != .inactive
+        let eligible = enabled && hovering && window != .inactive
         content
             .accessibilityLabel(title)
             .onHover { inside in
