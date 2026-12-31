@@ -178,6 +178,21 @@ import SwiftUI
             guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
             host.cacheDisplay(in:host.bounds,to:image)
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("review-"+(dark ? "dark":"light")+".png"))
+            if !dark, let review=state.proTimeReview(on:Date()),let span=review.timeline.first {
+                let selected=span.start.addingTimeInterval(span.duration/2)
+                let end=Calendar.current.date(byAdding:.day,value:1,to:review.day)!
+                let fraction=selected.timeIntervalSince(review.day)/end.timeIntervalSince(review.day)
+                let historyCount=state.day.history.count
+                PlanNavigationTests.click(window,at:NSPoint(x:104+868*fraction,y:346))
+                try await Task.sleep(for:.milliseconds(500))
+                host.layoutSubtreeIfNeeded()
+                guard let detail=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+                host.cacheDisplay(in:host.bounds,to:detail)
+                let rendered=detail.representation(using:.png,properties:[:])!
+                try rendered.write(to:output.appendingPathComponent("timeline-selected.png"))
+                precondition(rendered != image.representation(using:.png,properties:[:])! && state.day.history.count==historyCount,"Selecting an app interval is read-only and shows details")
+                print("PASS selected timeline instant without recording or changing data")
+            }
             if dark {
                 PlanNavigationTests.click(window,at:NSPoint(x:904,y:127))
                 try await Task.sleep(for:.milliseconds(500))
