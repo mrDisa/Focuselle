@@ -4,6 +4,7 @@ This script never changes production entitlements, payment flags, or the user's 
 The generated entry and test transports are compiled into a separate review bundle only.
 """
 import argparse
+from datetime import date, timedelta
 import importlib.util
 import json
 from pathlib import Path
@@ -25,6 +26,20 @@ root = repo/".build"/(tier+"-review-"+uuid.uuid4().hex)
 root.mkdir(parents=True)
 data = root/"data"
 data.mkdir()
+# Synthetic aggregate usage is independent of the exact opt-in interval fixture.
+# No machine history, running application details or real account data are read.
+fake_days={}
+for offset in range(14):
+    if offset in (3,10):
+        continue
+    fake_days[(date.today()-timedelta(days=offset)).isoformat()]={
+        "applications":{"com.Adobe.PremierePro":5700+offset*60,"com.google.Chrome":1500+offset*45,
+                        "com.microsoft.VSCode":2700+offset*30,"com.apple.Safari":1200},
+        "idle":900,"unknown":120,"switches":12+offset}
+(data/"activity-summary.json").write_text(json.dumps({"version":4,"days":fake_days,"excluded":[],
+    "categories":{"com.Adobe.PremierePro":"helpful","com.google.Chrome":"distracting",
+                  "com.microsoft.VSCode":"helpful","com.apple.Safari":"neutral"}}))
+
 identity = "dev.focuselle.review."+tier+"."+uuid.uuid4().hex
 suite = identity+".data"
 app = root/(app_name+".app")
@@ -162,11 +177,13 @@ private final class ProReviewRejectNetwork: URLProtocol {
         if let mockSession=state.account.session {
             let key="Bearer "+mockSession.token
             var records=AccountSyncMock.rows[key] ?? [:]
+            var focusByDay:[String:Double]=[:]
             for offset in 1...14 where offset%3 != 0 {
                 let previous=cal.date(byAdding:.day,value:-offset,to:today)!
                 let start=cal.date(bySettingHour:16,minute:0,second:0,of:previous)!
                 let duration=Double((25+(offset%3)*5)*60)
                 let end=start.addingTimeInterval(duration)
+                focusByDay[LocalDay.string(previous),default:0]+=duration
                 let session=FocusSession(id:UUID().uuidString,taskTitle:"Работа над проектом",startedAt:start,endedAt:end,
                     focusSeconds:duration,status:"completed",localDay:LocalDay.string(previous),timeZoneID:TimeZone.current.identifier,
                     goalID:edit.id,goalTitle:edit.title,focusSpans:[FocusSpan(start:start,end:end)])
@@ -184,6 +201,24 @@ private final class ProReviewRejectNetwork: URLProtocol {
                 if let payload=try? SyncCodec.encode(session) {
                     let record=SyncRecord(kind:.session,id:session.id,payload:payload,revision:1)
                     records[record.key]=record
+                }
+            }
+            // Past contribution cells are explicit mock-account snapshots
+            // derived from the same synthetic recorded activities and timer.
+            for offset in 1...14 {
+                let previous=cal.date(byAdding:.day,value:-offset,to:today)!
+                let dayKey=LocalDay.string(previous)
+                let rows=book.history.filter{LocalDay.string($0.start)==dayKey}
+                guard !rows.isEmpty || focusByDay[dayKey] != nil else{continue}
+                for goal in [edit,english,reading] {
+                    let actual=rows.filter{$0.goalID==goal.id}.reduce(0.0){$0+$1.duration} +
+                        (goal.id==edit.id ? focusByDay[dayKey,default:0]:0)
+                    let plan=DailyGoalPlan(day:dayKey,goalID:goal.id,title:goal.title,
+                        targetSeconds:Double(goal.targetMinutes)*60,seconds:actual)
+                    if let payload=try? SyncCodec.encode(plan) {
+                        let record=SyncRecord(kind:.goalDay,id:dayKey+"."+goal.id,payload:payload,revision:1)
+                        records[record.key]=record
+                    }
                 }
             }
             AccountSyncMock.rows[key]=records
@@ -228,6 +263,11 @@ private final class ProReviewRejectNetwork: URLProtocol {
         await captureProReview(ProAttentionCard(state:state,tracker:state.activity,palette:dark,range:state.reportRange)
             .padding(14).background(dark.background),size:CGSize(width:630,height:350),to:output.appendingPathComponent("attention.png"))
     }
+    state.progressSection = .activities
+    state.selectReportPeriod(.sevenDays)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("activities-progress.png"))
+    state.progressSection = .focus
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("focus-progress.png"))
     state.screen = .focus
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("focus.png"))
     state.screen = .activity

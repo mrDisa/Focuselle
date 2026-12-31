@@ -4270,9 +4270,18 @@ struct DayHistory: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(state.actualActivityTime(total)).font(.system(size: 28, weight: .medium)).monospacedDigit()
                     let plannedTime = planned.reduce(0.0) { $0 + $1.duration }
-                    originRow("desktopHistoryPlanned", count: planned.count, seconds: plannedTime, palette: palette)
-                    originRow("desktopHistorySpontaneous", count: records.count - planned.count,
-                              seconds: max(0, total - plannedTime), palette: palette)
+                    if total>0 {
+                        GeometryReader {proxy in
+                            ZStack(alignment:.leading) {
+                                Capsule().fill(palette.ink.opacity(0.24))
+                                Capsule().fill(palette.ink.opacity(0.92)).frame(width:proxy.size.width*plannedTime/total)
+                            }
+                        }.frame(height:12).accessibilityHidden(true)
+                    }
+                    HStack(alignment:.top,spacing:16) {
+                        originMetric("desktopHistoryPlanned",count:planned.count,seconds:plannedTime,palette:palette,strong:true)
+                        originMetric("desktopHistorySpontaneous",count:records.count-planned.count,seconds:max(0,total-plannedTime),palette:palette,strong:false)
+                    }
                 }.padding(16).workspacePanel(palette, radius: 16)
                 if groups.count > 1 {
                     categoryBreakdown(groups, total: total, palette: palette, selected: selected)
@@ -4304,13 +4313,15 @@ struct DayHistory: View {
         .onChange(of: range.end) { _, _ in category = nil }
     }
 
-    private func originRow(_ key: String, count: Int, seconds: Double, palette: FocusPalette) -> some View {
-        HStack(spacing: 8) {
-            Text(state.text(key))
-            Text(String(count)).foregroundStyle(palette.secondary)
-            Spacer(minLength: 0)
-            Text(state.actualActivityTime(seconds)).fixedSize()
-        }.monospacedDigit().font(.system(size: 14))
+    private func originMetric(_ key:String,count:Int,seconds:Double,palette:FocusPalette,strong:Bool)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            HStack(spacing:6) {
+                Circle().fill(palette.ink.opacity(strong ? 0.92:0.24)).frame(width:8,height:8)
+                Text(state.text(key)).foregroundStyle(palette.secondary)
+                Text(String(count)).foregroundStyle(palette.muted).monospacedDigit()
+            }.font(.caption)
+            Text(state.actualActivityTime(seconds)).font(.system(size:18,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+        }.frame(maxWidth:.infinity,alignment:.leading)
     }
 
     private func categoryBreakdown(_ groups: [String: Double], total: Double, palette: FocusPalette, selected: String?) -> some View {
@@ -4353,32 +4364,16 @@ struct DayHistory: View {
     }
 }
 
-// Parallel projection keeps the front face proportional to the share of recorded time.
+/// Flat proportional bars have the same quantitative meaning as the legend.
 private struct DurationBar: View {
-    let share: Double
-    let palette: FocusPalette
-
-    var body: some View {
-        Canvas { context, size in
-            let depth: CGFloat = 5
-            let length = max(0, size.width - depth)
-            let width = length * min(1, max(0, share))
-            let height = size.height
-            context.fill(Path(CGRect(x: 0, y: depth, width: length, height: height - depth)), with: .color(palette.border))
-            guard width > 0 else { return }
-            context.fill(Path(CGRect(x: 0, y: depth, width: width, height: height - depth)), with: .color(palette.ink))
-            let top = Path { path in
-                path.addLines([CGPoint(x: 0, y: depth), CGPoint(x: depth, y: 0),
-                               CGPoint(x: width + depth, y: 0), CGPoint(x: width, y: depth)])
-                path.closeSubpath()
+    let share:Double
+    let palette:FocusPalette
+    var body:some View {
+        GeometryReader { proxy in
+            ZStack(alignment:.leading) {
+                Capsule().fill(palette.elevated)
+                Capsule().fill(palette.ink.opacity(0.86)).frame(width:proxy.size.width*min(1,max(0,share)))
             }
-            let side = Path { path in
-                path.addLines([CGPoint(x: width, y: depth), CGPoint(x: width + depth, y: 0),
-                               CGPoint(x: width + depth, y: height - depth), CGPoint(x: width, y: height)])
-                path.closeSubpath()
-            }
-            context.fill(top, with: .color(palette.ink.opacity(0.7)))
-            context.fill(side, with: .color(palette.ink.opacity(0.45)))
-        }.frame(height: 15).accessibilityHidden(true)
+        }.frame(height:9).accessibilityHidden(true)
     }
 }

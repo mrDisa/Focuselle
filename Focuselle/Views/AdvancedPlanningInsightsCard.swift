@@ -254,8 +254,8 @@ struct ProPeriodAllocationCard:View {
                 Spacer()
                 ProBadge(palette:palette)
                 Button(action:export) {
-                    Image(systemName:"square.and.arrow.down").font(.system(size:15,weight:.medium))
-                        .frame(width:30,height:30)
+                    Label("CSV",systemImage:"square.and.arrow.down").font(.system(size:12,weight:.medium))
+                        .padding(.horizontal,8).frame(height:30)
                         .background(palette.elevated,in:RoundedRectangle(cornerRadius:8))
                 }.buttonStyle(.plain)
                  .help(t("Сохранить отчёт CSV","Save CSV report"))
@@ -269,7 +269,7 @@ struct ProPeriodAllocationCard:View {
             }
             if byGoal {
                 let goals=insight.report.goals.filter{$0.actualMinutes>0 || $0.targetMinutes>0}.sorted{$0.actualMinutes>$1.actualMinutes}
-                Text(t("Факт по каждой цели и текущая норма на выбранный период. Автоучёт входит в факт цели.","Actual time and current target in this period. Automatic time is included in goal totals."))
+                Text(t("Факт и текущая норма · автоучёт входит в факт","Actual and current target · automatic time included"))
                     .font(.caption).foregroundStyle(palette.secondary)
                 if goals.isEmpty { Text(t("Нет целей с учтённым временем.","No goals with logged time.")).foregroundStyle(palette.secondary).font(.callout) }
                 ForEach(Array(goals.prefix(5))) {goal in goalRow(goal)}
@@ -279,7 +279,10 @@ struct ProPeriodAllocationCard:View {
                     }
                 }
             } else if let allocation=insight.allocation {
-                Text(t("Сколько было запланировано и сколько действительно записано по каждому занятию.","Planned and actually recorded time for each activity.")).font(.caption).foregroundStyle(palette.secondary)
+                HStack(spacing:12) {
+                    Label(t("Факт","Actual"),systemImage:"minus").foregroundStyle(palette.ink)
+                    Label(t("План","Plan"),systemImage:"minus").foregroundStyle(palette.secondary)
+                }.font(.caption)
                 if allocation.rows.isEmpty {Text(t("Пока нет записей по занятиям.","No activity records yet.")).font(.callout).foregroundStyle(palette.secondary)}
                 ForEach(Array(allocation.rows.prefix(5))) {row in activityRow(row)}
                 if allocation.rows.count>5 {

@@ -238,8 +238,17 @@ struct ProTimeReviewCard: View {
             }.frame(height:14).clipShape(RoundedRectangle(cornerRadius:4))
               .accessibilityLabel(t("Шкала зафиксированного времени","Timeline of recorded activity"))
             HStack {Text("00:00");Spacer();Text("12:00");Spacer();Text("00:00")}.font(.caption.monospacedDigit()).foregroundStyle(palette.secondary)
-            Text(t("Контрастные отрезки — время к разбору. Пустые — нет записей.","High contrast periods are ready to review. Empty periods have no record."))
-                .font(.caption).foregroundStyle(palette.secondary)
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:12){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
+                VStack(alignment:.leading,spacing:5){timelineLegend(palette.accent,t("К разбору","Ready to review"));timelineLegend(palette.secondary.opacity(0.45),t("Учтено","Accounted"));timelineLegend(palette.elevated,t("Нет записей","No record"))}
+            }
+        }
+    }
+
+    private func timelineLegend(_ color:Color,_ title:String)->some View {
+        HStack(spacing:5) {
+            RoundedRectangle(cornerRadius:2).fill(color).frame(width:10,height:8)
+            Text(title).font(.caption).foregroundStyle(palette.secondary)
         }
     }
 
@@ -355,7 +364,7 @@ struct ProAttentionCard: View {
                 } else {
                     Text(t("Нет наблюдений приложений во время записанного фокуса. Включи точный учёт и запусти таймер.","No app observations overlap recorded focus. Turn on precise tracking and start a timer.")).font(.callout).foregroundStyle(palette.secondary)
                 }
-                Text(t("Используются только локальные наблюдения за последние 14 дней и твои категории приложений. Неизвестное время не считается отвлечением.","Only local observations from the last 14 days and your app categories are used. Unknown time is not counted as distraction.")).font(.caption).foregroundStyle(palette.secondary)
+                Text(t("Последние 14 дней · только наблюдения на Mac. Неизвестное время не считается отвлечением.","Last 14 days · local observations only. Unknown time is not counted as distraction.")).font(.caption).foregroundStyle(palette.secondary)
             } else {
                 Text(t("Нет доступных наблюдений за этот период.","No observations available for this period.")).font(.callout).foregroundStyle(palette.secondary)
             }

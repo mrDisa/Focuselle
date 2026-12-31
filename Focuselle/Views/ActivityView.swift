@@ -27,6 +27,11 @@ struct ActivityView: View {
         let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
             recordingCard
+            if recorded {
+                summaryCard(summary,total:total)
+                if range.count>1 {weeklyBreakdown(week.entries)}
+                if week.entries.contains(where:{$0.day==nil}) {Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(palette.secondary)}
+            }
             if state.hasPro {
                 ProTimeReviewCard(state:state,tracker:tracker,palette:palette)
                 ProAttentionCard(state:state,tracker:tracker,palette:palette,range:range)
@@ -43,12 +48,7 @@ struct ActivityView: View {
                 }
             }
             AppRestrictionsView(state: state, tracker: tracker)
-            if recorded {
-                summaryCard(summary, total: total)
-                if range.count > 1 { weeklyBreakdown(week.entries) }
-                if week.entries.contains(where: { $0.day == nil }) { Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(.secondary) }
-                appsCard(summary, total: total)
-            }
+            if recorded {appsCard(summary,total:total)}
             notificationEntry
             HStack {
                 Label(state.text("activityLocalCaption"), systemImage: "lock")
@@ -144,19 +144,32 @@ struct ActivityView: View {
     private func summaryCard(_ day: ActivityDay, total: Double) -> some View {
         card {
             VStack(alignment: .leading, spacing: 16) {
-                Text(state.text("activityAppTime")).font(.system(size: 13)).foregroundStyle(.secondary)
-                Text(Self.duration(total)).font(.system(size: 42, weight: .semibold, design: .rounded)).tracking(-1.5).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                Text(state.language == "ru"
-                     ? "Часы, минуты, секунды. Оценка по активному окну. Паузы, простой и пропуски не входят."
-                     : "Hours, minutes, seconds. Estimated from the frontmost window. Pauses, idle time and gaps are excluded.")
-                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-                if !day.applications.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 14) {
-                        ForEach(ActivityCategory.allCases.filter { $0 != .unknown }, id: \.self) { category in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(state.text(category.textKey)).font(.system(size: 12)).foregroundStyle(.secondary)
-                                Text(time(categoryTotal(category, in: day))).font(.system(size: 16, weight: .medium)).monospacedDigit()
+                HStack {
+                    Text(state.text("activityAppTime")).font(.headline)
+                    Spacer()
+                    Image(systemName:"info.circle").foregroundStyle(palette.secondary)
+                        .help(state.language=="ru" ? "Оценка по активному окну; паузы, простой и пропуски не входят." : "Frontmost window estimate; pauses, idle time and gaps are excluded.")
+                }
+                Text(Self.duration(total)).font(.system(size:36,weight:.semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                let categories=ActivityCategory.allCases.filter{categoryTotal($0,in:day)>0}
+                if total>0 && !categories.isEmpty {
+                    GeometryReader {proxy in
+                        HStack(spacing:0) {
+                            ForEach(categories,id:\.self) {category in
+                                Rectangle().fill(categoryInk(category))
+                                    .frame(width:proxy.size.width*categoryTotal(category,in:day)/total)
+                            }
+                        }.clipShape(RoundedRectangle(cornerRadius:6))
+                    }.frame(height:22).accessibilityHidden(true)
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:130),alignment:.leading)],alignment:.leading,spacing:12) {
+                        ForEach(categories,id:\.self) {category in
+                            VStack(alignment:.leading,spacing:5) {
+                                HStack(spacing:6) {
+                                    Circle().fill(categoryInk(category)).frame(width:9,height:9)
+                                    Text(state.text(category.textKey)).font(.caption).foregroundStyle(palette.secondary)
+                                }
+                                Text(time(categoryTotal(category,in:day))).font(.system(size:17,weight:.medium)).monospacedDigit()
                             }
                         }
                     }
@@ -363,6 +376,14 @@ struct ActivityView: View {
         var calendar = Calendar.current; calendar.locale = state.locale
         formatter.calendar = calendar; formatter.allowedUnits = [.hour, .minute]; formatter.unitsStyle = .abbreviated
         return formatter.string(from: seconds) ?? Self.duration(seconds)
+    }
+    private func categoryInk(_ category:ActivityCategory)->Color {
+        switch category {
+        case .helpful:return palette.ink.opacity(0.92)
+        case .distracting:return palette.ink.opacity(0.52)
+        case .neutral:return palette.ink.opacity(0.28)
+        case .unknown:return palette.border
+        }
     }
     private func categoryTotal(_ category: ActivityCategory, in day: ActivityDay) -> Double {
         day.applications.filter { tracker.category(for: $0.key) == category }.values.reduce(0, +)
