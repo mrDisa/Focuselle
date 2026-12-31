@@ -124,6 +124,11 @@ struct FocusPalette {
     var selected: Color { style == .midnight && dark ? Color(hex:0x21262D) : accent.opacity(0.12) }
     var hover: Color { style == .midnight && dark ? Color(hex:0x161B22) : ink.opacity(0.05) }
     var success: Color { style == .midnight ? Color(hex:dark ? 0x3FB950 : 0x1A7F37) : accent }
+    // Discrete semantic intensity, confined to Midnight's contribution charts.
+    func midnightContribution(_ level:Int)->Color {
+        let shades:[UInt32]=[0x161B22,0x0E4429,0x006D32,0x26A641,0x39D353]
+        return Color(hex:shades[min(shades.count-1,max(0,level))])
+    }
     var warning: Color { Color(hex: dark ? 0xF2C680 : 0x895617) }
     var error: Color { Color(hex: dark ? 0xFFABA7 : 0xAE3530) }
     func radius(_ original: CGFloat) -> CGFloat { isClassic ? original : min(original, 12) }

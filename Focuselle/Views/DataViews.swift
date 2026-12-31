@@ -1604,6 +1604,9 @@ private struct GoalPlanHistory: View {
 
     private func fill(_ score: Double?) -> Color {
         guard let score else { return palette.ink.opacity(0.025) }
+        if palette.style == .midnight && palette.dark {
+            return palette.midnightContribution(Int(ceil(min(1,max(0,score))*4)))
+        }
         return palette.accent.opacity(score == 0 ? 0.09 : 0.24 + 0.76 * score)
     }
 
