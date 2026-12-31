@@ -419,8 +419,14 @@ struct ActivityView: View {
     }
     static func name(_ id: String) -> String {
         if let name = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName { return name }
-        guard let url = applicationURL(id) else { return id }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        if let url=applicationURL(id) {
+            return FileManager.default.displayName(atPath:url.path).replacingOccurrences(of:".app",with:"")
+        }
+        // Historical and uninstalled apps still need a legible display name.
+        if id.caseInsensitiveCompare("com.adobe.PremierePro") == .orderedSame {return "Adobe Premiere Pro"}
+        let component=id.split(separator:".").last.map(String.init) ?? id
+        return component.replacingOccurrences(of:"([a-z0-9])([A-Z])",with:"$1 $2",options:.regularExpression)
+            .replacingOccurrences(of:"-",with:" ")
     }
     static func applicationURL(_ id: String) -> URL? {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }

@@ -240,7 +240,9 @@ struct ProTimeReviewCard: View {
                 for row in open {draw(row.start,row.end,color:palette.accent)}
                 if let selected=inspectedTime,selected>=start,selected<end {
                     let x=max(0,min(size.width-1,size.width*selected.timeIntervalSince(start)/duration))
-                    context.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(palette.ink))
+                    let marker=Path {path in path.move(to:CGPoint(x:x,y:0));path.addLine(to:CGPoint(x:x,y:size.height))}
+                    context.stroke(marker,with:.color(palette.ink),lineWidth:3)
+                    context.stroke(marker,with:.color(palette.background),lineWidth:1)
                 }
             }.clipShape(RoundedRectangle(cornerRadius:4)).contentShape(Rectangle())
              .gesture(DragGesture(minimumDistance:0).onChanged {value in
@@ -256,7 +258,7 @@ struct ProTimeReviewCard: View {
                     Text(selected.formatted(.dateTime.locale(state.locale).hour().minute())).font(.caption.monospacedDigit())
                     if let row {
                         VStack(alignment:.leading,spacing:3) {
-                            Text(ActivityView.name(row.bundleID)).font(.callout.weight(.medium)).lineLimit(1)
+                            Text(friendlyName(row.bundleID)).font(.callout.weight(.medium)).lineLimit(1)
                             Text(row.start.formatted(.dateTime.locale(state.locale).hour().minute())+"–"+row.end.formatted(.dateTime.locale(state.locale).hour().minute())+" · "+state.actualActivityTime(row.duration))
                                 .font(.caption).foregroundStyle(palette.secondary)
                         }

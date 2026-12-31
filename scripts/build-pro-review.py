@@ -267,7 +267,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.selectReportPeriod(.sevenDays)
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("activities-progress.png"))
     state.progressSection = .focus
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("focus-progress.png"),click:CGPoint(x:510,y:585))
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("focus-progress.png"),click:CGPoint(x:630,y:585))
     state.screen = .focus
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("focus.png"))
     state.screen = .activity
