@@ -265,6 +265,11 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.progressSection = isProReview ? .analysis : .activities
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("progress.png"))
     if isProReview {
+        if let week=ProWeeklyPeriod.range() {
+            state.selectReportRange(start:week.start,end:week.end)
+            await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("weekly-review.png"))
+            state.selectReportPeriod(.sevenDays)
+        }
         let report=ProAnalytics.report(dayBook:state.day,goals:state.goals,sessions:state.sessions,goalActivity:state.goalActivity,
             tasks:state.tasks,endingAt:selected.end,dayCount:selected.count,calendar:selected.calendar)
         let allocation=ProAnalytics.activityAllocation(dayBook:state.day,goals:state.goals,sessions:state.sessions,
@@ -331,8 +336,14 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await checkHabitDialog(state,output:output)
     await checkRecordDialog(state,output:output)
     state.screen = .activity
-    state.progressSection = .goals
-    state.selectReportPeriod(.sevenDays)
+    state.visualStyle = .classic
+    if isProReview,let week=ProWeeklyPeriod.range() {
+        state.progressSection = .analysis
+        state.selectReportRange(start:week.start,end:week.end)
+    } else {
+        state.progressSection = .goals
+        state.selectReportPeriod(.sevenDays)
+    }
     state.plannerDate=Date()
     if !isProReview {state.showsOnboarding=true}
     let ready=URL(fileURLWithPath:READY_PATH)
