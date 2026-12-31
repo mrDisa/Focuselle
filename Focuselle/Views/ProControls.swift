@@ -97,10 +97,12 @@ struct ProChoiceMenu<Value: Hashable>: View {
     let options: [(Value, String)]
     let palette: FocusPalette
     var actionTitle: String? = nil
+    var searchPlaceholder:String? = nil
     @ProControlState<Bool> private var showing = false
+    @ProControlState private var query=""
 
     var body: some View {
-        Button { showing = true } label: {
+        Button { query="";showing = true } label: {
             HStack(spacing: 8) {
                 if actionTitle != nil { Image(systemName: "plus").font(.system(size: 12, weight: .medium)) }
                 Text(actionTitle ?? options.first(where: { $0.0 == selection })?.1 ?? title)
@@ -115,14 +117,23 @@ struct ProChoiceMenu<Value: Hashable>: View {
     }
 
     private var menuContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(options.indices, id: \.self) { i in optionRow(options[i]) }
-            }.padding(8)
-        }.scrollBounceBehavior(.basedOnSize)
-            .frame(minWidth: 160, idealWidth: 220, maxWidth: 260,
-                   minHeight: 48, idealHeight: CGFloat(min(options.count * 36 + 16, 300)), maxHeight: 300)
-            .foregroundStyle(palette.ink).background(palette.panel).tint(palette.accent)
+        let filtered=query.isEmpty ? options : options.filter{$0.1.localizedCaseInsensitiveContains(query)}
+        return VStack(alignment:.leading,spacing:4) {
+            if let searchPlaceholder {
+                HStack(spacing:6) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(palette.secondary)
+                    TextField(searchPlaceholder,text:$query).textFieldStyle(.plain)
+                }.padding(7).background(palette.elevated,in:RoundedRectangle(cornerRadius:7)).padding([.top,.horizontal],8)
+            }
+            ScrollView {
+                VStack(alignment:.leading,spacing:2) {
+                    ForEach(filtered.indices,id:\.self) {i in optionRow(filtered[i])}
+                    if filtered.isEmpty {Text("—").foregroundStyle(palette.secondary).padding(10)}
+                }.padding(8)
+            }.scrollBounceBehavior(.basedOnSize)
+        }.frame(minWidth:160,idealWidth:220,maxWidth:260,
+            minHeight:48,idealHeight:CGFloat(min(options.count*36+16+(searchPlaceholder == nil ? 0:42),340)),maxHeight:340)
+        .foregroundStyle(palette.ink).background(palette.panel).tint(palette.accent)
     }
 
     private func optionRow(_ option:(Value,String))->some View {

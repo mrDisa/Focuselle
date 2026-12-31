@@ -58,8 +58,8 @@ struct OnboardingView: View {
                     Spacer()
                     let exit = state.text(step == .interests && !state.day.configured ? "welcomeLater" : "welcomeExit")
                     Button { state.closeOnboarding() } label: {
-                        if wide { Text(exit) }
-                        else { Image(systemName: "xmark").frame(width: 32, height: 32).contentShape(Rectangle()) }
+                        Text(exit).font(.system(size:wide ? 14:12,weight:.medium))
+                            .lineLimit(1).minimumScaleFactor(0.82).padding(.vertical,8).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(palette.secondary).keyboardShortcut(.cancelAction)
                         .help(exit).accessibilityLabel(exit)
                 }

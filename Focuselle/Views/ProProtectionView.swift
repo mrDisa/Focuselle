@@ -249,6 +249,8 @@ struct FocusProtectionCard: View {
                         Text(text("Защита фокуса","Focus protection")).font(.headline)
                         ProBadge(palette:palette)
                         Spacer(minLength:2)
+                        Text(expanded ? text("Свернуть","Collapse"):text("Настроить","Configure"))
+                            .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                         Image(systemName:"chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
                             .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                     }.frame(minHeight:26).contentShape(Rectangle())

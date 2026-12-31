@@ -1679,14 +1679,23 @@ private struct RecordedTimeCard: View {
                             state.progressSection = .activities
                         }
                     } label:{
-                        Label(text("Открыть день","Open day"),systemImage:"chevron.right").labelStyle(.iconOnly)
-                            .frame(width:24,height:24)
+                        Label(text("Записи за день","Day records"),systemImage:"chevron.right")
+                            .font(.caption.weight(.medium)).frame(minHeight:24)
                     }.buttonStyle(WorkspaceRowStyle(palette:palette))
                     .accessibilityLabel(text("Открыть записи за выбранный день","Open selected day's records"))
                 }
             } else {
-                Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из "," of ")+String(report.days.count))
-                    .font(.caption).foregroundStyle(palette.secondary)
+                ViewThatFits(in:.horizontal) {
+                    HStack {
+                        Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из "," of ")+String(report.days.count))
+                        Spacer()
+                        Text(text("Нажми на день, чтобы посмотреть время","Select a day to see time"))
+                    }
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(text("Дней с записями · ","Days with time · ")+String(report.current.activeDays)+text(" из "," of ")+String(report.days.count))
+                        Text(text("Нажми на день, чтобы посмотреть время","Select a day to see time"))
+                    }
+                }.font(.caption).foregroundStyle(palette.secondary)
             }
         }
     }

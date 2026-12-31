@@ -365,6 +365,7 @@ struct WorkspaceView: View {
         return ScrollView {
             VStack(spacing:16) {
                 focusStage(diameter: diameter, small: true, wide: false)
+                DistractionSetupButton(state:state,tracker:state.activity,palette:palette)
                 FocusProtectionCard(state:state,tracker:state.activity,palette:palette)
             }.padding(16).frame(minHeight:size.height)
         }.scrollBounceBehavior(.basedOnSize)
@@ -385,6 +386,7 @@ struct WorkspaceView: View {
         return VStack(spacing: 32) {
             focusStage(diameter: diameter, small: false, wide: wide)
                 .padding(.top, max(0, (contentHeight - diameter - 268) / 2))
+            DistractionSetupButton(state:state,tracker:state.activity,palette:palette).frame(maxWidth:560)
             FocusProtectionCard(state: state, tracker: state.activity, palette: palette)
                 .frame(maxWidth: 560)
             if state.focusTimelineSessions.contains(where: { $0.localDay == LocalDay.string(Date()) }) {

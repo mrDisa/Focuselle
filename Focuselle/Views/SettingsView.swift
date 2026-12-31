@@ -353,6 +353,8 @@ struct WorkspaceRowStyle: ButtonStyle {
 struct ActivityTrackingSettings: View {
     @ObservedObject var state: AppState
     @ObservedObject var tracker: ActivityTracker
+    @Environment(\.colorScheme) private var scheme
+    private var palette:FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSwitch(title: state.text("activityAlwaysTrack"), isOn: Binding(
@@ -360,6 +362,10 @@ struct ActivityTrackingSettings: View {
                 set: { tracker.setTrackingEnabled($0) }
             )).disabled(tracker.error)
             Text(state.text("activityAlwaysDetail")).font(.callout).foregroundStyle(.secondary)
+            if tracker.strictProfileRunning {
+                Text(state.language=="ru" ? "Отключение учёта также отключит защиту.":"Disabling tracking also disables protection.").font(.caption).foregroundStyle(palette.secondary)
+            }
+            DistractionSetupButton(state:state,tracker:tracker,palette:palette)
             if tracker.loginNeedsAttention {
                 Text(state.text("activityLoginNeeded")).font(.caption).foregroundStyle(.secondary)
                 Button(state.text("activityLoginSettings")) { tracker.openLoginSettings() }

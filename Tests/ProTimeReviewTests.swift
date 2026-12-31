@@ -91,6 +91,7 @@ import SwiftUI
         let scope=state.proWorkspaceGeneration
         precondition(!state.acceptProUsage(group,date:now,goalID:goal.id,workspace:UUID(),confirmedUntimed:true,now:now))
         state.screen = .activity;state.progressSection = .apps;state.selectReportPeriod(.today)
+        try await testDistractions(state,tracker:tracker,chrome:chrome,output:output)
         try await render(state,output)
         precondition(!state.acceptProUsage(group,date:now,goalID:goal.id,workspace:scope,confirmedUntimed:true,now:now))
         let entry=state.day.history.first{$0.item.id=="pro-reviewed-"+goal.id}!
@@ -126,7 +127,42 @@ import SwiftUI
         PlanMock.status = .free
         await state.refreshProEntitlement(force:true)
         precondition(!state.hasPro && state.proTimeReview(on:now)==nil && !state.setProUsageCapture(true))
+        precondition(!state.enableMarkedDistractionProtection(apps:[chrome],mode:.study,workspace:state.proWorkspaceGeneration))
         print("PASS actual native review, confirmed exact record, no duplicate, rule ownership, account isolation, Free gate")
+    }
+
+    static func testDistractions(_ state:AppState,tracker:ActivityTracker,chrome:String,output:URL) async throws {
+        let size=CGSize(width:510,height:660)
+        let palette=FocusPalette(phase:.focus,dark:true,style:state.visualStyle)
+        let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:size.width,height:size.height),styleMask:[.borderless],backing:.buffered,defer:false)
+        window.appearance=NSAppearance(named:.darkAqua)
+        let host=NSHostingView(rootView:DistractionSetupSheet(state:state,tracker:tracker,palette:palette,fixtureApps:[chrome])
+            .environment(\.colorScheme,.dark).frame(width:size.width,height:size.height))
+        window.contentView=host;window.orderFront(nil)
+        try await Task.sleep(for:.milliseconds(650))
+        host.layoutSubtreeIfNeeded()
+        func capture(_ name:String)throws {
+            guard let image=host.bitmapImageRepForCachingDisplay(in:host.bounds) else{throw CocoaError(.fileWriteUnknown)}
+            host.cacheDisplay(in:host.bounds,to:image)
+            try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name))
+        }
+        try capture("distractions-before.png")
+        PlanNavigationTests.click(window,at:NSPoint(x:245,y:450))
+        try await Task.sleep(for:.milliseconds(500))
+        precondition(tracker.ledger.categories[chrome] == .distracting,"Visible checkbox must mark the chosen app")
+        precondition(!tracker.enabled && tracker.proProtectionSettings?.study.applications.contains(chrome) != true,"Classification never enables tracking or blocks apps")
+        let scope=state.proWorkspaceGeneration
+        precondition(!state.enableMarkedDistractionProtection(apps:[chrome],mode:.study,workspace:UUID()))
+        precondition(!state.enableMarkedDistractionProtection(apps:["com.example.Unmarked"],mode:.study,workspace:scope))
+        precondition(state.enableMarkedDistractionProtection(apps:[chrome],mode:.study,workspace:scope))
+        let settings=tracker.proProtectionSettings!
+        precondition(settings.study.enabled && settings.study.applications.contains(chrome) && !settings.study.isStrict && settings.timerMode == .study && !tracker.enabled)
+        try await Task.sleep(for:.milliseconds(350))
+        host.layoutSubtreeIfNeeded()
+        try capture("distractions-after.png")
+        tracker.setCategory(.unknown,for:chrome)
+        window.orderOut(nil)
+        print("PASS native distraction row, explicit classification, account-gated protection without tracking or strict activation")
     }
 
     static func render(_ state:AppState,_ output:URL) async throws {
@@ -143,7 +179,7 @@ import SwiftUI
             host.cacheDisplay(in:host.bounds,to:image)
             try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("review-"+(dark ? "dark":"light")+".png"))
             if dark {
-                PlanNavigationTests.click(window,at:NSPoint(x:904,y:329))
+                PlanNavigationTests.click(window,at:NSPoint(x:904,y:127))
                 try await Task.sleep(for:.milliseconds(500))
                 precondition(state.day.history.contains{$0.item.id.hasPrefix("pro-reviewed-")},"Native log button must create a regular history entry")
                 host.layoutSubtreeIfNeeded()

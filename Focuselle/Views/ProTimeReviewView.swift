@@ -1,5 +1,6 @@
 
 import SwiftUI
+import AppKit
 
 private typealias TimeReviewState<T> = SwiftUI.State<T>
 
@@ -258,7 +259,11 @@ struct ProTimeReviewCard: View {
         let selected=chosen[row.id] ?? row.suggestedGoalID ?? ""
         return VStack(alignment:.leading,spacing:9) {
             HStack(spacing:8) {
-                Image(systemName:"app").font(.system(size:16)).foregroundStyle(palette.secondary)
+                if let url=ActivityView.applicationURL(row.id) {
+                    Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:22,height:22)
+                } else {
+                    Image(systemName:"app.dashed").font(.system(size:17)).foregroundStyle(palette.secondary).frame(width:22)
+                }
                 Text(friendlyName(row.id)).font(.system(size:14,weight:.semibold)).lineLimit(2)
                 Spacer(minLength:2)
                 Text(state.actualActivityTime(row.seconds)).font(.system(size:15,weight:.semibold)).monospacedDigit()
@@ -278,9 +283,13 @@ struct ProTimeReviewCard: View {
     }
 
     private func goalChoice(_ row:ProTimeReview.Group,selected:String)->some View {
-        ProChoiceMenu(title:t("Выбрать цель","Select goal"),selection:Binding(
-            get:{selected},set:{chosen[row.id]=$0}),
-            options:state.goals.map{($0.id,$0.title)},palette:palette)
+        HStack(spacing:6) {
+            Text(t("Цель","Goal")).font(.caption).foregroundStyle(palette.secondary)
+            ProChoiceMenu(title:t("Выбрать цель","Select goal"),selection:Binding(
+                get:{selected},set:{chosen[row.id]=$0}),
+                options:state.goals.map{($0.id,$0.title)},palette:palette,
+                searchPlaceholder:state.goals.count>8 ? t("Найти цель","Search goals"):nil)
+        }
     }
 
     private func logButton(_ row:ProTimeReview.Group,goalID:String,review:ProTimeReview,scope:UUID)->some View {

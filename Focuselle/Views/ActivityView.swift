@@ -26,11 +26,11 @@ struct ActivityView: View {
         let total = summary.applications.values.reduce(0, +)
         let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
+            recordingCard
             if state.hasPro {
                 ProTimeReviewCard(state:state,tracker:tracker,palette:palette)
                 ProAttentionCard(state:state,tracker:tracker,palette:palette,range:range)
             }
-            recordingCard
             FocusProtectionCard(state:state,tracker:tracker,palette:palette)
             if !recorded && tracker.enabled {
                 WorkspaceEmptyState(title: state.text("emptyAppsTitle"),
@@ -81,25 +81,36 @@ struct ActivityView: View {
     }
     private var recordingCard: some View {
         card {
-            VStack(alignment: .leading, spacing: 14) {
-                recordingTitle
-                Text(state.text("activityAlwaysDetail"))
-                    .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if tracker.error { Text(state.text("activityStorageError")).font(.callout).foregroundStyle(.red) }
-                if !tracker.enabled && !tracker.error {
-                    Button(state.text("activityAccept")) { consentOpen = true }
-                        .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: true))
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(alignment:.top,spacing:12) {
+                    recordingTitle
+                    Spacer(minLength:4)
+                    if tracker.enabled {
+                        Button(state.language=="ru" ? "Приостановить":"Pause") { tracker.pause() }
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+                            .disabled(tracker.strictProfileRunning)
+                    } else if !tracker.error {
+                        Button(state.language=="ru" ? "Включить учёт":"Enable tracking") { consentOpen=true }
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:32,compact:true))
+                    }
                 }
+                Text(state.language=="ru" ? "Учитывает активные приложения. Отвлечения и ограничения настраиваются отдельно.":
+                     "Records active apps. Distractions and restrictions are configured separately.")
+                    .font(.system(size:13)).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                if tracker.error {Text(state.text("activityStorageError")).font(.callout).foregroundStyle(palette.error)}
+                if tracker.strictProfileRunning {Text(state.language=="ru" ? "Строгая защита активна. Поставь фокус на паузу, чтобы изменить учёт.":"Strict protection is active. Pause focus to change tracking.").font(.caption).foregroundStyle(palette.secondary)}
+                Divider()
+                DistractionSetupButton(state:state,tracker:tracker,palette:palette)
             }
         }
     }
     private var recordingTitle: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(state.text("activityRecordingTitle")).font(.system(size: 18, weight: .semibold, design: .rounded))
-            HStack(spacing: 8) {
-                Circle().fill(tracker.enabled ? palette.accent : Color.secondary.opacity(0.5)).frame(width: 6, height: 6)
-                Text(state.text("activityStatus_" + tracker.status)).font(.system(size: 12)).foregroundStyle(.secondary)
-            }.fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(state.language=="ru" ? "Учёт приложений":"App tracking").font(.system(size:18,weight:.semibold))
+            HStack(spacing:6) {
+                Circle().fill(tracker.enabled ? palette.accent : Color.secondary.opacity(0.5)).frame(width:6,height:6)
+                Text(state.text("activityStatus_" + tracker.status)).font(.caption).foregroundStyle(palette.secondary)
+            }
         }
     }
     private func weeklyBreakdown(_ entries: [ActivityWeek.Entry]) -> some View {
@@ -361,7 +372,7 @@ struct ActivityView: View {
         guard let url = applicationURL(id) else { return id }
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
-    private static func applicationURL(_ id: String) -> URL? {
+    static func applicationURL(_ id: String) -> URL? {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }
         // Launch Services can be unavailable to a preview process. Verify any file fallback by ID.
         let component = String(id.split(separator: ".").last ?? "")
@@ -812,5 +823,255 @@ struct AppRestrictionEditor: View {
                 start = Calendar.current.date(bySettingHour: (window?.startMinute ?? 540) / 60, minute: (window?.startMinute ?? 540) % 60, second: 0, of: Date())!
                 end = Calendar.current.date(bySettingHour: (window?.endMinute ?? 1080) / 60, minute: (window?.endMinute ?? 1080) % 60, second: 0, of: Date())!
             }
+    }
+}
+
+/// One discoverable entry point on both Focus and Progress. Classification
+/// is always available; paid blocking stays an explicit, separate action.
+struct DistractionSetupButton: View {
+    @ObservedObject var state:AppState
+    @ObservedObject var tracker:ActivityTracker
+    let palette:FocusPalette
+    @ActivityViewState private var showing=false
+    private var count:Int {tracker.ledger.categories.filter{$0.value == .distracting && !tracker.ledger.excluded.contains($0.key)}.count}
+    private func t(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
+    var body:some View {
+        Button {showing=true} label:{
+            HStack(spacing:11) {
+                Image(systemName:"scope").font(.system(size:18,weight:.medium))
+                    .frame(width:33,height:33).background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                VStack(alignment:.leading,spacing:3) {
+                    Text(t("Настроить отвлечения","Configure distractions")).font(.system(size:14,weight:.medium))
+                    Text(count>0 ? t("Отмечено приложений: ","Apps marked: ")+String(count):t("Выбрать отвлекающие приложения","Choose distracting apps"))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                Spacer(minLength:4)
+                Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4).contentShape(Rectangle())
+        }.buttonStyle(WorkspaceRowStyle(palette:palette))
+         .accessibilityIdentifier("activity.distractions.open")
+         .sheet(isPresented:$showing) {
+             DistractionSetupSheet(state:state,tracker:tracker,palette:palette)
+         }
+    }
+}
+
+struct DistractionSetupSheet:View {
+    @ObservedObject var state:AppState
+    @ObservedObject var tracker:ActivityTracker
+    let palette:FocusPalette
+    /// Only deterministic fixture names in isolated test previews.
+    var fixtureApps:[String]? = nil
+    @Environment(\.dismiss) private var dismiss
+    @ActivityViewState private var search=""
+    @ActivityViewState private var known:[String]=[]
+    @ActivityViewState private var names:[String:String]=[:]
+    @ActivityViewState private var selecting=false
+    @ActivityViewState private var selectingOwner:UUID?
+    @ActivityViewState private var chosenMode:ProProtectionMode = .work
+    @ActivityViewState private var notice=""
+    @ActivityViewState private var blockConfirm=false
+    @ActivityViewState private var trackingConsent=false
+    @ActivityViewState private var pendingProtection:ProtectionChoice?
+    private struct ProtectionChoice {
+        let workspace:UUID
+        let mode:ProProtectionMode
+        let apps:Set<String>
+    }
+    private func t(_ ru:String,_ en:String)->String {state.language=="ru" ? ru:en}
+    private var marked:Set<String> {
+        Set(tracker.ledger.categories.filter{$0.value == .distracting}.keys.filter(eligible))
+    }
+    private func eligible(_ id:String)->Bool {
+        ProProtectionPolicy.bundleIdentifier(id) != nil &&
+        !ActivityTracker.protectedAppIDs.contains(where:{$0.caseInsensitiveCompare(id) == .orderedSame}) &&
+        !tracker.ledger.excluded.contains(id)
+    }
+    private func title(_ id:String)->String {
+        let name=names[id] ?? ActivityView.name(id)
+        return name==id ? (id.split(separator:".").last.map(String.init) ?? id):name
+    }
+    private func sorted(_ ids:Set<String>)->[String] {
+        ids.filter{search.isEmpty || title($0).localizedCaseInsensitiveContains(search)}
+            .sorted{title($0).localizedStandardCompare(title($1)) == .orderedAscending}
+    }
+    private var available:[String] {sorted(Set(known).subtracting(marked))}
+    private var chosenProfile:ProProtectionProfile? {tracker.proProtectionSettings?[chosenMode]}
+    private var newApps:Set<String>{marked.subtracting(chosenProfile?.applications ?? [])}
+    private var canConfigure:Bool {
+        state.hasPro && tracker.proProtectionEntitled && !tracker.strictProfileRunning &&
+        !state.hasOpenInterval && state.day.active == nil && chosenProfile != nil &&
+        !marked.isEmpty && (chosenProfile?.applications.union(marked).count ?? 51)<=50
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Text(t("Отвлекающие приложения","Distracting apps")).font(.system(size:23,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {dismiss()} label:{Image(systemName:"xmark").font(.system(size:13,weight:.medium)).frame(width:30,height:30)}
+                    .buttonStyle(.plain).accessibilityLabel(t("Закрыть","Close"))
+            }
+            Text(t("Отметь то, что отвлекает именно тебя. Эти приложения будут отдельно видны в статистике. Сама отметка не блокирует приложение.",
+                   "Mark apps that distract you. They will be separated in your reports. Marking alone does not block an app."))
+                .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:8) {
+                Image(systemName:"magnifyingglass").foregroundStyle(palette.secondary)
+                TextField(t("Найти приложение","Search apps"),text:$search).textFieldStyle(.plain)
+                if !search.isEmpty {Button {search=""} label:{Image(systemName:"xmark.circle.fill").foregroundStyle(palette.secondary)}.buttonStyle(.plain)}
+            }.padding(10).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:10) {
+                    let chosen=sorted(marked)
+                    if !chosen.isEmpty {
+                        Text(t("Отмечено · ","Marked · ")+String(chosen.count)).font(.caption.weight(.semibold)).foregroundStyle(palette.secondary)
+                        ForEach(chosen,id:\.self) {id in row(id,selected:true).id("marked-"+id)}
+                    }
+                    if !available.isEmpty {
+                        Text(t("Другие приложения","Other apps")).font(.caption.weight(.semibold)).foregroundStyle(palette.secondary)
+                        ForEach(available,id:\.self) {id in row(id,selected:false).id("available-"+id)}
+                    }
+                    if chosen.isEmpty && available.isEmpty {
+                        Text(search.isEmpty ? t("Нет приложений в списке. Выбери приложение на Mac.","No apps in the list. Choose an app on your Mac.") : t("Ничего не найдено.","No apps found."))
+                            .font(.callout).foregroundStyle(palette.secondary)
+                    }
+                    Button {
+                        selectingOwner=state.proWorkspaceGeneration;selecting=true
+                    } label:{Label(t("Выбрать другое приложение…","Choose another app…"),systemImage:"folder")}
+                        .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:32,compact:true))
+                }.padding(.vertical,3)
+            }.frame(minHeight:160,maxHeight:240).scrollBounceBehavior(.basedOnSize)
+            if state.hasPro && tracker.proProtectionEntitled {
+                Divider()
+                HStack {Text(t("Блокировка во время фокуса","Block during focus")).font(.headline);ProBadge(palette:palette)}
+                Text(t("Выбери профиль для таймера. Отмеченные приложения добавятся к существующим правилам; на перерыве не блокируются.",
+                       "Choose a timer profile. Marked apps are added to existing rules; breaks are not blocked."))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                ProSegments(title:t("Профиль","Profile"),selection:$chosenMode,options:ProProtectionMode.allCases.map{($0,modeTitle($0))},palette:palette)
+                if !tracker.enabled {
+                    HStack(alignment:.center,spacing:10) {
+                        Text(t("Защита заработает после включения учёта.","Protection requires app tracking.")).font(.caption).foregroundStyle(palette.secondary)
+                        Spacer(minLength:0)
+                        Button(t("Включить учёт","Enable tracking")){trackingConsent=true}
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                            .disabled(tracker.error)
+                    }
+                }
+                if state.hasOpenInterval || state.day.active != nil {Text(t("Заверши текущий таймер или занятие, чтобы изменить защиту следующего фокуса.","Finish the current timer or activity to change protection for the next focus.")).font(.caption).foregroundStyle(palette.secondary)}
+                let already=chosenProfile?.enabled==true && newApps.isEmpty && tracker.proProtectionSettings?.timerMode==chosenMode
+                Button(already ? t("Защита настроена","Protection configured"):
+                       (tracker.enabled ? t("Включить защиту профиля","Enable profile protection"):t("Сохранить правила защиты","Save protection rules"))) {
+                        pendingProtection = .init(workspace:state.proWorkspaceGeneration,mode:chosenMode,apps:marked)
+                        blockConfirm=true
+                    }
+                    .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34))
+                    .disabled(!canConfigure || already)
+                    .accessibilityIdentifier("activity.distractions.protect")
+                Button(t("Изменить или удалить правила защиты","Edit or remove protection rules")) {
+                    let owner=state.proWorkspaceGeneration
+                    dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(180))
+                        guard state.hasPro,state.proWorkspaceGeneration==owner else{return}
+                        if state.proSheet != .protect {state.openPro(.protect)}
+                    }
+                }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+            }
+            if !notice.isEmpty {Text(notice).font(.caption).foregroundStyle(palette.secondary)}
+            HStack {
+                Text(t("Изменения сохраняются на этом Mac.","Changes are saved on this Mac.")).font(.caption).foregroundStyle(palette.secondary)
+                Spacer()
+                Button(t("Готово","Done")){dismiss()}.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:34,compact:true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width:510).background(palette.background).foregroundStyle(palette.ink)
+         .task {
+             chosenMode=tracker.proProtectionSettings?.timerMode ?? .work
+             let observed=Set(tracker.ledger.days.values.flatMap{$0.applications.keys}).union(tracker.ledger.categories.keys)
+             let running=fixtureApps ?? NSWorkspace.shared.runningApplications.filter{$0.activationPolicy == .regular}.compactMap(\.bundleIdentifier)
+             let folders=[URL(fileURLWithPath:"/Applications"),URL(fileURLWithPath:"/System/Applications"),
+                          FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+             // Only top-level app bundle identifiers, no documents or contents.
+             let installed:[String]=fixtureApps == nil ? folders.flatMap { folder in
+                 ((try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:[.skipsHiddenFiles])) ?? [])
+                    .filter{$0.pathExtension.lowercased()=="app"}.compactMap{Bundle(url:$0)?.bundleIdentifier}
+             }: []
+             known=observed.union(running).union(installed).filter(eligible).sorted()
+             names=Dictionary(uniqueKeysWithValues:known.map{($0,ActivityView.name($0))})
+         }
+         .onChange(of:state.proWorkspaceGeneration){_,_ in dismiss()}
+         .fileImporter(isPresented:$selecting,allowedContentTypes:[.applicationBundle]){result in
+             guard selectingOwner==state.proWorkspaceGeneration,case .success(let url)=result else{return}
+             let scope=url.startAccessingSecurityScopedResource()
+             defer{if scope{url.stopAccessingSecurityScopedResource()}}
+             if let id=Bundle(url:url)?.bundleIdentifier,eligible(id) {
+                 if !known.contains(id){known.append(id);names[id]=ActivityView.name(id)}
+                 tracker.setCategory(.distracting,for:id);search="";notice=""
+             } else {notice=t("Это приложение нельзя выбрать: системное или исключено из учёта.","This app cannot be selected: protected or excluded from tracking.")}
+         }
+         .sheet(isPresented:$trackingConsent) {ActivityConsentPrompt(state:state,tracker:tracker)}
+         .confirmationDialog(t("Сохранить правила следующего фокуса?","Save rules for the next focus?"),isPresented:$blockConfirm,titleVisibility:.visible) {
+             Button(t("Сохранить правила","Save rules")) {enableProtection()}
+             Button(t("Отмена","Cancel"),role:.cancel){pendingProtection=nil}
+         } message:{Text(t("Отмеченные приложения будут блокироваться только во время фокуса в выбранном профиле. Действующие правила сохранятся.",
+                         "Marked apps will be blocked only during focus in the selected profile. Existing rules remain."))}
+         .accessibilityIdentifier("activity.distractions.sheet")
+    }
+    private func modeTitle(_ mode:ProProtectionMode)->String {
+        switch mode {case .work:return t("Работа","Work");case .study:return t("Учёба","Study");case .rest:return t("Отдых","Rest")}
+    }
+    private func row(_ id:String,selected:Bool)->some View {
+        Button {
+            guard eligible(id) else{return}
+            withAnimation(.focuselle(0.15)) {tracker.setCategory(selected ? .unknown:.distracting,for:id)}
+        } label:{
+            HStack(spacing:10) {
+                if let url=ActivityView.applicationURL(id) {Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:24,height:24)}
+                else {Image(systemName:"app").frame(width:24,height:24).foregroundStyle(palette.secondary)}
+                Text(title(id)).font(.system(size:14,weight:.medium)).lineLimit(1)
+                Spacer()
+                ZStack {
+                    Circle().strokeBorder(selected ? palette.accent:palette.secondary,lineWidth:1.3)
+                    if selected {
+                        Circle().fill(palette.accent)
+                        Image(systemName:"checkmark").font(.system(size:10,weight:.bold)).foregroundStyle(palette.buttonInk)
+                    }
+                }.frame(width:18,height:18).id(selected)
+            }.padding(.vertical,5).padding(.horizontal,8).frame(minHeight:34).contentShape(Rectangle())
+        }.buttonStyle(WorkspaceRowStyle(palette:palette))
+         .accessibilityAddTraits(selected ? .isSelected:[])
+         .accessibilityIdentifier("activity.distractions.app."+id)
+    }
+    private func enableProtection() {
+        guard let choice=pendingProtection else{return}
+        pendingProtection=nil
+        let saved=state.enableMarkedDistractionProtection(apps:choice.apps,mode:choice.mode,workspace:choice.workspace)
+        notice=saved ? (tracker.enabled ? t("Правила сохранены. Защита действует при запуске фокуса с этим профилем.","Rules saved. Protection applies when focus starts with this profile.") :
+            t("Правила сохранены. Включи учёт, чтобы защита заработала.","Rules saved. Enable tracking for protection to work.")):
+            t("Данные изменились. Проверь аккаунт, список приложений и завершение фокуса.","Data changed. Check your account, app list, and whether focus has ended.")
+    }
+}
+
+/// Revalidate the confirmation against the current account and current local
+/// labels. Never enable tracking, clear rules or enable strict mode implicitly.
+@MainActor extension AppState {
+    @discardableResult
+    func enableMarkedDistractionProtection(apps:Set<String>,mode:ProProtectionMode,workspace:UUID)->Bool {
+        let tracker=activity
+        guard hasPro,workspace==proWorkspaceGeneration,!hasOpenInterval,day.active==nil,
+              tracker.proProtectionEntitled,!tracker.strictProfileRunning,
+              let settings=tracker.proProtectionSettings,!apps.isEmpty else{return false}
+        let current=Set(tracker.ledger.categories.filter{$0.value == .distracting}.keys.filter{ id in
+            ProProtectionPolicy.bundleIdentifier(id) != nil &&
+            !ActivityTracker.protectedAppIDs.contains(where:{protected in protected.caseInsensitiveCompare(id) == .orderedSame}) &&
+            !tracker.ledger.excluded.contains(id)
+        })
+        guard apps==current,settings[mode].applications.union(apps).count<=50 else{return false}
+        return tracker.updateProProtection(accountID:settings.accountID){value in
+            var profile=value[mode]
+            profile.applications.formUnion(apps)
+            profile.enabled=true
+            value[mode]=profile
+            value.timerMode=mode
+        }
     }
 }

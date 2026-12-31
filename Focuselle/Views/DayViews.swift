@@ -1978,6 +1978,7 @@ struct ActivityPlannerView: View {
         _calendarMode=DayState(initialValue:initialMode ?? (state.proSheet?.belongsToCalendar == true ? .day : wide ? .week:.day))
     }
     @DayState private var transfer: CalendarTransfer?
+    @DayState private var markerMenuID:String?
     var body: some View {
         Group {
             if transfer == .copy && state.hasPro {
@@ -2124,12 +2125,26 @@ struct ActivityPlannerView: View {
                             if let date = LocalDay.date(marker.day) {
                                 let name = state.title(marker.item)
                                 let prefix = dates.count == 1 ? "" : date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))+" · "
-                                Button { state.plannerDate = date; calendarMode = .day } label: {
+                                Button {markerMenuID=marker.id} label: {
                                     Text(prefix+name).lineLimit(1).font(.callout.weight(.medium))
                                         .padding(.horizontal,10).padding(.vertical,5)
                                         .background(palette.selected,in:Capsule())
                                 }.buttonStyle(.plain)
                                     .help(prefix+name)
+                                    .popover(isPresented:Binding(get:{markerMenuID==marker.id},set:{if !$0 && markerMenuID==marker.id{markerMenuID=nil}})) {
+                                        VStack(alignment:.leading,spacing:9) {
+                                            Text(name).font(.headline)
+                                            Text(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide))+" · "+(state.language=="ru" ? "Весь день":"All day"))
+                                                .font(.caption).foregroundStyle(palette.secondary)
+                                            Text(state.language=="ru" ? "Не входит в учёт времени.":"Does not count toward tracked time.").font(.caption).foregroundStyle(palette.secondary)
+                                            Button(state.language=="ru" ? "Открыть день":"Open day") {
+                                                markerMenuID=nil;state.plannerDate=date;calendarMode = .day
+                                            }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                                            Button(state.text("desktopPlannerRemove"),role:.destructive) {
+                                                markerMenuID=nil;removalWorkspace=state.proWorkspaceGeneration;pendingRemoval=marker
+                                            }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                                        }.padding(14).frame(width:225,alignment:.leading).background(palette.panel)
+                                    }
                                     .contextMenu {
                                         Button(state.text("desktopPlannerRemove"),role:.destructive) {
                                             removalWorkspace=state.proWorkspaceGeneration
@@ -2175,14 +2190,16 @@ struct ActivityPlannerView: View {
                 Spacer(minLength:0)
                 if state.hasPro && !agenda.plans.isEmpty {
                     Button { transfer = .copy } label: {
-                        Image(systemName:"doc.on.doc").frame(width:18,height:18)
+                        if wide {Label(state.language=="ru" ? "Повторить день":"Repeat day",systemImage:"doc.on.doc").fixedSize()}
+                        else {Image(systemName:"doc.on.doc").frame(width:18,height:18)}
                     }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
                         .help(state.language == "ru" ? "Скопировать день" : "Copy day")
                         .accessibilityLabel(state.language == "ru" ? "Скопировать день" : "Copy day")
                         .accessibilityIdentifier("calendar.copy")
                 }
                 Button { transfer = .ics } label: {
-                    Image(systemName:"square.and.arrow.down").frame(width:18,height:18)
+                    if wide {Label(state.language=="ru" ? "Импорт":"Import",systemImage:"square.and.arrow.down").fixedSize()}
+                    else {Image(systemName:"square.and.arrow.down").frame(width:18,height:18)}
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
                     .help(state.language == "ru" ? "Импорт календаря .ics" : "Import .ics calendar")
                     .accessibilityLabel(state.language == "ru" ? "Импорт календаря" : "Import calendar")
@@ -2837,8 +2854,23 @@ struct PlanLogEditor: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.text("desktopMVPActualMinutes")).font(.system(size: 13, weight: .medium))
-                TextField(state.text("desktopMVPActualMinutes"), text: $minutes, prompt: Text(item.map { String($0.minutes) } ?? ""))
-                    .textFieldStyle(.roundedBorder).focused($inputFocused)
+                TextField(state.language=="ru" ? "Введите минуты":"Enter minutes",text:$minutes)
+                    .proField(palette).focused($inputFocused)
+                    .onChange(of:minutes){old,value in
+                        if value.count>4 || !value.allSatisfy({$0.isASCII && $0.isNumber}) {minutes=old}
+                        failed=false
+                    }
+                HStack(spacing:6) {
+                    ForEach([15,30,45,60],id:\.self) {amount in
+                        Button(String(amount)){minutes=String(amount);failed=false}
+                            .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                    }
+                }
+                if let plan {
+                    Button(state.language=="ru" ? "Как в плане: "+state.minutes(plan.item.minutes):"As planned: "+state.minutes(plan.item.minutes)){
+                        minutes=String(plan.item.minutes);failed=false
+                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                }
             }
             Text(state.text(plan == nil ? "offPlanLogDetail" : "desktopMVPLogDetail"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -2850,14 +2882,14 @@ struct PlanLogEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button(state.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(state.text("cancel")) { dismiss() }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34)).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(state.text("saveItem")) {
                     guard openedWorkspace==state.proWorkspaceGeneration,recordable,let value,let item else {failed=true;return}
                     let saved = plan.map { state.recordPlannedActivity($0, minutes: value) }
                         ?? state.recordUnplannedActivity(item, minutes: value, entryID: entryID)
                     if saved { dismiss() } else { failed = true }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true,minimumHeight:34)).keyboardShortcut(.defaultAction)
                     .disabled(!valid || item == nil || !recordable || state.dayError || openedWorkspace != state.proWorkspaceGeneration)
             }
         }.padding(20).frame(minWidth: 300, idealWidth: 400, maxWidth: 400).tint(palette.accent)
@@ -2869,17 +2901,10 @@ struct PlanLogEditor: View {
     private var activityPicker: some View {
         let items = state.pastimes.sorted { state.title($0).localizedStandardCompare(state.title($1)) == .orderedAscending }
         let recent = Array(state.day.recentActivities(items, now: .now).prefix(5))
-        return Picker(state.text("desktopPlannerActivity"), selection: $selectedID) {
-            Text(state.text("desktopPlannerSelect")).tag("")
-            if !recent.isEmpty {
-                Section(state.text("desktopActivityRecent")) {
-                    ForEach(recent) { item in Text(state.title(item)).tag(item.id) }
-                }
-            }
-            Section(state.text("allActivities")) {
-                ForEach(items.filter { !recent.contains($0) }) { item in Text(state.title(item)).tag(item.id) }
-            }
-        }.labelsHidden().controlSize(.large).lineLimit(1)
+        let ordered=recent+items.filter{!recent.contains($0)}
+        return ProChoiceMenu(title:state.text("desktopPlannerSelect"),selection:$selectedID,
+            options:ordered.map{($0.id,state.title($0))},palette:palette,
+            searchPlaceholder:state.language=="ru" ? "Найти занятие":"Find activity")
     }
 }
 
