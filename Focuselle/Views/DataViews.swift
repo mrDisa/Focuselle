@@ -3,12 +3,6 @@ import Charts
 
 struct StorageStatusView: View {
     @ObservedObject var state: AppState
-    @ObservedObject private var account: AccountController
-
-    init(state: AppState) {
-        self.state=state
-        self.account=state.account
-    }
     var body: some View {
         if let error = state.storageError {
             VStack(alignment: .leading, spacing: 8) {
@@ -28,20 +22,6 @@ struct StorageStatusView: View {
         } else if state.restoredSession && state.screen == .focus {
             Label(state.text("restoredSession"), systemImage: "pause.circle")
                 .font(.callout).foregroundStyle(.secondary)
-         } else if account.session != nil && !state.accountSyncEnabled && (state.screen == .home || state.screen == .planner) {
-            HStack(alignment:.center,spacing:10) {
-                Image(systemName:"icloud.slash").foregroundStyle(.secondary).accessibilityHidden(true)
-                VStack(alignment:.leading,spacing:3) {
-                    Text(state.text("profileSyncOff")).font(.callout.weight(.medium))
-                    Text(state.text("accountPrivacy")).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal:false,vertical:true)
-                }
-                Spacer(minLength:4)
-                Button(state.text("profileSyncTitle")) {state.openAccountProfile()}
-                    .buttonStyle(.borderless)
-            }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
-                .accessibilityIdentifier("workspace.localOnly")
         }
     }
 }
