@@ -289,8 +289,9 @@ private final class ProReviewRejectNetwork: URLProtocol {
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("focus.png"))
     state.screen = .activity
     state.progressSection = .apps
+    state.selectReportPeriod(.sevenDays)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("apps.png"),click:CGPoint(x:640,y:490))
     state.selectReportPeriod(.today)
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("apps.png"),click:CGPoint(x:300,y:470))
     await captureProReview(TodaySummaryView(state:state,palette:dark,now:.now,agenda:DayAgenda(state.day,date:.now,now:.now)).padding(18).background(dark.background),size:CGSize(width:510,height:500),to:output.appendingPathComponent("today-summary.png"))
     state.visualStyle = .midnight
     state.screen = .activity
@@ -302,8 +303,8 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.progressSection = .activities
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-activities.png"))
     state.progressSection = .apps
-    state.selectReportPeriod(.today)
-    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:940),to:output.appendingPathComponent("midnight-apps.png"))
+    state.selectReportPeriod(.sevenDays)
+    await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("midnight-apps.png"))
     if isProReview {
         state.progressSection = .analysis
         state.selectReportPeriod(.sevenDays)

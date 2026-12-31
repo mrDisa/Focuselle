@@ -12,7 +12,16 @@ import SwiftUI
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite); try? FileManager.default.removeItem(at:temp) }
         defaults.set(false,forKey:"soundEnabled")
-        let tracker = ActivityTracker(defaults:defaults, url:temp.appendingPathComponent("tracking.json"),
+        let trackingURL=temp.appendingPathComponent("tracking.json")
+        var activity=ActivityLedger()
+        let cal=Calendar.current
+        for offset in [0,1,2,4,6] {
+            let date=cal.date(byAdding:.day,value:-offset,to:.now)!
+            activity.days[LocalDay.string(date)]=ActivityDay(applications:["com.apple.TextEdit":1800+Double(offset*300),"com.google.Chrome":600],idle:200,unknown:0,switches:4)
+        }
+        activity.categories=["com.apple.TextEdit":.helpful,"com.google.Chrome":.distracting]
+        try JSONEncoder().encode(activity).write(to:trackingURL)
+        let tracker = ActivityTracker(defaults:defaults, url:trackingURL,
             source:{ ActivitySample(date:Date(), uptime:1,status:"active",bundleID:nil) },
             systemEvents:false, categoryType:{ _ in nil })
         let project = SupabaseAuthMock.project
@@ -84,6 +93,17 @@ import SwiftUI
         precondition(state.day.history.count == book.history.count)
         precondition(state.proAttentionInsight(range:week)?.distractingSeconds==420)
         print("PASS completed-week native review with historical goal snapshots and observed distractions")
+        // The same native Review entry point used by the app. A representative
+        // snapshot in each subsection plus selection, compact/theme coverage.
+        state.selectReportPeriod(.sevenDays)
+        for (section,scenario) in [(ProgressSection.goals,"goal-detail"),(.focus,"focus-detail"),(.apps,"app-detail")] {
+            state.progressSection=section
+            try await render(state,output,scenario)
+        }
+        precondition(reviewTimeCeiling(0)==600)
+        precondition(reviewTimeCeiling(44*60)==60*60)
+        precondition(reviewTimeCeiling(121*60)==180*60)
+        print("PASS goals, focus and apps native review rendering")
         PlanMock.status = .free
         await state.refreshProEntitlement(force:true)
         precondition(!state.hasPro)
@@ -99,8 +119,9 @@ import SwiftUI
     static func render(_ state:AppState,_ folder:URL,_ scenario:String) async throws {
         for dark in [false,true] {
             let theme = dark ? "dark" : "light"
-            let width:CGFloat = scenario == "completed-week" ? (dark ? 390:980) : (dark ? 390 : 620)
-            let height:CGFloat = scenario == "completed-week" ? (dark ? 1000:1100) : 710
+            let detailed=scenario.hasSuffix("-detail")
+            let width:CGFloat = scenario == "completed-week" || detailed ? (dark ? 390:980) : (dark ? 390 : 620)
+            let height:CGFloat = scenario == "completed-week" || detailed ? (dark ? 1000:1100) : 710
             let window = NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:width,height:height),styleMask:[.borderless],backing:.buffered,defer:false)
             window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
             let palette = FocusPalette(phase:.focus,dark:dark)
@@ -123,7 +144,7 @@ import SwiftUI
                 print("PASS native weekly chart selection")
             }
             if scenario == "week" || scenario == "free-week" {
-                PlanNavigationTests.click(window,at:NSPoint(x:width/2,y:scenario=="week" ? (dark ? 425:420) : (dark ? 455:488)))
+                PlanNavigationTests.click(window,at:NSPoint(x:width*0.58,y:height-300))
                 try await Task.sleep(for:.milliseconds(350))
                 let detail = folder.appendingPathComponent(scenario+"-selected-"+theme+".png")
                 try capture(view,detail)

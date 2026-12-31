@@ -16,6 +16,8 @@ struct ActivityView: View {
     @ActivityViewState<LimitTarget?> private var limitTarget = nil
     @ActivityViewState<Int> private var limitMinutes = 30
     @ActivityViewState private var selectedCategory:ActivityCategory?
+    @ActivityViewState private var selectedAppDay:Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct LimitTarget: Identifiable { let id: String }
     private enum DataAction { case export, delete }
     private var palette: FocusPalette { FocusPalette(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
@@ -27,12 +29,12 @@ struct ActivityView: View {
         let total = summary.applications.values.reduce(0, +)
         let recorded = week.entries.contains { $0.day != nil }
         return VStack(alignment: .leading, spacing: 22) {
-            recordingCard
             if recorded {
                 summaryCard(summary,total:total)
                 if range.count>1 {weeklyBreakdown(week.entries)}
-                if week.entries.contains(where:{$0.day==nil}) {Text(state.text("rangeActivityCoverage")).font(.caption).foregroundStyle(palette.secondary)}
             }
+            recordingCard
+            if recorded {appsCard(summary,total:total)}
             if state.hasPro {
                 ProTimeReviewCard(state:state,tracker:tracker,palette:palette)
                 ProAttentionCard(state:state,tracker:tracker,palette:palette,range:range)
@@ -49,7 +51,6 @@ struct ActivityView: View {
                 }
             }
             AppRestrictionsView(state: state, tracker: tracker)
-            if recorded {appsCard(summary,total:total)}
             notificationEntry
             HStack {
                 Label(state.text("activityLocalCaption"), systemImage: "lock")
@@ -61,8 +62,8 @@ struct ActivityView: View {
         }
         .foregroundStyle(palette.ink)
         .controlSize(.regular)
-        .onChange(of:state.reportRange){_,_ in selectedCategory=nil}
-        .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil}
+        .onChange(of:state.reportRange){_,_ in selectedCategory=nil;selectedAppDay=nil}
+        .onChange(of:state.proWorkspaceGeneration){_,_ in selectedCategory=nil;selectedAppDay=nil}
         .focuselleSheet(item: $limitTarget) { target in AppRestrictionEditor(state: state, tracker: tracker, bundleID: target.id) { limitTarget = nil } }
         .focuselleSheet(isPresented: $consentOpen,confirmOnBackdrop:false) { ActivityConsentPrompt(state: state, tracker: tracker) }
         .focuselleSheet(isPresented: $settingsOpen,confirmOnBackdrop:false) { notificationSheet }
@@ -117,31 +118,102 @@ struct ActivityView: View {
         }
     }
     private func weeklyBreakdown(_ entries: [ActivityWeek.Entry]) -> some View {
-        let maximum = entries.map(\.active).max() ?? 0
+        let scale = reviewTimeCeiling(entries.map(\.active).max() ?? 0)
+        let selected = entries.first { $0.date == selectedAppDay }
+        let categories=ActivityCategory.allCases.filter { category in
+            entries.contains { entry in entry.day.map{categoryTotal(category,in:$0)>0} ?? false }
+        }
+        let chartHeight:CGFloat=126
         return card {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(state.text("activityByDay")).font(.headline)
-                ForEach(entries) { entry in
-                    Button {
-                        state.selectReportRange(start: entry.date, end: entry.date)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(entry.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated)))
-                                .frame(minWidth: 58, alignment: .leading)
-                            GeometryReader { geometry in
-                                Capsule().fill(palette.border).overlay(alignment: .leading) {
-                                    Capsule().fill(palette.accent)
-                                        .frame(width: geometry.size.width * entry.active / max(1, maximum))
+            VStack(alignment:.leading,spacing:12) {
+                HStack {
+                    Text(state.text("activityByDay")).font(.headline)
+                    Spacer(minLength:0)
+                    Text((state.language=="ru" ? "Дней с учётом: ":"Recorded days: ")+"\(entries.filter{$0.day != nil}.count)/\(entries.count)")
+                        .font(.caption).lineLimit(1).minimumScaleFactor(0.8).monospacedDigit().foregroundStyle(palette.secondary)
+                }
+                HStack(alignment:.top,spacing:10) {
+                    VStack(alignment:.trailing,spacing:0) {
+                        Text(time(scale));Spacer(minLength:0);Text(time(scale/2));Spacer(minLength:0);Text("0")
+                    }.font(.system(size:10)).monospacedDigit().foregroundStyle(palette.secondary).frame(height:chartHeight)
+                    ZStack(alignment:.top) {
+                        ReviewChartGrid(palette:palette,height:chartHeight)
+                        if entries.count>7 {
+                            ScrollView(.horizontal,showsIndicators:false) {
+                                LazyHStack(alignment:.bottom,spacing:4) {
+                                    ForEach(entries) { entry in
+                                        dailyAppBar(entry,scale:scale,height:chartHeight,categories:categories,dense:true).frame(width:36)
+                                    }
                                 }
-                            }.frame(height: 4).accessibilityHidden(true)
-                            Text(entry.day == nil ? state.text("activityMissingDay") : time(entry.active))
-                                .monospacedDigit()
-                            Image(systemName: "chevron.right").font(.caption2)
-                        }.font(.callout).frame(minHeight: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                            }.frame(height:chartHeight+24).defaultScrollAnchor(.trailing)
+                        } else {
+                            HStack(alignment:.bottom,spacing:6) {
+                                ForEach(entries) { entry in
+                                    dailyAppBar(entry,scale:scale,height:chartHeight,categories:categories,dense:false)
+                                }
+                            }
+                        }
+                    }
+                }
+                if let selected {
+                    HStack(alignment:.center,spacing:10) {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(selected.date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated)))
+                                .font(.callout.weight(.medium))
+                            Text(selected.day == nil ? state.text("activityMissingDay") : time(selected.active))
+                                .font(.system(size:22,weight:.semibold)).monospacedDigit()
+                        }
+                        Spacer(minLength:4)
+                        Button(state.language=="ru" ? "За день":"Day details") {
+                            state.selectReportRange(start:selected.date,end:selected.date)
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                        Button { selectedAppDay=nil } label:{Image(systemName:"xmark").frame(width:24,height:24)}
+                            .buttonStyle(WorkspaceRowStyle(palette:palette))
+                            .accessibilityLabel(state.language=="ru" ? "Снять выбор":"Clear selection")
+                    }.padding(12).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
+                    .accessibilityIdentifier("progress.apps.dayDetail")
+                }
+                if entries.contains(where:{$0.day==nil}) {
+                    ReviewChartLegend(palette:palette,label:state.text("activityMissingDay"),strength:0,outlined:true)
                 }
             }
         }
+    }
+
+    private func dailyAppBar(_ entry:ActivityWeek.Entry,scale:Double,height:CGFloat,categories:[ActivityCategory],dense:Bool)->some View {
+        let caption=entry.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))+" · "+(entry.day == nil ? state.text("activityMissingDay"):time(entry.active))
+        return Button {
+            withAnimation(reduceMotion ? nil:.focuselle(0.15)) {selectedAppDay=selectedAppDay==entry.date ? nil:entry.date}
+        } label:{
+            VStack(spacing:6) {
+                GeometryReader { geo in
+                    let width=min(30,max(12,geo.size.width*0.65))
+                    Group {
+                        if let day=entry.day {
+                            if entry.active>0 {
+                                VStack(spacing:0) {
+                                    ForEach(categories.reversed(),id:\.self) { category in
+                                        let seconds=categoryTotal(category,in:day)
+                                        if seconds>0 {
+                                            Rectangle().fill(categoryInk(category)).frame(height:height*seconds/scale)
+                                        }
+                                    }
+                                }.clipShape(RoundedRectangle(cornerRadius:5))
+                            } else {Capsule().fill(palette.chartInk.opacity(0.35)).frame(height:2)}
+                        } else {
+                            RoundedRectangle(cornerRadius:3).strokeBorder(palette.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[2,2]))
+                                .frame(height:8)
+                        }
+                    }.frame(width:width).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+                }.frame(height:height)
+                Text(dense ? entry.date.formatted(.dateTime.locale(state.locale).day()):entry.date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
+                    .font(.caption).lineLimit(1).foregroundStyle(selectedAppDay==entry.date ? palette.ink:palette.secondary)
+            }.frame(maxWidth:.infinity)
+                .background(selectedAppDay==entry.date ? palette.selected:.clear,in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(caption).accessibilityLabel(caption)
+            .accessibilityAddTraits(selectedAppDay==entry.date ? .isSelected:[])
+            .accessibilityIdentifier("progress.apps.day."+LocalDay.string(entry.date))
     }
 
     private func summaryCard(_ day: ActivityDay, total: Double) -> some View {
@@ -153,7 +225,7 @@ struct ActivityView: View {
                     Image(systemName:"info.circle").foregroundStyle(palette.secondary)
                         .help(state.language=="ru" ? "Оценка по активному окну; паузы, простой и пропуски не входят." : "Frontmost window estimate; pauses, idle time and gaps are excluded.")
                 }
-                Text(Self.duration(total)).font(.system(size:36,weight:.semibold)).monospacedDigit()
+                Text(state.actualActivityTime(total)).font(.system(size:32,weight:.semibold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
                 let categories=ActivityCategory.allCases.filter{categoryTotal($0,in:day)>0}
                 if total>0 && !categories.isEmpty {
@@ -204,10 +276,12 @@ struct ActivityView: View {
                 Button {selectedCategory=nil} label:{Image(systemName:"xmark").frame(width:24,height:24)}
                     .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.language=="ru" ? "Все приложения":"All apps")
             }
-            ForEach(Array(apps.prefix(6)),id:\.key){row in
-                HStack {Text(Self.name(row.key)).lineLimit(1);Spacer();Text(time(row.value)).monospacedDigit()}.font(.caption)
+            HStack {
+                Text(time(apps.reduce(0){$0+$1.value})).font(.system(size:20,weight:.semibold)).monospacedDigit()
+                Spacer()
+                Text(state.language=="ru" ? "Приложений: \(apps.count)":"Apps: \(apps.count)").font(.caption).foregroundStyle(palette.secondary)
             }
-            if apps.count>6 {Text(state.language=="ru" ? "+ ещё \(apps.count-6) в списке ниже":"+ \(apps.count-6) more below").font(.caption).foregroundStyle(palette.secondary)}
+
         }.padding(10).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
          .accessibilityIdentifier("progress.apps.categoryDetail")
     }
@@ -217,13 +291,18 @@ struct ActivityView: View {
         if day.unknown > 0 { Text(state.text("activityUnknown") + " · " + time(day.unknown)) }
     }
     private func appsCard(_ day: ActivityDay, total: Double) -> some View {
-        let rows = day.applications.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        let allRows = day.applications.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        let rows = allRows.filter{selectedCategory == nil || tracker.category(for:$0.key)==selectedCategory}
         return card {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text(state.text("activityAppsTitle")).font(.system(size: 18, weight: .semibold, design: .rounded))
                     Spacer()
-                    Text("\(rows.count)").font(.system(size: 12)).foregroundStyle(.secondary)
+                    if let category=selectedCategory {
+                        Button {selectCategory(category)} label:{
+                            Label(state.text(category.textKey),systemImage:"xmark").font(.caption)
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:26,compact:true))
+                    } else {Text("\(rows.count)").font(.system(size:12)).foregroundStyle(palette.secondary)}
                 }
                 if rows.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
@@ -233,7 +312,6 @@ struct ActivityView: View {
                             .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.padding(.vertical, 14)
                 } else {
-                    Text(state.text("activityCategoryHint")).font(.system(size: 12)).foregroundStyle(.secondary)
                     ForEach(rows, id: \.key) { row in
                         appRow(row, total: total)
                         if row.key != rows.last?.key { Divider().overlay(palette.border) }
@@ -250,7 +328,11 @@ struct ActivityView: View {
                 } else { Image(systemName: "app").font(.system(size: 26)).frame(width: 32) }
                 Text(Self.name(row.key)).font(.system(size: 15, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(time(row.value)).font(.system(size: 14, weight: .medium)).monospacedDigit().lineLimit(1)
+                VStack(alignment:.trailing,spacing:3) {
+                    Text(time(row.value)).font(.system(size:14,weight:.semibold)).monospacedDigit().lineLimit(1)
+                    if total>0 {Text((row.value/total).formatted(.percent.precision(.fractionLength(0)).locale(state.locale)))
+                        .font(.caption).monospacedDigit().foregroundStyle(palette.secondary)}
+                }
                 Menu {
                     Button(state.text(tracker.ledger.reminderSettings.muted.contains(row.key) ? "activityUnmuteApp" : "activityMuteApp")) {
                         tracker.updateReminders {
@@ -297,9 +379,9 @@ struct ActivityView: View {
             }.buttonStyle(.plain).padding(.leading, 44).disabled(tracker.error)
             GeometryReader { geometry in
                 Capsule().fill(palette.border).overlay(alignment: .leading) {
-                    Capsule().fill(palette.accent.opacity(0.7)).frame(width: geometry.size.width * row.value / max(1, total))
+                    Capsule().fill(categoryInk(tracker.category(for:row.key))).frame(width: geometry.size.width * row.value / max(1, total))
                 }
-            }.frame(height: 4).padding(.leading, 44)
+            }.frame(height: 7).padding(.leading, 44)
         }.padding(.vertical, 3)
     }
     private var notificationEntry: some View {

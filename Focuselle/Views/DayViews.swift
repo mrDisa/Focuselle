@@ -4473,31 +4473,47 @@ struct DayHistory: View {
                 if groups.count > 1 {
                     categoryBreakdown(groups, total: total, palette: palette, selected: selected)
                 }
-                ForEach(visible) { entry in
-                    HStack(spacing: 12) {
-                        ActivityIcon(item: entry.item, palette: palette)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(state.title(entry.item)).font(.system(size: 14))
-                            let date = entry.loggedMinutes == nil
-                                ? entry.start.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).hour().minute())
-                                : entry.start.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
-                            let source = state.text(entry.planID == nil ? "desktopHistorySpontaneous" : "desktopHistoryPlanned")
-                            Text(date + " · " + source + (entry.loggedMinutes == nil ? "" : " · " + state.text("desktopGoalTimeManual")))
-                                .font(.system(size: 12)).foregroundStyle(palette.secondary)
-                            if let goal = state.goals.first(where: { $0.id == entry.goalID }) {
-                                Text(goal.title).font(.system(size: 12)).foregroundStyle(palette.secondary)
+                let groupsByDay=Dictionary(grouping:visible){LocalDay.string($0.start,timeZone:range.calendar.timeZone)}
+                ForEach(groupsByDay.keys.sorted(by:>),id:\.self) { key in
+                    if let entries=groupsByDay[key],let first=entries.first {
+                        VStack(alignment:.leading,spacing:10) {
+                            HStack {
+                                Text(first.start.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated)))
+                                    .font(.callout.weight(.semibold))
+                                Spacer(minLength:4)
+                                Text(state.actualActivityTime(entries.reduce(0){$0+$1.duration}))
+                                    .font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(palette.secondary)
                             }
-                        }
-                        Spacer(minLength: 4)
-                        Text(state.actualActivityTime(entry.duration))
-                            .font(.system(size: 13)).monospacedDigit().foregroundStyle(palette.secondary).fixedSize()
-                    }.padding(.vertical, 4)
+                            Divider().overlay(palette.border)
+                            ForEach(entries) { entry in
+                                HStack(spacing:10) {
+                                    ActivityIcon(item: entry.item, palette: palette)
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(state.title(entry.item)).font(.system(size:14,weight:.medium))
+                                            .fixedSize(horizontal:false,vertical:true)
+                                        let date = entry.loggedMinutes == nil
+                                            ? entry.start.formatted(.dateTime.locale(state.locale).hour().minute())
+                                            : state.text("desktopGoalTimeManual")
+                                        let source=state.text(entry.planID == nil ? "desktopHistorySpontaneous":"desktopHistoryPlanned")
+                                        Text(date+" · "+source).font(.caption).foregroundStyle(palette.secondary)
+                                        if let goal=state.goals.first(where:{$0.id==entry.goalID}) {
+                                            Label(goal.title,systemImage:"target").font(.caption).foregroundStyle(palette.secondary)
+                                        }
+                                    }
+                                    Spacer(minLength:4)
+                                    Text(state.actualActivityTime(entry.duration)).font(.system(size:14,weight:.medium)).monospacedDigit().fixedSize()
+                                }.padding(.vertical,3)
+                                if entry.id != entries.last?.id {Divider().overlay(palette.border)}
+                            }
+                        }.padding(14).workspacePanel(palette,radius:14)
+                    }
                 }
             }
         }
         .focuselleSheet(isPresented: $loggingUnplanned,width:400,height:460,confirmOnBackdrop:false) { PlanLogEditor(state: state, plan: nil) }
         .onChange(of: range.start) { _, _ in category = nil }
         .onChange(of: range.end) { _, _ in category = nil }
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in category = nil }
     }
 
     private func originMetric(_ key:String,count:Int,seconds:Double,palette:FocusPalette,strong:Bool)->some View {

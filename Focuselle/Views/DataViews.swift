@@ -418,9 +418,17 @@ struct StatisticsView: View {
                         focusMetric(total,activeDays:insights.activeDays,days:range.count)
                         completionRing(completed:insights.completedCount,total:insights.sessions.filter{!$0.isManual}.count)
                     }
-                }.padding(16).workspacePanel(palette,radius:18)
+                }.padding(16).frame(maxWidth:.infinity,alignment:.leading).workspacePanel(palette,radius:18)
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(state.text("focusByDay")).font(.system(size: 17, weight: .semibold))
+                    HStack {
+                        Text(state.text("focusByDay")).font(.system(size: 17, weight: .semibold))
+                        Spacer(minLength: 0)
+                        Text(state.text("minutes")).font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    HStack(spacing:14) {
+                        ReviewChartLegend(palette:palette,label:state.text("completedSessions"),strength:0.94)
+                        ReviewChartLegend(palette:palette,label:state.text("interruptedSessions"),strength:0.30)
+                    }
                     Chart(insights.days) { day in
                         BarMark(x: .value("Day", day.date, unit: .day), y: .value(state.text("minutes"), day.completedSeconds / 60))
                             .foregroundStyle(by: .value("Status", state.text("completedSessions")))
@@ -434,16 +442,21 @@ struct StatisticsView: View {
                                 .lineStyle(StrokeStyle(lineWidth:1,dash:[3,3]))
                         }
                     }
-                    .chartForegroundStyleScale([state.text("completedSessions"): palette.accent,
-                                                state.text("interruptedSessions"): palette.accent.opacity(0.30)])
+                    .chartForegroundStyleScale([state.text("completedSessions"): palette.chartInk,
+                                                state.text("interruptedSessions"): palette.chartInk.opacity(0.30)])
                     .chartXAxis {
                         AxisMarks(values: .stride(by: .day, count: range.count <= 7 ? 1 : max(1, range.count / 6))) {
-                            AxisValueLabel(format: .dateTime.locale(state.locale).day().month(.abbreviated))
+                            if range.count<=7 {AxisValueLabel(format:.dateTime.locale(state.locale).weekday(.abbreviated))}
+                            else {AxisValueLabel(format:.dateTime.locale(state.locale).day().month(.abbreviated))}
                         }
                     }
-                    .chartYAxis { AxisMarks(position: .leading) }
-                    .chartYScale(domain: 0...max(10, (insights.days.map(\.totalSeconds).max() ?? 0) / 60 * 1.15))
-                    .frame(height: 200)
+                    .chartLegend(.hidden)
+                    .chartYAxis { AxisMarks(position: .leading) { _ in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(palette.border)
+                        AxisValueLabel().foregroundStyle(palette.secondary)
+                    } }
+                    .chartYScale(domain: 0...reviewTimeCeiling(insights.days.map(\.totalSeconds).max() ?? 0)/60)
+                    .frame(height: 180)
                     .chartOverlay { proxy in
                         GeometryReader { geo in
                             Rectangle().fill(.clear).contentShape(Rectangle())
@@ -460,8 +473,13 @@ struct StatisticsView: View {
                         HStack(spacing:8) {
                             VStack(alignment:.leading,spacing:4) {
                                 Text(chosen.date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated))).font(.callout.weight(.medium))
-                                Text(state.actualActivityTime(chosen.completedSeconds)+" · "+state.text("completedSessions")+"  /  "+state.actualActivityTime(chosen.interruptedSeconds)+" · "+state.text("interruptedSessions"))
-                                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                                Text(state.actualActivityTime(chosen.totalSeconds))
+                                    .font(.system(size:24,weight:.semibold)).monospacedDigit()
+                                HStack(spacing:12) {
+                                    Label(state.actualActivityTime(chosen.completedSeconds),systemImage:"checkmark.circle")
+                                    Label(state.actualActivityTime(chosen.interruptedSeconds),systemImage:"pause.circle")
+                                }.font(.caption).foregroundStyle(palette.secondary)
+                                .accessibilityLabel(state.text("completedSessions")+" "+state.actualActivityTime(chosen.completedSeconds)+" · "+state.text("interruptedSessions")+" "+state.actualActivityTime(chosen.interruptedSeconds))
                             }
                             Spacer(minLength:4)
                             Button {selectedFocusDate=nil} label:{Image(systemName:"xmark").frame(width:24,height:24)}
@@ -483,16 +501,20 @@ struct StatisticsView: View {
                                 HStack {
                                     Text(task.title ?? state.text("workspaceFreeFocus")).lineLimit(1)
                                     Spacer()
-                                    Text(duration(task.seconds)).monospacedDigit().foregroundStyle(.secondary)
+                                    if detailed.totalSeconds > 0 {
+                                        Text((task.seconds/detailed.totalSeconds).formatted(.percent.precision(.fractionLength(0)).locale(state.locale)))
+                                            .foregroundStyle(palette.secondary).monospacedDigit()
+                                    }
+                                    Text(duration(task.seconds)).monospacedDigit().fontWeight(.medium)
                                 }.font(.system(size: 12))
                                 GeometryReader { geometry in
                                     Capsule().fill(palette.accent.opacity(0.08))
-                                    Capsule().fill(palette.accent.opacity(0.7))
+                                    Capsule().fill(palette.chartInk.opacity(0.86))
                                         .frame(width: geometry.size.width * (detailed.totalSeconds > 0 ? min(1,task.seconds / detailed.totalSeconds) : 0))
-                                }.frame(height: 5)
+                                }.frame(height: 8)
                             }
                         }
-                    }.padding(20).background(palette.surface, in: RoundedRectangle(cornerRadius: palette.radius(20)))
+                    }.padding(20).workspacePanel(palette,radius:20)
                 }
                 if chosen != nil && detailed.sessions.isEmpty {
                     Text(state.language=="ru" ? "В этот день фокус-сессий нет":"No focus sessions on this day")
@@ -548,23 +570,40 @@ struct StatisticsView: View {
 struct SessionHistoryView: View {
     @ObservedObject var state: AppState
     let sessions: [FocusSession]
+    @Environment(\.colorScheme) private var scheme
+    private var palette: FocusPalette {FocusPalette(phase:.focus,dark:scheme == .dark,style:state.visualStyle)}
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 20) {
-            Text(state.text("sessionHistory")).font(.title2)
-            if sessions.isEmpty { Text(state.text("noSessions")).foregroundStyle(.secondary) }
-            ForEach(sessions) { session in
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(session.taskTitle ?? session.goalTitle ?? state.text("workspaceFreeFocus")).font(.headline)
-                    Text(session.startedAt.formatted(.dateTime.locale(state.locale).day().month(.abbreviated).hour().minute()))
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Text(state.text(session.isManual ? "taskTimeManual" : (session.status == "completed" ? "completed" : "interrupted")))
-                        Spacer()
-                        Text(String(format: "%.1f", session.focusSeconds / 60) + " " + state.text("minutes"))
-                            .monospacedDigit()
-                    }.font(.callout).foregroundStyle(.secondary)
+        let grouped=Dictionary(grouping:sessions,by:\.localDay)
+        VStack(alignment:.leading,spacing:14) {
+            Text(state.text("sessionHistory")).font(.system(size:18,weight:.semibold))
+            if sessions.isEmpty { Text(state.text("noSessions")).foregroundStyle(palette.secondary) }
+            ForEach(grouped.keys.sorted(by:>),id:\.self) { key in
+                if let rows=grouped[key],let first=rows.first {
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack {
+                            Text((LocalDay.date(key) ?? first.startedAt).formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated)))
+                                .font(.callout.weight(.semibold))
+                            Spacer(minLength:4)
+                            Text(state.actualActivityTime(rows.reduce(0){$0+$1.focusSeconds}))
+                                .font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(palette.secondary)
+                        }
+                        Divider().overlay(palette.border)
+                        ForEach(rows) {session in
+                            HStack(spacing:10) {
+                                Image(systemName:session.isManual ? "pencil.circle":session.status=="completed" ? "checkmark.circle":"pause.circle")
+                                    .font(.system(size:20,weight:.regular)).foregroundStyle(palette.secondary).frame(width:26)
+                                VStack(alignment:.leading,spacing:4) {
+                                    Text(session.taskTitle ?? session.goalTitle ?? state.text("workspaceFreeFocus")).font(.system(size:14,weight:.medium))
+                                    Text(session.startedAt.formatted(.dateTime.locale(state.locale).hour().minute())+" · "+state.text(session.isManual ? "taskTimeManual":session.status=="completed" ? "completed":"interrupted"))
+                                        .font(.caption).foregroundStyle(palette.secondary)
+                                }
+                                Spacer(minLength:4)
+                                Text(state.actualActivityTime(session.focusSeconds)).font(.callout.weight(.medium)).monospacedDigit().fixedSize()
+                            }.padding(.vertical,4)
+                            if session.id != rows.last?.id {Divider().overlay(palette.border)}
+                        }
+                    }.padding(14).workspacePanel(palette,radius:14)
                 }
-                Divider()
             }
         }
     }
@@ -632,7 +671,7 @@ struct GoalsView: View {
     private func goalRow(_ goal: PersonalGoal, now: Date) -> some View {
         let progress = GoalProgress(goal: goal, tasks: state.tasks, sessions: state.goalProgressSessions, activity: state.goalActivity, now: now, reporting: state.reportRange)
         let saved = summary?.byGoal[goal.id] ?? []
-        let week = state.reportPeriod == .sevenDays ? summary?.week(for: goal.id) : nil
+        let week = state.reportRange.count == 7 ? summary?.week(for: goal.id) : nil
         let historical = !saved.isEmpty && state.reportPeriod != .today
         let actual = historical ? saved.reduce(0) { $0 + $1.seconds } : progress.seconds
         let savedDay = historical && state.reportRange.count == 1 ? saved.first : nil
@@ -669,7 +708,7 @@ struct GoalsView: View {
                 Label(names,systemImage:"link").font(.caption).foregroundStyle(palette.secondary)
                     .lineLimit(2).help(state.text("desktopPlannerLinkedActivities")+" · "+names)
             }
-            if progress.manualGoalSeconds > 0 {
+            if !historical && progress.manualGoalSeconds > 0 {
                 Label(state.text("desktopGoalTimeManual") + " · " + state.actualActivityTime(progress.manualGoalSeconds), systemImage: "pencil")
                     .font(.system(size: 13)).foregroundStyle(palette.secondary)
             }
@@ -717,6 +756,47 @@ struct GoalsView: View {
     }
 }
 
+/// Consistent time chart vocabulary used across the native Review tabs.
+struct ReviewChartLegend: View {
+    let palette: FocusPalette
+    let label: String
+    let strength: Double
+    var outlined = false
+    var body: some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(outlined ? Color.clear : palette.chartInk.opacity(strength))
+                .overlay {
+                    if outlined {
+                        RoundedRectangle(cornerRadius: 3).strokeBorder(palette.secondary.opacity(0.65),
+                            style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    }
+                }.frame(width: 11, height: 9)
+            Text(label).font(.system(size: 12)).foregroundStyle(palette.secondary)
+        }
+    }
+}
+
+struct ReviewChartGrid: View {
+    let palette: FocusPalette
+    let height: CGFloat
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { index in
+                Rectangle().fill(palette.border).frame(height: 1)
+                if index < 2 { Spacer(minLength: 0) }
+            }
+        }.frame(height: height).accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
+/// Choose a readable upper time bound instead of scaling each day separately.
+func reviewTimeCeiling(_ seconds: Double) -> Double {
+    let minutes = max(1, seconds / 60)
+    let step = minutes <= 30 ? 10.0 : minutes <= 120 ? 30.0 : minutes <= 480 ? 60.0 : 120.0
+    return max(step, ceil(minutes / step) * step) * 60
+}
+
 /// The history is never backfilled. A missing day is a quiet outline,
 /// while a recorded zero is a baseline point and real plan/actual bars.
 private struct GoalWeekView: View {
@@ -726,100 +806,136 @@ private struct GoalWeekView: View {
     let fallbackActual:Double
     @PlannerState private var selected:Date?
     private func t(_ ru:String,_ en:String)->String{state.language=="ru" ? ru:en}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let chartHeight: CGFloat = 114
+    private var scale: Double { reviewTimeCeiling(week.peak) }
+
     var body:some View {
-        VStack(alignment:.leading,spacing:8) {
-            ViewThatFits(in:.horizontal) {
-                HStack(alignment:.center,spacing:20) {
-                    summary.frame(width:155,alignment:.leading)
-                    chart.frame(minWidth:220)
-                }
-                VStack(alignment:.leading,spacing:14) {
-                    summary
-                    chart
-                }
+        VStack(alignment:.leading,spacing:12) {
+            summary
+            HStack(spacing:14) {
+                ReviewChartLegend(palette:palette,label:t("План","Plan"),strength:0.28)
+                ReviewChartLegend(palette:palette,label:t("Факт","Actual"),strength:0.94)
+                Spacer(minLength:0)
+                Text(t("По дням","By day")).font(.caption).foregroundStyle(palette.secondary)
             }
+            chart
             if let picked=week.days.first(where:{$0.date==selected}) {
-                HStack(spacing:10) {
-                    Text(description(picked)).font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-                    Spacer(minLength:4)
-                    Button(t("За день","Day details")) {
-                        state.selectReportRange(start:picked.date,end:picked.date)
-                    }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
-                }.padding(9).background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
+                VStack(alignment:.leading,spacing:9) {
+                    HStack {
+                        Text(picked.date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated)))
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        Button(t("За день","Day details")) {
+                            state.selectReportRange(start:picked.date,end:picked.date)
+                        }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
+                        Button {withAnimation(reduceMotion ? nil : .focuselle(0.15)){selected=nil}} label:{
+                            Image(systemName:"xmark").frame(width:24,height:24)
+                        }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(t("Снять выбор","Clear selection"))
+                    }
+                    if let plan=picked.plan {
+                        HStack(alignment:.top,spacing:16) {
+                            value(t("План","Plan"),state.actualActivityTime(plan.targetSeconds))
+                            value(t("Факт","Actual"),state.actualActivityTime(plan.seconds))
+                            value(plan.seconds>=plan.targetSeconds ? t("Сверх плана","Over plan"):t("Осталось","Remaining"),
+                                  state.actualActivityTime(abs(plan.seconds-plan.targetSeconds)))
+                        }
+                    } else {Text(t("Нет сохранённого плана за этот день.","No saved plan for this day.")).font(.caption).foregroundStyle(palette.secondary)}
+                }.padding(12).background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
                 .accessibilityIdentifier("progress.goal.selectedDay")
             }
             if week.recorded<7 {
-                HStack(spacing:5) {
-                    RoundedRectangle(cornerRadius:2).strokeBorder(palette.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[2,2]))
-                        .frame(width:12,height:8)
-                    Text(t("Нет записи плана · ","No plan record · ")+String(7-week.recorded)+t(" дн."," d"))
+                HStack(spacing:6) {
+                    ReviewChartLegend(palette:palette,label:t("Нет записи плана","No plan record"),strength:0,outlined:true)
                     Spacer(minLength:0)
                     Text(String(week.recorded)+"/7").monospacedDigit()
                 }.font(.caption).foregroundStyle(palette.secondary)
             }
         }
+        .onChange(of:week.days.map(\.date)){_,_ in selected=nil}
         .accessibilityIdentifier("progress.goal.week.chart")
     }
+    private func value(_ label:String,_ time:String)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(label).font(.caption).foregroundStyle(palette.secondary)
+            Text(time).font(.system(size:17,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
     private var summary:some View {
-        VStack(alignment:.leading,spacing:8) {
+        Group {
             if week.target>0 {
-                Text((week.actual/week.target).formatted(.percent.precision(.fractionLength(0)).locale(state.locale)))
-                    .font(.system(size:30,weight:.semibold)).monospacedDigit()
-                Text(t("Факт к плану","Actual vs plan")).font(.caption).foregroundStyle(palette.secondary)
-                legend(t("План","Plan"),week.target,planned:true)
-                legend(t("Факт","Actual"),week.actual,planned:false)
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.center,spacing:18) {
+                        fraction
+                        Divider().frame(height:42)
+                        value(t("План","Plan"),state.actualActivityTime(week.target))
+                        value(t("Факт","Actual"),state.actualActivityTime(week.actual))
+                    }
+                    VStack(alignment:.leading,spacing:12) {
+                        fraction
+                        HStack(spacing:12) {
+                            value(t("План","Plan"),state.actualActivityTime(week.target))
+                            value(t("Факт","Actual"),state.actualActivityTime(week.actual))
+                        }
+                    }
+                }
             } else {
-                Text(state.actualActivityTime(max(week.actual,fallbackActual))).font(.system(size:27,weight:.semibold)).monospacedDigit()
-                Text(t("Учтено времени","Logged time")).font(.caption).foregroundStyle(palette.secondary)
+                value(t("Учтено времени","Logged time"),state.actualActivityTime(max(week.actual,fallbackActual)))
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
+    private var fraction:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(planPercent(week.actual/week.target))
+                .font(.system(size:32,weight:.semibold)).monospacedDigit()
+            Text(t("Факт к плану","Actual vs plan")).font(.caption).foregroundStyle(palette.secondary)
+        }.fixedSize()
+    }
     private var chart:some View {
-        ZStack(alignment:.top) {
-            VStack {
-                Rectangle().fill(palette.border.opacity(0.7)).frame(height:1)
-                Spacer()
-                Rectangle().fill(palette.border.opacity(0.65)).frame(height:1)
-                Spacer()
-                Rectangle().fill(palette.border.opacity(0.75)).frame(height:1)
-            }.frame(height:76)
-            HStack(alignment:.bottom,spacing:4) {
-                ForEach(week.days) {day in
-                    Button {withAnimation(.focuselle(0.15)){selected=selected==day.date ? nil:day.date}} label:{
-                    VStack(spacing:7) {
-                        HStack(alignment:.bottom,spacing:4) {
-                            if let plan=day.plan {
-                                bar(plan.targetSeconds,planned:true)
-                                bar(plan.seconds,planned:false)
-                            } else {
-                                RoundedRectangle(cornerRadius:3)
-                                    .strokeBorder(palette.secondary.opacity(0.5),style:StrokeStyle(lineWidth:1,dash:[2,2]))
-                                    .frame(width:22,height:7)
-                            }
-                        }.frame(height:76,alignment:.bottom)
-                        Text(day.date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
-                            .font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
-                    }.frame(maxWidth:.infinity)
-                    .background(selected==day.date ? palette.selected:.clear,in:RoundedRectangle(cornerRadius:6))
-                    .contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(description(day)).accessibilityLabel(description(day))
-                    .accessibilityAddTraits(selected==day.date ? .isSelected:[])
-                    .accessibilityIdentifier("progress.goal.day."+LocalDay.string(day.date))
+        HStack(alignment:.top,spacing:10) {
+            VStack(alignment:.trailing,spacing:0) {
+                Text(state.actualActivityTime(scale))
+                Spacer(minLength:0)
+                Text(state.actualActivityTime(scale/2))
+                Spacer(minLength:0)
+                Text("0")
+            }.font(.system(size:10)).monospacedDigit().foregroundStyle(palette.secondary)
+                .frame(height:chartHeight).fixedSize(horizontal:true,vertical:false).accessibilityHidden(true)
+            ZStack(alignment:.top) {
+                ReviewChartGrid(palette:palette,height:chartHeight)
+                HStack(alignment:.bottom,spacing:4) {
+                    ForEach(week.days) {day in
+                        Button {withAnimation(reduceMotion ? nil : .focuselle(0.15)){selected=selected==day.date ? nil:day.date}} label:{
+                            VStack(spacing:7) {
+                                GeometryReader { geo in
+                                    let w=min(17,max(7,(geo.size.width-10)/2))
+                                    HStack(alignment:.bottom,spacing:4) {
+                                        if let plan=day.plan {
+                                            bar(plan.targetSeconds,planned:true).frame(width:w)
+                                            bar(plan.seconds,planned:false).frame(width:w)
+                                        } else {
+                                            RoundedRectangle(cornerRadius:3)
+                                                .strokeBorder(palette.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[2,2]))
+                                                .frame(width:w*1.6,height:8)
+                                        }
+                                    }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+                                }.frame(height:chartHeight)
+                                Text(day.date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
+                                    .font(.caption).foregroundStyle(selected==day.date ? palette.ink:palette.secondary).lineLimit(1)
+                            }.frame(maxWidth:.infinity)
+                             .background(selected==day.date ? palette.selected:.clear,in:RoundedRectangle(cornerRadius:8))
+                             .contentShape(Rectangle())
+                        }.buttonStyle(.plain).help(description(day)).accessibilityLabel(description(day))
+                         .accessibilityAddTraits(selected==day.date ? .isSelected:[])
+                         .accessibilityIdentifier("progress.goal.day."+LocalDay.string(day.date))
+                    }
                 }
             }
         }
     }
-    private func legend(_ label:String,_ seconds:Double,planned:Bool)->some View {
-        HStack(spacing:6) {
-            RoundedRectangle(cornerRadius:2).fill(palette.chartInk.opacity(planned ? 0.30:0.92)).frame(width:9,height:9)
-            Text(label).foregroundStyle(palette.secondary)
-            Spacer(minLength:4)
-            Text(state.actualActivityTime(seconds)).fontWeight(.medium).monospacedDigit()
-        }.font(.caption)
-    }
     private func bar(_ seconds:Double,planned:Bool)->some View {
-        RoundedRectangle(cornerRadius:3).fill(palette.chartInk.opacity(planned ? 0.30:0.92))
-            .frame(width:11,height:seconds>0 ? max(4,76*seconds/week.peak):2)
+        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(planned ? 0.28:0.94))
+            .frame(height:seconds>0 ? max(3,chartHeight*seconds/scale):1)
     }
     private func description(_ day:GoalWeek.Day)->String {
         let date=day.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
@@ -845,22 +961,36 @@ private struct GoalActualMeter:View {
                 }
             }
             if let target,target>0 {
-                GeometryReader {proxy in
-                    let scale=max(1,target,actual)
-                    ZStack(alignment:.leading) {
-                        Capsule().fill(palette.elevated)
-                        Capsule().fill(palette.chartInk.opacity(0.85)).frame(width:proxy.size.width*actual/scale)
-                        Rectangle().fill(palette.secondary).frame(width:1,height:14)
-                            .offset(x:max(0,min(proxy.size.width-1,proxy.size.width*target/scale)))
-                    }
-                }.frame(height:14)
-                 .accessibilityLabel(t("Факт относительно плана","Actual versus plan"))
-                 .accessibilityValue((actual/target).formatted(.percent.precision(.fractionLength(0))))
+                let scale=max(1,target,actual)
+                VStack(spacing:7) {
+                    meterRow(t("План","Plan"),seconds:target,scale:scale,strength:0.28)
+                    meterRow(t("Факт","Actual"),seconds:actual,scale:scale,strength:0.94)
+                }
+                HStack {
+                    Text(planPercent(actual/target))
+                        .font(.callout.weight(.semibold)).monospacedDigit()
+                    Spacer()
+                    Text(t(actual>=target ? "Сверх плана":"Осталось",actual>=target ? "Over plan":"Remaining")+" · "+state.actualActivityTime(abs(target-actual)))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                .accessibilityLabel(t("Факт относительно плана","Actual versus plan"))
+                .accessibilityValue((actual/target).formatted(.percent.precision(.fractionLength(0))))
             } else {
                 Text(t("Нет плана за выбранный период","No plan for this period")).font(.caption).foregroundStyle(palette.secondary)
             }
         }
     }
+    private func meterRow(_ label:String,seconds:Double,scale:Double,strength:Double)->some View {
+        HStack(spacing:10) {
+            Text(label).font(.caption).foregroundStyle(palette.secondary).frame(width:42,alignment:.leading)
+            GeometryReader {proxy in
+                Capsule().fill(palette.elevated).overlay(alignment:.leading) {
+                    Capsule().fill(palette.chartInk.opacity(strength)).frame(width:proxy.size.width*max(0,seconds)/scale)
+                }
+            }.frame(height:10)
+        }
+    }
+
 }
 
 struct GoalTimeEditor: View {
@@ -1570,7 +1700,7 @@ private struct GoalPlanHistory: View {
                                     }
                                 }
                             }
-                        }.frame(width: max(bounds.size.width, 13 * 22))
+                        }.frame(width: max(bounds.size.width, 13 * 17))
                     }.defaultScrollAnchor(.trailing).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 }.frame(height: 168)
             }
@@ -1907,32 +2037,52 @@ private struct RecordedTimeCard: View {
             }
         } label:{
             VStack(spacing:6) {
-                RoundedRectangle(cornerRadius:4).fill(selectedDay == nil || selectedDay == day.day ? palette.chartInk : palette.chartSecondary)
-                    .frame(width:dense ? 12 : 24,height:day.actualMinutes>0 ? max(4,92*day.actualMinutes/peak):2)
-                    .opacity(day.actualMinutes>0 ? 1:0.24)
-                    .frame(height:92,alignment:.bottom)
+                GeometryReader {geo in
+                    let w=min(18,max(6,(geo.size.width-9)/2))
+                    HStack(alignment:.bottom,spacing:3) {
+                        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(0.27))
+                            .frame(width:w,height:day.plannedMinutes>0 ? max(3,104*day.plannedMinutes/peak):1)
+                        RoundedRectangle(cornerRadius:4).fill(palette.chartInk.opacity(selectedDay==nil || selectedDay==day.day ? 0.94:0.55))
+                            .frame(width:w,height:day.actualMinutes>0 ? max(3,104*day.actualMinutes/peak):1)
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+                }.frame(height:104)
                 Text(dense ? String(day.day.suffix(2)):dateLabel(day.day,weekday:true)).font(.caption).lineLimit(1)
-            }.padding(.vertical,6).frame(maxWidth:.infinity)
+                    .foregroundStyle(selectedDay==day.day ? palette.ink:palette.secondary)
+            }.padding(.vertical,4).frame(maxWidth:.infinity)
                 .background(selectedDay==day.day ? palette.selected:.clear,in:RoundedRectangle(cornerRadius:9))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel(dateLabel(day.day)+" · "+minutes(day.actualMinutes))
+            .help(dateLabel(day.day)+" · "+text("План ","Plan ")+minutes(day.plannedMinutes)+" · "+text("Факт ","Actual ")+minutes(day.actualMinutes))
+            .accessibilityLabel(dateLabel(day.day)+" · "+text("План ","Plan ")+minutes(day.plannedMinutes)+" · "+text("Факт ","Actual ")+minutes(day.actualMinutes))
             .accessibilityAddTraits(selectedDay==day.day ? .isSelected:[])
             .accessibilityIdentifier("progress.day."+day.day)
     }
 
     private func chart(_ report:ProAnalyticsReport) -> some View {
-        let peak=max(1,report.days.map(\.actualMinutes).max() ?? 0)
+        let peak=reviewTimeCeiling((report.days.map{max($0.actualMinutes,$0.plannedMinutes)}.max() ?? 0)*60)/60
         return VStack(alignment:.leading,spacing:8) {
-            if report.days.count>7 {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    LazyHStack(alignment:.bottom,spacing:3) {
-                        ForEach(report.days) { day in bar(day,peak:peak,dense:true).frame(width:30) }
+            HStack(spacing:14) {
+                ReviewChartLegend(palette:palette,label:text("План","Plan"),strength:0.27)
+                ReviewChartLegend(palette:palette,label:text("Факт (занятия и фокус)","Actual (activities + focus)"),strength:0.94)
+            }
+            HStack(alignment:.top,spacing:10) {
+                VStack(alignment:.trailing,spacing:0) {
+                    Text(minutes(peak));Spacer(minLength:0);Text(minutes(peak/2));Spacer(minLength:0);Text("0")
+                }.font(.system(size:10)).monospacedDigit().foregroundStyle(palette.secondary)
+                    .frame(height:104).padding(.top,4).accessibilityHidden(true)
+                ZStack(alignment:.top) {
+                    ReviewChartGrid(palette:palette,height:104).padding(.top,4)
+                    if report.days.count>7 {
+                        ScrollView(.horizontal,showsIndicators:false) {
+                            LazyHStack(alignment:.bottom,spacing:3) {
+                                ForEach(report.days) { day in bar(day,peak:peak,dense:true).frame(width:33) }
+                            }
+                        }.frame(height:132).defaultScrollAnchor(.trailing)
+                    } else {
+                        HStack(alignment:.bottom,spacing:5) {
+                            ForEach(report.days) { day in bar(day,peak:peak,dense:false) }
+                        }
                     }
-                }.frame(height:122).defaultScrollAnchor(.trailing)
-            } else {
-                HStack(alignment:.bottom,spacing:5) {
-                    ForEach(report.days) { day in bar(day,peak:peak,dense:false) }
                 }
             }
             if let day=report.days.first(where:{$0.day==selectedDay}) {
