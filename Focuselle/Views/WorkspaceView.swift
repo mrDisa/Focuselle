@@ -296,11 +296,11 @@ struct WorkspaceView: View {
                 Button(state.text("navigationMoveUp")) { railMove(screen, by: -1) }.disabled(index == 0)
                 Button(state.text("navigationMoveDown")) { railMove(screen, by: 1) }.disabled(index == state.navigationOrder.count - 1)
             }
-            .delayedIconLabel(state.text(screen.titleKey), palette: palette, shortcut: screen.shortcut, enabled: railDrag == nil)
+            .delayedIconLabel(state.text(screen.titleKey), palette: palette, shortcut: screen.shortcut(in: state.navigationOrder), enabled: railDrag == nil)
             .accessibilityIdentifier("focuselle-navigation-" + screen.rawValue)
             .accessibilityLabel(state.text(screen.titleKey))
             .accessibilityAddTraits(active ? .isSelected : [])
-            .accessibilityHint(screen.shortcut + " · " + state.text("navigationReorderHint"))
+            .accessibilityHint(screen.shortcut(in: state.navigationOrder) + " · " + state.text("navigationReorderHint"))
             .accessibilityAction(named: Text(state.text("navigationMoveUp"))) { railMove(screen, by: -1) }
             .accessibilityAction(named: Text(state.text("navigationMoveDown"))) { railMove(screen, by: 1) }
     }

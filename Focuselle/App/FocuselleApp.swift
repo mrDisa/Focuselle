@@ -100,13 +100,17 @@ struct FocuselleApp: App {
             }
             CommandMenu(state.text("navigation")) {
                 if state.canNavigateWorkspace {
-                    ForEach(state.navigationOrder) { screen in
+                    // The native menu keeps a stable command per slot even when
+                    // the rail is reordered. Resolve its destination at invocation.
+                    ForEach(state.navigationOrder.indices, id: \.self) { position in
+                        let screen = state.navigationOrder[position]
                         Button(state.text(screen.titleKey)) {
-                            if screen == .planner { state.openPlanner() }
-                            else { state.screen = screen }
+                            let destination = state.navigationOrder[position]
+                            if destination == .planner { state.openPlanner() }
+                            else { state.screen = destination }
                             revealMainWindow()
                         }
-                        .keyboardShortcut(KeyEquivalent(screen.shortcutKey), modifiers: .command)
+                        .keyboardShortcut(KeyEquivalent(screen.shortcutKey(in: state.navigationOrder)), modifiers: .command)
                     }
                     Button(state.text("desktopCatalogSearch")) { state.openPlanner(catalog: true); revealMainWindow() }
                         .keyboardShortcut("5", modifiers: .command)

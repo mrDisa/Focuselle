@@ -37,16 +37,16 @@ enum Screen: String, CaseIterable, Identifiable {
         let rows = max(-Double(order.count), min(Double(order.count), displacement / rowHeight))
         return max(0, min(order.count - 1, initial + Int(rows.rounded())))
     }
-    var shortcutKey: Character {
-        switch self {
-        case .home: "1"
-        case .planner: "2"
-        case .focus: "3"
-        case .activity: "4"
-        case .settings: ","
-        }
+    // Number shortcuts belong to the visible rail slots, not to screen identity.
+    // Settings is a separate, fixed command.
+    func shortcutKey(in order: [Screen]) -> Character {
+        if self == .settings { return "," }
+        let index = order.firstIndex(of: self) ?? Self.navigation.firstIndex(of: self)!
+        return Character(String(index + 1))
     }
-    var shortcut: String { "⌘" + String(shortcutKey) }
+    func shortcut(in order: [Screen]) -> String { "⌘" + String(shortcutKey(in: order)) }
+    var shortcutKey: Character { shortcutKey(in: Self.navigation) }
+    var shortcut: String { shortcut(in: Self.navigation) }
     var symbol: String {
         switch self { case .home: "sun.max"; case .planner: "calendar"; case .activity: "chart.bar"; case .focus: "timer"; case .settings: "slider.horizontal.3" }
     }

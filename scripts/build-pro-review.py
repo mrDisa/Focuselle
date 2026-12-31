@@ -351,6 +351,7 @@ private final class ProReviewRejectNetwork: URLProtocol {
     state.openAccountProfile()
     await captureProReview(WorkspaceView(state:state),size:CGSize(width:1020,height:1000),to:output.appendingPathComponent("profile-sync.png"))
     await checkNavigationRail(state,output:output,summaryDismissed:summaryDismissed,importDismissed:importDismissed)
+    await checkNavigationShortcuts(state,output:output)
     await checkHabitDialog(state,output:output)
     await checkRecordDialog(state,output:output)
     state.screen = .activity
@@ -426,6 +427,34 @@ private final class ProReviewRejectNetwork: URLProtocol {
     try? Data(verdict.utf8).write(to:output.appendingPathComponent("rail-modal-check.txt"))
     window.orderOut(nil)
     for (index,screen) in Screen.navigation.enumerated() { state.moveNavigation(screen,to:index) }
+}
+
+// Invoke the production NSMenu key equivalents in this isolated app only.
+// Verify both the default mapping and live reordering without relaunching.
+@MainActor private func checkNavigationShortcuts(_ state:AppState,output:URL) async {
+    var results:[String]=[]
+    let orders:[(String,[Screen])]=[
+        ("default",Screen.navigation),
+        ("reordered",[.focus,.activity,.home,.planner]),
+        ("restored",Screen.navigation)
+    ]
+    state.workspaceModal=nil
+    for (name,order) in orders {
+        for (index,screen) in order.enumerated() {state.moveNavigation(screen,to:index)}
+        try? await Task.sleep(for:.milliseconds(500))
+        for (position,expected) in order.enumerated() {
+            state.screen = expected == .home ? .focus : .home
+            let key=String(position+1)
+            let event=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.command],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:0,context:nil,
+                characters:key,charactersIgnoringModifiers:key,isARepeat:false,keyCode:[18,19,20,21][position])!
+            let handled=NSApp.mainMenu?.performKeyEquivalent(with:event) ?? false
+            try? await Task.sleep(for:.milliseconds(200))
+            let passed=handled && state.screen == expected
+            results.append("\\(passed ? "PASS" : "FAIL") \\(name) Cmd+\\(key) expected=\\(expected.rawValue) actual=\\(state.screen.rawValue) handled=\\(handled)")
+        }
+    }
+    try? Data(results.joined(separator:"\\n").utf8).write(to:output.appendingPathComponent("navigation-shortcuts-check.txt"))
 }
 
 @MainActor private func checkHabitDialog(_ state:AppState,output:URL) async {

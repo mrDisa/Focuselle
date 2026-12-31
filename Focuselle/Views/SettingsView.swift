@@ -157,8 +157,8 @@ struct SettingsView: View {
 
     private var shortcuts: some View {
         SettingsSection(palette: palette) {
-            ForEach(Screen.allCases) { screen in
-                shortcut(state.text(screen.titleKey), screen.shortcut)
+            ForEach(state.navigationOrder + [.settings]) { screen in
+                shortcut(state.text(screen.titleKey), screen.shortcut(in: state.navigationOrder))
                 Divider()
             }
             shortcut(state.text("desktopPlannerAdd"), "⌘N")

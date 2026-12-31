@@ -21,7 +21,18 @@ struct AppearanceTests {
         try testWelcome(bundle: bundle, temporary: temporary)
         let state = AppState(defaults: defaults, storageURL: temporary.appendingPathComponent("test.sqlite"), resourceBundle: bundle)
         precondition(Screen.navigation == [.home, .planner, .activity, .focus])
-        precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘4", "⌘3"])
+        precondition(Screen.navigation.map(\.shortcut) == ["⌘1", "⌘2", "⌘3", "⌘4"])
+        // All 24 permutations: the shortcut always corresponds to the rail slot.
+        for first in Screen.navigation {
+            for second in Screen.navigation where second != first {
+                for third in Screen.navigation where third != first && third != second {
+                    let fourth = Screen.navigation.first { ![first, second, third].contains($0) }!
+                    let order = [first, second, third, fourth]
+                    precondition(order.map { $0.shortcut(in: order) } == ["⌘1", "⌘2", "⌘3", "⌘4"])
+                    precondition(Screen.settings.shortcut(in: order) == "⌘,")
+                }
+            }
+        }
         precondition(Screen.navigationOrder(nil) == [.home,.planner,.activity,.focus])
         precondition(Screen.navigationOrder(["home","planner","focus","activity"]) == [.home,.planner,.focus,.activity])
         precondition(Screen.navigationOrder(["activity","focus","activity","settings","unknown"]) == [.activity,.focus,.home,.planner])
@@ -33,6 +44,10 @@ struct AppearanceTests {
         state.moveNavigation(.settings,to:0)
         precondition(state.navigationOrder == [.activity,.home,.planner,.focus])
         precondition(defaults.stringArray(forKey:"navigationOrder.v1")==["activity","home","planner","focus"])
+        precondition(Screen.activity.shortcut(in: state.navigationOrder) == "⌘1")
+        precondition(Screen.home.shortcut(in: state.navigationOrder) == "⌘2")
+        precondition(Screen.planner.shortcut(in: state.navigationOrder) == "⌘3")
+        precondition(Screen.focus.shortcut(in: state.navigationOrder) == "⌘4")
 
         precondition(Screen.settings.shortcut == "⌘,")
         state.openPlanner(catalog: true)
@@ -222,6 +237,7 @@ struct AppearanceTests {
         precondition(reopened.day.window == 360)
         precondition(reopened.visualStyle == .midnight && reopened.timerFace == .minimal, "Retain Midnight and independent timer face")
         precondition(reopened.navigationOrder == [.activity,.home,.planner,.focus], "Keep the reordered rail after relaunch")
+        precondition(reopened.navigationOrder.map { $0.shortcut(in: reopened.navigationOrder) } == ["⌘1", "⌘2", "⌘3", "⌘4"])
 
         precondition(matches(FocusPalette(phase: .focus, dark: true, style: .midnight).background, 0x010409))
         state.saveCustomPreset(work: 42, rest: 7)
