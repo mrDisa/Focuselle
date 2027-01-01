@@ -40,6 +40,10 @@ import SwiftUI
         state.language = "ru"
         state.screen = .home
         state.soundEnabled = false
+        if CommandLine.arguments.contains("--morning") {
+            try await morning(state, output: output)
+            return
+        }
         let now = Date()
         let today = LocalDay.string(now)
         let calendar = Calendar.current
@@ -156,5 +160,77 @@ import SwiftUI
                 }
             }
         }
+    }
+
+    static func morning(_ state: AppState, output: URL) async throws {
+        precondition(!state.hasPro && !state.hasOpenInterval)
+        state.visualStyle = .focuselle
+        state.day.activityPlans = []
+        state.day.habitIDs = []
+        state.day.own = []
+        state.day.dayEndMinutes = 23 * 60
+        let now = Date()
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let start = parts.hour! * 60 + parts.minute!
+        let name = "Разобрать конспект"
+        let goal = PersonalGoal(title: "Подготовиться к экзамену")
+        let study = Pastime(id: "study", category: "work", minutes: 30, energy: 1, resource: "none", name: name)
+        let plans = [45, 90, 150, 210].map {
+            ActivityPlan(item: study, day: LocalDay.string(now), startMinute: start + $0)
+        }
+        for width: CGFloat in [980, 340] {
+            for dark in [false, true] {
+                state.language = (dark == (width == 340)) ? "ru" : "en"
+                state.theme = dark ? .dark : .light
+                state.screen = .planner
+                let height: CGFloat = 800
+                let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: width, height: height),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                let host = NSHostingView(rootView: WorkspaceView(state: state)
+                    .environment(\.colorScheme, dark ? .dark : .light).frame(width: width, height: height))
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.contentView = host
+                window.orderFront(nil)
+                defer { window.orderOut(nil) }
+                func capture(_ suffix: String) async throws {
+                    try await Task.sleep(for: .milliseconds(350))
+                    host.layoutSubtreeIfNeeded()
+                    let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    let file = "morning-\(Int(width))-\(dark ? "dark" : "light")-\(suffix).png"
+                    try rep.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(file))
+                }
+                try await Task.sleep(for: .milliseconds(400))
+                func tap(_ x: CGFloat, _ top: CGFloat) async throws {
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: height - top),
+                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+                    }
+                    try await Task.sleep(for: .milliseconds(350))
+                }
+                try await tap(28, 27)
+                precondition(state.screen == .home)
+                if state.goals.isEmpty {
+                    try await capture("empty")
+                    precondition(state.saveGoal(goal))
+                    state.day.own = [study]
+                    state.day.goalAssignments = [study.id: goal.id]
+                    state.day.activityPlans = plans
+                }
+                try await capture("overview")
+                if width == 980 && !dark {
+                    try await tap(590, 294)
+                    try await capture("expanded")
+                    try await tap(175, 212)
+                    guard let running = state.day.active else { preconditionFailure("Early start failed") }
+                    precondition(running.planID == plans[0].id && running.goalID == goal.id)
+                    try await capture("running")
+                    precondition(state.discardActivity(expectedID: running.id))
+                }
+                precondition(state.day.activityPlans == plans && state.day.history.isEmpty && state.sessions.isEmpty)
+            }
+        }
+        print("PASS Free Calendar → Today via sidebar, populated and empty, 340/980, RU/EN, dark/light")
     }
 }

@@ -617,6 +617,92 @@ private struct HabitPicker: View {
     }
 }
 
+private struct MorningGoal: View {
+    let state: AppState
+    let goal: PersonalGoal
+    let palette: FocusPalette
+
+    var body: some View {
+        Label(state.text("todayMainGoal") + " · " + goal.title, systemImage: "target")
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.ink)
+            .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(goal.title)
+    }
+}
+
+private struct MorningStrip: View {
+    let state: AppState
+    let overview: TodayOverview
+    let palette: FocusPalette
+    @DayState private var expanded = false
+
+    private func interval(_ gap: Range<Int>) -> String {
+        plannedTime(gap.lowerBound) + "–" + (gap.upperBound == 1440 ? "24:00" : plannedTime(gap.upperBound))
+    }
+
+    @ViewBuilder private var details: some View {
+        Label(state.text("desktopMVPPlannedTime") + " · " + state.actualActivityTime(Double(overview.plannedMinutes * 60)),
+              systemImage: "calendar").fixedSize()
+        if let goal = overview.goal {
+            MorningGoal(state: state, goal: goal, palette: palette)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { details }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { details }
+            }
+            if overview.openings.isEmpty {
+                Label(state.text("todayNoGaps"), systemImage: "clock")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Label(state.text("todayFreeTime"), systemImage: "clock")
+                        slots(limit: 3)
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(state.text("todayFreeTime"), systemImage: "clock")
+                        slots(limit: 1)
+                    }
+                }
+            }
+        }
+        .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.secondary)
+    }
+
+    private func slots(limit: Int) -> some View {
+        let gaps = overview.openings
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(gaps.prefix(limit), id: \.lowerBound) { chip($0) }
+                if gaps.count > limit {
+                    Button {
+                        expanded.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if !expanded { Text("+\(gaps.count - limit)") }
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        }.frame(minWidth: 30, minHeight: 24).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .accessibilityLabel(state.text("todayFreeTime"))
+                    .accessibilityIdentifier("today.openings")
+                }
+            }
+            if expanded {
+                ForEach(gaps.dropFirst(limit), id: \.lowerBound) { chip($0) }
+            }
+        }
+    }
+
+    private func chip(_ gap: Range<Int>) -> some View {
+        Text(interval(gap)).monospacedDigit().foregroundStyle(palette.ink)
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(palette.ink.opacity(0.06), in: Capsule())
+    }
+}
+
 struct TodayView: View {
     @ObservedObject var state: AppState
     let wide: Bool
@@ -651,9 +737,18 @@ struct TodayView: View {
             let showTimed = !past.isEmpty || !agenda.upcoming.isEmpty || (busy && agenda.current != nil)
             VStack(alignment: .leading, spacing: 24) {
                 todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
-                HStack(spacing: 20) {
-                    nextAction(agenda, choice: choice)
-                    if wide { dayIndicator(agenda, now: now) }
+                let overview = TodayOverview(agenda: agenda, goals: state.goals,
+                                             activeID: state.currentGoalID, assignments: state.day.goalAssignments ?? [:])
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 20) {
+                        nextAction(agenda, choice: choice, mainGoal: overview.goal)
+                        if wide { dayIndicator(agenda, now: now) }
+                    }
+                    if !busy && (agenda.current != nil || !agenda.upcoming.isEmpty || !later.isEmpty || choice != nil) {
+                        MorningStrip(state: state, overview: overview, palette: palette)
+                    } else if !busy, let goal = overview.goal {
+                        MorningGoal(state: state, goal: goal, palette: palette)
+                    }
                 }.padding(wide ? 24 : 16).workspacePanel(palette, radius: 20)
                 if let entry = state.lastActivityResult, !busy { activityReceipt(entry) }
                 if state.hasPro && !busy {
@@ -759,7 +854,7 @@ struct TodayView: View {
         }
     }
 
-    private func nextAction(_ agenda: DayAgenda, choice: ActivityPlan?) -> some View {
+    private func nextAction(_ agenda: DayAgenda, choice: ActivityPlan?, mainGoal: PersonalGoal?) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if let active = state.day.active {
                 activeActivity(active)
@@ -783,7 +878,7 @@ struct TodayView: View {
                     Label(state.text("dayDue") + " · " + plannedTime(time) + " – " + plannedTime(end), systemImage: "clock")
                         .foregroundStyle(palette.secondary)
                     Text(state.title(due.item)).font(.system(size: 28, weight: .semibold))
-                    if let goal = state.goal(for: due.item) { Text(goal.title).foregroundStyle(palette.secondary) }
+                    if let goal = state.goal(for: due.item), goal.id != mainGoal?.id { Text(goal.title).foregroundStyle(palette.secondary) }
                     let canStart = state.canLaunch(due.item, from: due)
                     if !canStart && !state.dayError {
                         Text(state.text("activityLaunchUnavailable")).font(.callout)
@@ -798,19 +893,26 @@ struct TodayView: View {
                     let until = min(next?.startMinute ?? agenda.end, agenda.end)
                     let assumedIDs=Set(state.day.assumedCompletions(on:.now,now:.now).map(\.id))
                     let complete = !agenda.plans.isEmpty && agenda.pending.allSatisfy{assumedIDs.contains($0.id)}
-                    if agenda.freeNow > 0 {
-                        Label(state.text("dayFreeUntil") + " " + plannedTime(until), systemImage: "clock")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(palette.secondary)
-                    }
-                    let result = agenda.plans.allSatisfy{ $0.isDone || assumedIDs.contains($0.id) }
-                        ? state.text("desktopMVPDayComplete") : state.text("todayNoOpenActivities")
-                    Text(complete ? result : agenda.start >= agenda.end ? state.text("dayOver") :
-                         state.actualActivityTime(Double((until - agenda.start) * 60)) + " " + state.text("dayFree"))
-                        .font(.system(size: wide ? 34 : 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     if let next, let minute = next.startMinute {
-                        Text(plannedTime(minute) + " · " + state.title(next.item)).foregroundStyle(palette.secondary)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label(state.text("nextUp") + " · " + plannedTime(minute) + "–" + plannedTime(minute + next.item.minutes),
+                                  systemImage: "clock")
+                                .font(.system(size: 14, weight: .medium)).foregroundStyle(palette.secondary)
+                            Text(state.title(next.item)).font(.system(size: wide ? 28 : 23, weight: .semibold))
+                                .lineLimit(2).help(state.title(next.item)).accessibilityAddTraits(.isHeader)
+                        }
+                    } else {
+                        if agenda.freeNow > 0 {
+                            Label(state.text("dayFreeUntil") + " " + plannedTime(until), systemImage: "clock")
+                                .font(.system(size: 14, weight: .medium)).foregroundStyle(palette.secondary)
+                        }
+                        let result = agenda.plans.allSatisfy{ $0.isDone || assumedIDs.contains($0.id) }
+                            ? state.text("desktopMVPDayComplete") : state.text("todayNoOpenActivities")
+                        Text(complete ? result : agenda.start >= agenda.end ? state.text("dayOver") :
+                             state.actualActivityTime(Double(agenda.freeNow * 60)) + " " + state.text("dayFree"))
+                            .font(.system(size: wide ? 34 : 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     }
-                    if let choice { suggestedRow(choice) }
+                    if let choice { suggestedRow(choice, mainGoal: mainGoal) }
                     else if !agenda.flexible.isEmpty && agenda.freeNow > 0 {
                         Text(state.text("dayNoFit")).foregroundStyle(palette.secondary)
                     }
@@ -823,13 +925,13 @@ struct TodayView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func suggestedRow(_ plan: ActivityPlan) -> some View {
+    private func suggestedRow(_ plan: ActivityPlan, mainGoal: PersonalGoal?) -> some View {
         let item = state.pastimes.first { $0.id == plan.item.id } ?? plan.item
         return HStack(spacing: 12) {
             ActivityIcon(item: item, palette: palette, size: 36)
             VStack(alignment: .leading, spacing: 3) {
                 Text(state.title(item)).font(.system(size: 18, weight: .medium))
-                Text([state.text("dayFits"), state.minutes(plan.item.minutes), state.goal(for: item)?.title]
+                Text([state.text("dayFits"), state.minutes(plan.item.minutes), state.goal(for: item).flatMap { $0.id == mainGoal?.id ? nil : $0.title }]
                     .compactMap { $0 }.joined(separator: " · ")).foregroundStyle(palette.secondary)
             }
             Button { moving = plan } label: {
@@ -842,16 +944,22 @@ struct TodayView: View {
     }
 
     @ViewBuilder private func freeActions(_ agenda: DayAgenda, _ choice: ActivityPlan?) -> some View {
+        let early = choice == nil ? agenda.upcoming.first.flatMap { plan in
+            plan.item.minutes <= agenda.freeNow && state.canLaunch(plan.item, from: plan) ? plan : nil
+        } : nil
         if let choice {
             primaryAction("activityStartAction", symbol: "play.fill") { state.launch(choice.item, from: choice) }
                 .disabled(!state.canLaunch(choice.item, from: choice))
             Button(state.text("desktopMVPLog")) { recording = choice }.buttonStyle(WorkspaceActionStyle(palette: palette))
+        } else if let early {
+            primaryAction("desktopCatalogStart", symbol: "play.fill") { state.launch(early.item, from: early) }
+                .accessibilityIdentifier("today.startNext")
         } else if agenda.plans.isEmpty {
             primaryAction("desktopTodayMakePlan", symbol: "calendar") { state.openTodayPlan() }.disabled(state.dayError)
         }
         if agenda.freeNow > 0 {
             Button(state.text(agenda.plans.isEmpty ? "emptyChooseActivity" : "desktopHistorySpontaneous")) { showsActivityPicker = true }
-                .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: choice == nil && !agenda.plans.isEmpty)).disabled(state.dayError)
+                .buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: choice == nil && early == nil && !agenda.plans.isEmpty)).disabled(state.dayError)
         }
         if agenda.plans.isEmpty || agenda.pending.isEmpty {
             Button(state.text("desktopMVPGoFocus")) { state.screen = .focus }

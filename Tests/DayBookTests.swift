@@ -7,6 +7,7 @@ struct DayBookTests {
         try testImport(catalog)
         testSuggestions(catalog)
         testUnmarkedCapacity()
+        testTodayOverview()
         testReviewAcrossDays()
         testAlreadyRecordedPlan()
         testFinishSnapshot()
@@ -16,6 +17,47 @@ struct DayBookTests {
         testFreeRecurrence()
         testSafeLocalValues()
         print("PASS: plan preview, validation, conflicts, round trip, free time, low-energy suggestions, unmarked capacity, and stale calendar edits")
+    }
+
+    static func testTodayOverview() {
+        let day = "2027-01-04"
+        let now = LocalDay.date(day)!.addingTimeInterval(8 * 3600 + 1)
+        let reading = PersonalGoal(title: "Reading")
+        let study = PersonalGoal(title: "Study")
+        let goals = [reading, study]
+        var book = DayBook()
+        book.dayEndMinutes = 12 * 60
+        func plan(_ id: String, _ start: Int?, _ duration: Int) -> ActivityPlan {
+            let item = Pastime(id: id, category: "work", minutes: duration, energy: 1, resource: "none")
+            return ActivityPlan(id: id, item: item, day: day, startMinute: start)
+        }
+        func overview(_ active: String? = nil, at date: Date = now) -> TodayOverview {
+            TodayOverview(agenda: DayAgenda(book, date: date, now: date), goals: goals,
+                          activeID: active, assignments: book.goalAssignments ?? [:])
+        }
+        precondition(overview().plannedMinutes == 0 && overview().goal == nil)
+        precondition(overview().openings == [481..<720])
+        var marker = plan("ics-marker", nil, 1440)
+        marker.item.id = "icsitem-marker"
+        var skipped = plan("skip", 660, 20)
+        skipped.review = PlanReview(outcome: .skipped, entryID: nil, minutes: nil)
+        book.activityPlans = [plan("late", 700, 40), plan("read", 540, 40), plan("overlap", 570, 30),
+                              plan("extra", nil, 15), skipped, marker, plan("past", 420, 10)]
+        book.goalAssignments = ["read": reading.id, "skip": study.id]
+        let summary = TodayTimeSummary(book: book, sessions: [], activity: [], now: now)
+        precondition(summary.planned == 155 && overview().plannedMinutes == summary.planned)
+        precondition(summary.measured == 0 && summary.manual == 0 && book.history.isEmpty)
+        precondition(overview().openings == [481..<540, 600..<700])
+        precondition(overview().goal == reading && overview(study.id).goal == study)
+        book.goalAssignments?["extra"] = study.id
+        precondition(overview("removed").goal == nil)
+        precondition(overview(at: now.addingTimeInterval(75 * 60)).openings == [600..<700])
+        precondition(overview(at: now.addingTimeInterval(4 * 3600)).openings.isEmpty)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
+        precondition(overview(at: tomorrow).plannedMinutes == 0 && overview(at: tomorrow).goal == nil)
+        book.activityPlans = [plan("full", 480, 240)]
+        precondition(overview().openings.isEmpty)
+        print("PASS Today overview: gaps, partial minute, overlap, cutoff, plan vs fact, goal ambiguity, rollover")
     }
 
     static func testFreeRecurrence() {

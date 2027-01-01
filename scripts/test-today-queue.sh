@@ -24,3 +24,7 @@ xcrun swiftc -j 4 -parse-as-library -swift-version 5 -module-cache-path "$PWD/.b
 # Keep an elapsed morning activity and a usable afternoon in this process only.
 offset=$(( (10#$(date -u +%H) + 21) % 24 - 12 ))
 TZ="$(printf 'Etc/GMT%+d' "$offset")" .build/TodayQueueTests
+
+# Render the morning entry point in a separate guest process at 08:xx.
+offset=$(( (10#$(date -u +%H) + 4) % 24 - 12 ))
+TZ="$(printf 'Etc/GMT%+d' "$offset")" .build/TodayQueueTests --morning

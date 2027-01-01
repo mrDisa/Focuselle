@@ -953,6 +953,34 @@ struct SharedPlan: Codable {
     }
 }
 
+/// Wall-clock openings and the original plan budget are different quantities.
+/// Untimed items add to the budget without reserving a specific interval.
+struct TodayOverview {
+    let plannedMinutes: Int
+    let openings: [Range<Int>]
+    let goal: PersonalGoal?
+
+    init(agenda: DayAgenda, goals: [PersonalGoal], activeID: String?, assignments: [String: String]) {
+        plannedMinutes = Self.minutes(in: agenda.plans)
+        openings = agenda.gaps.map(agenda.schedulable).filter { !$0.isEmpty }
+        if let active = goals.first(where: { $0.id == activeID }) {
+            goal = active
+        } else if goals.count <= 1 {
+            goal = goals.first
+        } else {
+            let linked = Set(agenda.plans.compactMap { plan in
+                plan.review?.outcome == .skipped ? nil : assignments[plan.item.id]
+            })
+            let candidates = goals.filter { linked.contains($0.id) }
+            goal = candidates.count == 1 ? candidates.first : nil
+        }
+    }
+
+    static func minutes(in plans: [ActivityPlan]) -> Int {
+        plans.reduce(0) { $0 + ((1...1440).contains($1.item.minutes) ? $1.item.minutes : 0) }
+    }
+}
+
 /// Elapsed time is the union of recorded intervals. Duration-only records
 /// have no reliable position on the timeline and are shown separately.
 struct TodayTimeSummary {
@@ -977,7 +1005,7 @@ struct TodayTimeSummary {
         let range = DateInterval(start: start, end: cutoff)
         let key = LocalDay.string(selected, timeZone: calendar.timeZone)
         let plans = book.scheduledPlans.filter { $0.day == key }
-        planned = plans.reduce(0) { $0 + ((1...1440).contains($1.item.minutes) ? $1.item.minutes : 0) }
+        planned = TodayOverview.minutes(in: plans)
         // Explicit reviews are authoritative. Legacy completions have only
         // completedAt. A skipped/partial review never counts as done.
         completed = plans.filter(\.isDone).count
