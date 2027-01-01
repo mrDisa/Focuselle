@@ -100,6 +100,10 @@ import SwiftUI
         precondition(state.settingsArea == .general && state.settingsRequest == oldRequest + 3)
         // Exercise the real focus page with its different timer faces, and
         // check that zoomed/compact windows still leave room for the controls.
+        let classicDark = FocusPalette(phase: .focus, dark: true, style: .focuselle)
+        precondition(classicDark.windowChrome == Color(hex: 0x202020) && classicDark.windowChrome != classicDark.navigationBackground)
+        precondition(FocusPalette(phase: .focus, dark: false, style: .focuselle).windowChrome == Color(hex: 0xEBEBEB))
+        print("PASS distinct Classic titlebar colors in light and dark")
         state.language = "en"
         state.theme = .dark
         state.visualStyle = .focuselle

@@ -92,6 +92,16 @@ struct FocusPalette {
         }
     }
 
+    /// Keep a distinct native titlebar above the dark navigation rail.
+    /// The Classic design uses the previous charcoal window chrome.
+    var windowChrome: Color {
+        switch style {
+        case .focuselle: return Color(hex: dark ? 0x202020 : 0xEBEBEB)
+        case .classic: return Color(hex: dark ? 0x202223 : 0xEEF0EB)
+        case .midnight: return panel
+        }
+    }
+
     var surface: Color {
         switch style {
         case .focuselle, .midnight:

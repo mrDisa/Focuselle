@@ -59,6 +59,11 @@ struct FocuselleApp: App {
             FocuselleScaleContainer(percent: state.interfaceScalePercent) {
                 FocuselleRoot(state: state)
             }
+                // Apply native chrome outside the zoomed SwiftUI workspace so
+                // zoom and navigation never recolor or resize the titlebar.
+                .toolbarBackground(FocusPalette(phase: state.timer.phase, dark: state.resolvedColorScheme == .dark,
+                    style: state.visualStyle).windowChrome, for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
                 .background(MainWindowDragSetup())
                 .preferredColorScheme(state.resolvedColorScheme)
                 .environment(\.colorScheme, state.resolvedColorScheme)

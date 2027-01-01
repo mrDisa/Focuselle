@@ -174,11 +174,6 @@ struct WorkspaceView: View {
         }
         .onChange(of: state.showsAccountAuth) { _, _ in profileMenuOpen = false }
         .onChange(of: state.showsAccountProfile) { _, _ in profileMenuOpen = false }
-        // The entire native traffic-light strip is one colour. The
-        // rounded content surface begins below it rather than running a
-        // rail-colour stripe through the green window button.
-        .toolbarBackground(state.showsAccountAuth ? palette.background:palette.navigationBackground, for:.windowToolbar)
-        .toolbarBackground(.visible,for:.windowToolbar)
         .alert(state.text("desktopMVPDiscardTitle"),isPresented:Binding(
             get:{activityToDiscard != nil},set:{if !$0 {activityToDiscard=nil}}),presenting:activityToDiscard) { id in
             Button(state.text("desktopMVPDiscard"),role:.destructive) {
