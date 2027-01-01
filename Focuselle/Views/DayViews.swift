@@ -351,10 +351,12 @@ private struct ContextBar: View {
     }
 }
 
-// A quiet, readable indicator for the current time or completed plan.
+// A plan-only indicator. Wall-clock time lives in the date header, not a
+// progress bar: the passing of a day is not an accomplishment.
 private struct TodayIndicator: View {
     let palette: FocusPalette
     let label: String
+    let heading: String
     let value: String
     let fraction: Double
     let compact: Bool
@@ -368,37 +370,167 @@ private struct TodayIndicator: View {
                         .font(.system(size: 15, weight: .semibold))
                         .monospacedDigit().foregroundStyle(palette.ink)
                         .fixedSize()
-                    progressTrack.frame(width: 42, height: 4)
+                    ThemeProgressBar(value: fraction, palette: palette, height: 4)
+                        .frame(width: 42)
                 }
                 .padding(.horizontal, 10).frame(height: 32)
                 .background(palette.ink.opacity(0.06), in: Capsule())
             } else {
-                VStack(alignment: .trailing, spacing: 10) {
-                    Text(label)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.secondary)
-                    Text(value)
-                        .font(.system(size: 43, weight: .light, design: .default))
-                        .monospacedDigit().foregroundStyle(palette.ink)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    progressTrack.frame(width: 112, height: 3)
-                }.frame(width: 132, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        Label(heading, systemImage: "checklist")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.secondary)
+                        Spacer(minLength: 4)
+                        Text(label).font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.secondary)
+                            .lineLimit(1)
+                        Text(value).font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit().foregroundStyle(palette.ink)
+                            .fixedSize()
+                    }
+                    ThemeProgressBar(value: fraction, palette: palette, height: 6)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label).accessibilityValue(value)
+        .accessibilityIdentifier("today.planProgress")
         .help(label + " · " + value)
     }
+}
 
-    private var progressTrack: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(palette.ink.opacity(0.14))
-                Capsule().fill(palette.accent)
-                    .frame(width: proxy.size.width * min(1, max(0, fraction)))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: fraction)
+/// A compact slice of the same contribution calendar shown in Profile.
+/// Its cells represent recorded visits/goal work, never fabricated progress.
+private struct TodayContributions: View, Equatable {
+    let state: AppState
+    let visits: Set<String>
+    let plans: [DailyGoalPlan]
+    let dayID: String
+    let now: Date
+    let language: String
+    let palette: FocusPalette
+    @DayState private var selectedID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let size: CGFloat = 17
+    private let gap: CGFloat = 4
+    private var ru: Bool { language == "ru" }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.visits == rhs.visits && lhs.plans == rhs.plans && lhs.dayID == rhs.dayID &&
+        lhs.language == rhs.language && lhs.palette.dark == rhs.palette.dark && lhs.palette.style == rhs.palette.style
+    }
+
+    var body: some View {
+        let calendar = ProfileActivityCalendar(visits: visits, plans: plans, now: now)
+        let weeks = Array(calendar.weeks.suffix(10))
+        let days = weeks.flatMap { $0.compactMap { $0 } }
+        let selected = days.first { $0.id == selectedID } ?? days.last
+        let active = days.filter { $0.strength > 0 }.count
+        let complete = days.filter { $0.strength == 3 }.count
+        VStack(alignment: .leading, spacing: 9) {
+            Button {
+                if let selectedID, let selected = days.first(where: { $0.id == selectedID }) {
+                    state.selectReportRange(start: selected.date, end: selected.date)
+                } else if let first = days.first, let last = days.last {
+                    state.selectReportRange(start: first.date, end: last.date)
+                }
+                state.progressSection = .goals
+                state.highlightedGoalID = nil
+                state.screen = .activity
+            } label: {
+                HStack {
+                    Text(ru ? "Активность" : "Contributions").font(.system(size: 16, weight: .semibold))
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help(ru ? "Открыть прогресс" : "Open progress")
+                .accessibilityIdentifier("today.contributions.open")
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("\(active)").font(.system(size: 23, weight: .semibold)).monospacedDigit()
+                Text(ru ? "активных дней" : "active days").font(.system(size: 12, weight: .medium)).foregroundStyle(palette.secondary)
+                Spacer(minLength: 0)
+                Text(ru ? "10 нед." : "10 weeks").font(.system(size: 11)).foregroundStyle(palette.secondary)
             }
-        }.accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 7) {
+                VStack(alignment: .leading, spacing: gap) {
+                    ForEach(0..<7) { row in
+                        Text(row == 0 ? state.text("profileMon") : row == 2 ? state.text("profileWed") : row == 4 ? state.text("profileFri") : "")
+                            .font(.system(size: 9)).foregroundStyle(palette.secondary)
+                            .frame(height: size)
+                    }
+                }.frame(width: 23, alignment: .leading).accessibilityHidden(true)
+                HStack(spacing: gap) {
+                    ForEach(weeks.indices, id: \.self) { week in
+                        VStack(spacing: gap) {
+                            ForEach(0..<7) { row in
+                                if let day = weeks[week][row] {
+                                    Button {
+                                        withAnimation(reduceMotion ? nil : .focuselle(0.15)) { selectedID = day.id }
+                                    } label: {
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(tone(day.strength))
+                                            .overlay {
+                                                if day.id == selected?.id {
+                                                    RoundedRectangle(cornerRadius: 3).strokeBorder(palette.secondary, lineWidth: 1.5)
+                                                }
+                                            }.frame(width: size, height: size)
+                                    }.buttonStyle(.plain)
+                                     .help(detail(day)).accessibilityLabel(detail(day))
+                                     .accessibilityAddTraits(day.id == selected?.id ? .isSelected : [])
+                                     .accessibilityIdentifier("today.contributions.day." + day.id)
+                                } else {
+                                    Color.clear.frame(width: size, height: size).accessibilityHidden(true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .center)
+            HStack(spacing: 4) {
+                Text(ru ? "Нет" : "None")
+                ForEach(0..<4) { level in
+                    RoundedRectangle(cornerRadius: 2).fill(tone(level)).frame(width: 10, height: 10)
+                        .help(state.text(levelKey(level))).accessibilityLabel(state.text(levelKey(level)))
+                }
+                Text(ru ? "Все цели" : "All goals")
+                Spacer(minLength: 0)
+                Text(ru ? "\(complete) дн." : "\(complete) days")
+                    .monospacedDigit()
+            }.font(.system(size: 10)).foregroundStyle(palette.secondary)
+            Divider().overlay(palette.border)
+            if let selected {
+                Text(detail(selected)).font(.system(size: 11)).foregroundStyle(palette.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8).help(detail(selected))
+            }
+        }.foregroundStyle(palette.ink)
+    }
+
+    private func tone(_ level: Int) -> Color {
+        if palette.style == .midnight { return palette.midnightContribution(level == 3 ? 4 : level) }
+        switch level {
+        case 1: return palette.chartTone(palette.dark ? 0.30 : 0.27)
+        case 2: return palette.chartTone(0.61)
+        case 3: return palette.chartInk
+        default: return palette.ink.opacity(palette.dark ? 0.09 : 0.08)
+        }
+    }
+
+    private func levelKey(_ level: Int) -> String {
+        switch level {
+        case 1: return "profileActivityRecorded"
+        case 2: return "profileSomeGoals"
+        case 3: return "profileAllGoals"
+        default: return "profileNoRecord"
+        }
+    }
+
+    private func detail(_ day: ProfileActivityCalendar.Day) -> String {
+        let date = day.date.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))
+        if day.planned > 0 { return date + " · " + (ru ? "Цели" : "Goals") + " \(day.completed)/\(day.planned)" }
+        return date + " · " + state.text(levelKey(day.strength))
     }
 }
 
@@ -739,17 +871,33 @@ struct TodayView: View {
                 todayHeader(now, showPlan: !agenda.plans.isEmpty || busy)
                 let overview = TodayOverview(agenda: agenda, goals: state.goals,
                                              activeID: state.currentGoalID, assignments: state.day.goalAssignments ?? [:])
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 20) {
-                        nextAction(agenda, choice: choice, mainGoal: overview.goal)
-                        if wide { dayIndicator(agenda, now: now) }
-                    }
+                let schedulePanel = VStack(alignment: .leading, spacing: 14) {
+                    nextAction(agenda, choice: choice, mainGoal: overview.goal)
                     if !busy && (agenda.current != nil || !agenda.upcoming.isEmpty || !later.isEmpty || choice != nil) {
                         MorningStrip(state: state, overview: overview, palette: palette)
                     } else if !busy, let goal = overview.goal {
                         MorningGoal(state: state, goal: goal, palette: palette)
                     }
-                }.padding(wide ? 24 : 16).workspacePanel(palette, radius: 20)
+                    if wide && !agenda.plans.isEmpty {
+                        Spacer(minLength: 0)
+                        dayIndicator(agenda, now: now)
+                    }
+                }
+                if wide {
+                    HStack(alignment: .top, spacing: 14) {
+                        schedulePanel.padding(20)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .workspacePanel(palette, radius: 20)
+                        TodayContributions(state: state, visits: state.profileVisitDays, plans: state.dailyGoalPlans,
+                            dayID: today, now: now, language: state.language, palette: palette)
+                            .equatable().id(state.proWorkspaceGeneration)
+                            .padding(16).frame(width: 286)
+                            .frame(maxHeight: .infinity, alignment: .topLeading)
+                            .workspacePanel(palette, radius: 20)
+                    }.fixedSize(horizontal: false, vertical: true)
+                } else {
+                    schedulePanel.padding(16).workspacePanel(palette, radius: 20)
+                }
                 if let entry = state.lastActivityResult, !busy { activityReceipt(entry) }
                 if state.hasPro && !busy {
                     ProTimeTodayCard(state:state,palette:palette,now:now)
@@ -800,26 +948,27 @@ struct TodayView: View {
     }
 
     private func todayHeader(_ now: Date, showPlan: Bool) -> some View {
-        HStack(spacing: 8) {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                if wide {
-                    Text(now.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
-                        .font(.system(size: 13)).foregroundStyle(palette.secondary)
-                } else {
-                    HStack(spacing: 6) {
-                        ViewThatFits(in: .horizontal) {
-                            Text(now.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.abbreviated))).fixedSize()
-                            Text(now.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))).fixedSize()
-                            Text(now.formatted(.dateTime.locale(state.locale).day().month(.twoDigits))).lineLimit(1)
-                        }.foregroundStyle(palette.secondary)
-                        Circle().fill(palette.secondary.opacity(0.65)).frame(width: 3, height: 3)
-                            .accessibilityHidden(true)
-                        Text(now.formatted(.dateTime.locale(state.locale).hour().minute()))
-                            .fontWeight(.medium).monospacedDigit().foregroundStyle(palette.ink)
-                            .lineLimit(1).fixedSize()
-                    }.font(.system(size: 12))
-                        .accessibilityElement(children: .combine)
-                }
+                HStack(spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        if wide {
+                            Text(now.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide))).fixedSize()
+                        }
+                        Text(now.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.abbreviated))).fixedSize()
+                        Text(now.formatted(.dateTime.locale(state.locale).day().month(.abbreviated))).fixedSize()
+                        Text(now.formatted(.dateTime.locale(state.locale).day().month(.twoDigits))).lineLimit(1)
+                    }.foregroundStyle(palette.secondary)
+                    Circle().fill(palette.secondary.opacity(0.65)).frame(width: 3, height: 3)
+                        .accessibilityHidden(true)
+                    Text(plannedTime(minute))
+                        .fontWeight(.medium).monospacedDigit().foregroundStyle(palette.secondary)
+                        .lineLimit(1).fixedSize()
+                        .accessibilityIdentifier("today.localTime")
+                }.font(.system(size: wide ? 13 : 12))
+                    .accessibilityElement(children: .combine)
                 Text(state.text("todayTitle")).font(.system(size: 34, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
@@ -1175,11 +1324,11 @@ struct TodayView: View {
         let confirmed = agenda.plans.filter(\.isDone).count
         let assumed = state.day.assumedCompletions(on:now,now:now).count
         let done = confirmed+assumed
-        let minute = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
         return TodayIndicator(palette: palette,
-                              label: count == 0 ? state.text("now") : assumed > 0 ? (state.language=="ru" ? "По плану" : "As planned") : state.text("dayDone"),
-                              value: count == 0 ? plannedTime(minute) : "\(done)/\(count)",
-                              fraction: count == 0 ? Double(minute) / 1440 : Double(done) / Double(count),
+                              label: assumed > 0 ? (state.language=="ru" ? "По плану" : "As planned") : state.text("dayDone"),
+                              heading: state.language == "ru" ? "План дня" : "Daily plan",
+                              value: "\(done)/\(count)",
+                              fraction: count > 0 ? Double(done) / Double(count) : 0,
                               compact: !wide)
     }
 

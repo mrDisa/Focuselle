@@ -137,17 +137,17 @@ import SwiftUI
 
                     try await Task.sleep(for: .milliseconds(400))
                     try capture("collapsed")
-                    try await click(180, compact ? 567 : 415)
+                    try await click(180, compact ? 567 : 541)
                     try capture("expanded")
                     try capture("actions")
-                    try await click(compact ? 96 : 112, compact ? 611 : 462)
+                    try await click(compact ? 96 : 112, compact ? 611 : 588)
                     try capture("skipped")
                     let agenda = DayAgenda(state.day, date: now, now: now)
                     precondition(agenda.pending.isEmpty && agenda.plans.first?.review?.outcome == .skipped, name + " skip")
                     precondition(state.day.history.isEmpty && state.sessions.isEmpty && state.day.habitDays(since: yesterday).isEmpty)
-                    try await click(compact ? 96 : 112, compact ? 611 : 462)
+                    try await click(compact ? 96 : 112, compact ? 611 : 588)
                     precondition(state.day.activityPlans == localized, name + " undo last skip")
-                    try await click(compact ? 350 : 925, compact ? 611 : 462)
+                    try await click(compact ? 350 : 925, compact ? 611 : 588)
                     try capture("move")
                     try await click(compact ? 315 : 686, height / 2 - 67)
                     try capture("tomorrow")
@@ -227,6 +227,18 @@ import SwiftUI
                     precondition(running.planID == plans[0].id && running.goalID == goal.id)
                     try await capture("running")
                     precondition(state.discardActivity(expectedID: running.id))
+                }
+                if width == 980 && dark {
+                    // Select a real calendar cell, then navigate to its date in Progress.
+                    let history = ProfileActivityCalendar(visits: state.profileVisitDays, plans: state.dailyGoalPlans, now: now)
+                    let first = history.weeks.suffix(10).first!.first!!
+                    try await tap(725, 187)
+                    try await capture("contribution-selected")
+                    try await tap(925, 124)
+                    precondition(state.screen == .activity && state.progressSection == .goals)
+                    precondition(state.reportRange.count == 1 && LocalDay.string(state.reportRange.end) == first.id)
+                    try await tap(28, 27)
+                    precondition(state.screen == .home)
                 }
                 precondition(state.day.activityPlans == plans && state.day.history.isEmpty && state.sessions.isEmpty)
             }
