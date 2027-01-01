@@ -181,7 +181,8 @@ import SwiftUI
                 precondition(state.progressSection == .analysis && state.reportRange.dayKeys==ProWeeklyPeriod.range()!.dayKeys)
                 let previousScreen=state.screen
                 let expected=Calendar.current.date(byAdding:.day,value:5,to:state.reportRange.start)!
-                PlanNavigationTests.click(window,at:NSPoint(x:width-58,y:height-(dark ? 504:470)))
+                // On compact Retina windows the trailing icon is inset by the scroll gutter.
+                PlanNavigationTests.click(window,at:NSPoint(x:width-(dark ? 74:58),y:height-(dark ? 504:470)))
                 try await PlanNavigationTests.wait {
                     state.screen == .planner && Calendar.current.isDate(state.plannerDate,inSameDayAs:expected)
                 }
