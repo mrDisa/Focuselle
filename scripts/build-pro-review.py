@@ -303,6 +303,9 @@ private final class ProReviewRejectNetwork: URLProtocol {
     // modal probes that can wait for an offscreen native sheet.
     if REVIEW_TODAY || REVIEW_MENU || REVIEW_DAYREVIEW || REVIEW_PASTMENU {
         state.visualStyle = .classic
+        // Daily review opens with the original animated Wave face. Only this
+        // disposable fixture is changed, not the user’s selected timer style.
+        state.timerFace = .scale
         if let account=state.activity.proProtectionSettings?.accountID {
             _=state.activity.updateProProtection(accountID:account){
                 $0.timerMode = .work

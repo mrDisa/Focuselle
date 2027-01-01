@@ -98,6 +98,26 @@ import SwiftUI
         precondition(state.settingsRequest == oldRequest + 2)
         ProfileMenuEntry.general.open(in: state)
         precondition(state.settingsArea == .general && state.settingsRequest == oldRequest + 3)
+        // Exercise the real focus page with its different timer faces, and
+        // check that zoomed/compact windows still leave room for the controls.
+        state.language = "en"
+        state.theme = .dark
+        state.visualStyle = .focuselle
+        state.screen = .focus
+        for face in TimerFace.allCases {
+            state.timerFace = face
+            for (w, h, zoom) in [(1200.0, 760.0, 100), (760.0, 620.0, 150)] {
+                let size = CGFloat(zoom) / 100
+                let logicalWidth = w / size, logicalHeight = h / size
+                let compact = logicalWidth < 390 || logicalHeight < 560
+                let diameter = FocusStageLayout.diameter(width: logicalWidth - 56, height: logicalHeight, compact: compact)
+                precondition(diameter + (compact ? 220 : 254) <= logicalHeight)
+                try await render(FocuselleScaleContainer(percent: zoom) { WorkspaceView(state: state) },
+                                 width: CGFloat(w), height: CGFloat(h), dark: true,
+                                 path: output.appendingPathComponent("focus-\(face.rawValue)-\(zoom).png"))
+            }
+        }
+        print("PASS three native focus faces at 100% and 150% zoom")
         print("PASS all seven passive onboarding steps in English and Russian; compact tour; shortcut state, profile routes, and native guide render")
     }
     static func verifyScale(percent: Int) async throws {

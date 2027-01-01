@@ -438,10 +438,10 @@ struct WorkspaceView: View {
     }
 
     private func minimalFocus(size: CGSize) -> some View {
-        let diameter = max(124, min(224, size.width - 44, size.height - 192))
+        let diameter = FocusStageLayout.diameter(width: size.width, height: size.height, compact: true)
         return ScrollView {
             VStack(spacing:16) {
-                focusStage(diameter: diameter, small: true, wide: false)
+                focusStage(diameter: diameter, small: true)
                 DistractionSetupButton(state:state,tracker:state.activity,palette:palette)
                 FocusProtectionCard(state:state,tracker:state.activity,palette:palette)
             }.padding(16).frame(minHeight:size.height)
@@ -458,11 +458,10 @@ struct WorkspaceView: View {
     }
 
     private func modernFocus(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
-        let wide = contentWidth >= 540
-        let diameter = min(contentWidth - 64, max(290, min(392, contentHeight * 0.55)))
+        let diameter = FocusStageLayout.diameter(width: contentWidth, height: contentHeight, compact: false)
         return VStack(spacing: 32) {
-            focusStage(diameter: diameter, small: false, wide: wide)
-                .padding(.top, max(0, (contentHeight - diameter - 268) / 2))
+            focusStage(diameter: diameter, small: false)
+                .padding(.top, max(0, min((contentHeight - diameter - 268) / 2, contentHeight - diameter - 254)))
             DistractionSetupButton(state:state,tracker:state.activity,palette:palette).frame(maxWidth:560)
             FocusProtectionCard(state: state, tracker: state.activity, palette: palette)
                 .frame(maxWidth: 560)
@@ -475,29 +474,21 @@ struct WorkspaceView: View {
         }.frame(maxWidth: 720).frame(maxWidth: .infinity)
     }
 
-    private func focusClock(diameter: CGFloat, wide: Bool) -> some View {
-        let wave = state.timerFace == .scale
-        let dialSize = wave ? diameter : diameter * (wide ? 326 / 338 * 0.88 : 0.82)
-        return FocusDial(state: state, diameter: dialSize)
-            .frame(width: wide ? nil : diameter, height: diameter)
-            .frame(maxWidth: wide ? diameter * 1.33 : diameter)
-            .background {
-                if !wave {
-                    FocusWave(color: palette.accent, wide: wide,
-                              paused: reduceMotion || (state.hasProgress && !state.timer.isRunning))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
+    private func focusClock(diameter: CGFloat) -> some View {
+        // Each selectable face owns its own decoration: a Ring is a ring,
+        // Wave animates its contours, and Minimal is intentionally quiet.
+        FocusDial(state: state, diameter: diameter)
+            .frame(width: diameter, height: diameter)
+            .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder private func focusStage(diameter: CGFloat, small: Bool, wide: Bool) -> some View {
+    @ViewBuilder private func focusStage(diameter: CGFloat, small: Bool) -> some View {
         if intervalPresentation == .activity, let entry=state.day.active {
             activityFocusStage(entry,diameter:diameter,small:small)
         } else {
             VStack(spacing: small ? 12 : 22) {
                 sessionCaption(small: small)
-                focusClock(diameter: diameter, wide: wide)
+                focusClock(diameter: diameter)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: small ? 6 : 10) { focusCommands(small: small) }.fixedSize()
                     VStack(spacing: 8) { focusCommands(small: small) }

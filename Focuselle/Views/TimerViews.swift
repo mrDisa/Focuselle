@@ -313,6 +313,18 @@ struct FocusWave: View {
     }
 }
 
+/// Reserve room for the subject, transport, and setup control before sizing
+/// the clock. This is measured in logical points, including at a custom zoom.
+struct FocusStageLayout {
+    static func diameter(width: CGFloat, height: CGFloat, compact: Bool) -> CGFloat {
+        let cap: CGFloat = compact ? 224 : 392
+        let reserve: CGFloat = compact ? 220 : 254
+        let sidePadding: CGFloat = compact ? 44 : 64
+        let preferred = compact ? cap : max(290, height * 0.55)
+        return max(96, min(cap, preferred, width - sidePadding, height - reserve))
+    }
+}
+
 struct FocusDial: View {
     @ObservedObject var state: AppState
     let diameter: CGFloat
