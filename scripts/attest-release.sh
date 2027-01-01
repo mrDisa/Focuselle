@@ -24,6 +24,8 @@ FOCUS_TEST_NETWORK=1 ./scripts/test.sh
 ./scripts/test-today-queue.sh
 ./scripts/test-evening-review.sh
 ./scripts/test-shortcut-onboarding.sh --skip-build
+./scripts/test-pro-shield.sh
+./scripts/test-progress-insight.sh
 # Test the retired bundled cues are absent and local system sample without playing audio.
 xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Tests/TransitionCueTests.swift -o .build/TransitionCueTests
