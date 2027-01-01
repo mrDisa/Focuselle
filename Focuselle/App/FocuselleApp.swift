@@ -59,6 +59,7 @@ struct FocuselleApp: App {
             FocuselleScaleContainer(percent: state.interfaceScalePercent) {
                 FocuselleRoot(state: state)
             }
+                .modifier(InterfaceZoomFeedback(state: state))
                 // Native titlebar color must not depend on SwiftUI toolbar
                 // preferences propagating through the scaled GeometryReader.
                 .background(MainWindowDragSetup(chromeColor: NSColor(state.showsAccountAuth

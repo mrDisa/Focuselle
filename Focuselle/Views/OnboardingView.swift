@@ -24,6 +24,73 @@ struct FocuselleScaleContainer<Content: View>: View {
     }
 }
 
+/// Browser-like zoom feedback is intentionally outside FocuselleScaleContainer:
+/// the popup and hit targets remain the same physical size at every zoom level.
+struct InterfaceZoomFeedback: ViewModifier {
+    @ObservedObject var state: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            if let notice = state.interfaceZoomNoticeID {
+                InterfaceZoomNotice(state: state, notice: notice,
+                    palette: FocusPalette(phase: state.timer.phase, dark: scheme == .dark, style: state.visualStyle))
+                    .padding(.top, 10).padding(.trailing, 14)
+                    .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : -5)))
+                    .zIndex(100)
+            }
+        }.animation(reduceMotion ? nil : .focuselle(0.18), value: state.interfaceZoomNoticeID != nil)
+    }
+}
+
+struct InterfaceZoomNotice: View {
+    @ObservedObject var state: AppState
+    let notice: UUID
+    let palette: FocusPalette
+    @WelcomeState private var hovered = false
+    private struct Lifetime: Hashable { let notice: UUID; let hovered: Bool }
+    private var russian: Bool { state.language == "ru" }
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("\(state.interfaceScalePercent)%")
+                .font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                .frame(minWidth: 46).accessibilityLabel(russian ? "Масштаб \(state.interfaceScalePercent)%" : "Zoom \(state.interfaceScalePercent)%")
+            action(.decrease, icon: "minus", label: russian ? "Уменьшить масштаб" : "Zoom out", enabled: state.interfaceScalePercent > 80)
+            action(.increase, icon: "plus", label: russian ? "Увеличить масштаб" : "Zoom in", enabled: state.interfaceScalePercent < 150)
+            Rectangle().fill(palette.border).frame(width: 1, height: 18).padding(.horizontal, 4)
+                .accessibilityHidden(true)
+            Button { state.applyInterfaceZoom(.reset) } label: {
+                Text(russian ? "Сбросить" : "Reset").font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 7).frame(height: 28).contentShape(Rectangle())
+            }.buttonStyle(FocusPressStyle()).foregroundStyle(palette.secondary)
+                .disabled(state.interfaceScalePercent == 100)
+                .accessibilityIdentifier("interface.zoom.reset")
+        }
+        .foregroundStyle(palette.ink)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(palette.background, in: Capsule())
+        .overlay { Capsule().strokeBorder(palette.border, lineWidth: 0.7) }
+        .shadow(color: .black.opacity(palette.dark ? 0.30 : 0.10), radius: 8, y: 3)
+        .fixedSize().accessibilityElement(children: .contain)
+        .accessibilityIdentifier("interface.zoom.notice")
+        .onHover { hovered = $0 }
+        .task(id: Lifetime(notice: notice, hovered: hovered)) {
+            guard !hovered else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            state.dismissInterfaceZoomNotice(notice)
+        }
+    }
+    private func action(_ command: InterfaceZoomCommand, icon: String, label: String, enabled: Bool) -> some View {
+        Button { state.applyInterfaceZoom(command) } label: {
+            Image(systemName: icon).font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }.buttonStyle(FocusPressStyle()).foregroundStyle(palette.secondary)
+            .disabled(!enabled).accessibilityLabel(label).help(label)
+            .accessibilityIdentifier("interface.zoom." + icon)
+    }
+}
+
 struct FocuselleRoot: View {
     @ObservedObject var state: AppState
     @ObservedObject private var updates:UpdateController

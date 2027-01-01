@@ -20,7 +20,7 @@ import SwiftUI
         state.finishAccountAuth(initial: true)
         let before = state.day
         precondition(WelcomeStep.allCases.count == 7)
-        precondition(state.interfaceScalePercent == 100)
+        precondition(state.interfaceScalePercent == 100 && state.interfaceZoomNoticeID == nil)
         precondition(InterfaceZoomCommand.resolve(key: "+", modifiers: [.command, .shift]) == .increase)
         precondition(InterfaceZoomCommand.resolve(key: "=", modifiers: .command) == .increase)
         precondition(InterfaceZoomCommand.resolve(key: "-", modifiers: .command) == .decrease)
@@ -39,6 +39,14 @@ import SwiftUI
         precondition(state.interfaceScalePercent == 80)
         state.applyInterfaceZoom(.reset)
         precondition(state.interfaceScalePercent == 100)
+        let firstNotice = state.interfaceZoomNoticeID!
+        state.applyInterfaceZoom(.reset)
+        let secondNotice = state.interfaceZoomNoticeID!
+        precondition(firstNotice != secondNotice, "Repeated shortcuts refresh the popup even at the limit")
+        state.dismissInterfaceZoomNotice(firstNotice)
+        precondition(state.interfaceZoomNoticeID == secondNotice, "A stale hide must not dismiss a new popup")
+        state.dismissInterfaceZoomNotice(secondNotice)
+        precondition(state.interfaceZoomNoticeID == nil)
         for percent in [80, 120, 150] { try await verifyScale(percent: percent) }
 
         precondition(!state.quickCaptureShortcutRegistered)
@@ -89,6 +97,13 @@ import SwiftUI
                      state.day.interests == before.interests && state.goals.isEmpty,
                      "Passive tour/preview must not change user data")
         state.closeOnboarding()
+        state.language = "en"
+        state.theme = .dark
+        state.applyInterfaceZoom(.increase)
+        try await render(FocuselleScaleContainer(percent: 110) { WorkspaceView(state: state) }
+            .modifier(InterfaceZoomFeedback(state: state)), width: 900, height: 650, dark: true,
+            path: output.appendingPathComponent("zoom-notice-dark.png"))
+        try await verifyZoomNoticeTimeout(state: state)
         state.openAccountProfile()
         let oldRequest = state.settingsRequest
         ProfileMenuEntry.shortcuts.open(in: state)
@@ -124,6 +139,27 @@ import SwiftUI
         print("PASS three native focus faces at 100% and 150% zoom")
         print("PASS all seven passive onboarding steps in English and Russian; compact tour; shortcut state, profile routes, and native guide render")
     }
+    static func verifyZoomNoticeTimeout(state: AppState) async throws {
+        // Actual native SwiftUI host. A fresh request arms a new timeout;
+        // on-screen controls are not part of the scaled layout.
+        state.applyInterfaceZoom(.increase)
+        let view = FocuselleScaleContainer(percent: state.interfaceScalePercent) {
+            Color.black
+        }.modifier(InterfaceZoomFeedback(state: state)).frame(width: 760, height: 620)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: CGRect(x: -10000, y: -10000, width: 760, height: 620),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host; window.orderFront(nil); host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(state.interfaceZoomNoticeID != nil)
+        state.applyInterfaceZoom(.reset)
+        precondition(state.interfaceScalePercent == 100 && state.interfaceZoomNoticeID != nil)
+        try await Task.sleep(for: .milliseconds(3300))
+        precondition(state.interfaceZoomNoticeID == nil, "Zoom notice automatically disappears")
+        window.orderOut(nil)
+        print("PASS zoom feedback rearm, reset and automatic dismissal in native view")
+    }
+
     static func verifyScale(percent: Int) async throws {
         let w: CGFloat = 760, h: CGFloat = 620
         let factor = CGFloat(percent) / 100

@@ -363,6 +363,8 @@ final class AppState: ObservableObject {
     @Published var timerFace: TimerFace { didSet { defaults.set(timerFace.rawValue, forKey: "timerFace") } }
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
     @Published private(set) var interfaceScalePercent: Int
+    // Ephemeral feedback only: never stored or synced with the zoom preference.
+    @Published private(set) var interfaceZoomNoticeID: UUID?
     func setInterfaceScale(_ percent: Int) {
         let next = InterfaceZoomCommand.normalized(percent)
         guard next != interfaceScalePercent else { return }
@@ -371,6 +373,11 @@ final class AppState: ObservableObject {
     }
     func applyInterfaceZoom(_ command: InterfaceZoomCommand) {
         setInterfaceScale(command.applying(to: interfaceScalePercent))
+        interfaceZoomNoticeID = UUID()
+    }
+    func dismissInterfaceZoomNotice(_ id: UUID) {
+        guard interfaceZoomNoticeID == id else { return }
+        interfaceZoomNoticeID = nil
     }
 
     @Published private(set) var systemColorScheme: ColorScheme = .light
