@@ -24,7 +24,7 @@ parser.add_argument("--daily-hotkey", action="store_true", help="Opt in to the g
 parser.add_argument("--screen", choices=("protection","weekly","today","menu","day-review","past-menu"), default="protection")
 args = parser.parse_args()
 tier = args.tier
-app_name = "Focuselle "+tier.capitalize()+" Review"
+app_name = "Focuselle 1.1.9 Daily Review" if args.daily_hotkey and args.screen == "today" else "Focuselle "+tier.capitalize()+" Review"
 root = repo/".build"/(tier+"-review-"+uuid.uuid4().hex)
 root.mkdir(parents=True)
 data = root/"data"
@@ -302,7 +302,9 @@ private final class ProReviewRejectNetwork: URLProtocol {
     // Today review captures just the new workflow. Skip unrelated legacy
     // modal probes that can wait for an offscreen native sheet.
     if REVIEW_TODAY || REVIEW_MENU || REVIEW_DAYREVIEW || REVIEW_PASTMENU {
-        state.visualStyle = .classic
+        // Daily preview matches the released Classic palette, not Olive.
+        state.visualStyle = REVIEW_TODAY ? .focuselle : .classic
+        if REVIEW_TODAY { state.theme = .dark; state.language = "en" }
         // Daily review opens with the original animated Wave face. Only this
         // disposable fixture is changed, not the user’s selected timer style.
         state.timerFace = .scale
