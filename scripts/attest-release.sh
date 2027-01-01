@@ -19,6 +19,11 @@ rm -f "$out/Focuselle-$version-arm64.attestation.json" "$out/Focuselle-$version-
 # Keep the entire Mac test gate. Both test suites use synthetic accounts/keys.
 FOCUS_TEST_NETWORK=1 ./scripts/test.sh
 ./scripts/test-account-sync.sh
+# Daily workflow, keyboard discovery and scaling are first-class release gates.
+./scripts/test-daily-retention.sh
+./scripts/test-today-queue.sh
+./scripts/test-evening-review.sh
+./scripts/test-shortcut-onboarding.sh --skip-build
 # Test the retired bundled cues are absent and local system sample without playing audio.
 xcrun swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
     Focuselle/Models/FocusTimer.swift Tests/TransitionCueTests.swift -o .build/TransitionCueTests

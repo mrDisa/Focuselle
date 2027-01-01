@@ -24,7 +24,8 @@ parser.add_argument("--daily-hotkey", action="store_true", help="Opt in to the g
 parser.add_argument("--screen", choices=("protection","weekly","today","menu","day-review","past-menu"), default="protection")
 args = parser.parse_args()
 tier = args.tier
-app_name = "Focuselle 1.1.9 Daily Review" if args.daily_hotkey and args.screen == "today" else "Focuselle "+tier.capitalize()+" Review"
+review_version = plistlib.loads((repo/"Focuselle/Info.plist").read_bytes())["CFBundleShortVersionString"]
+app_name = f"Focuselle {review_version} Daily Review" if args.daily_hotkey and args.screen == "today" else "Focuselle "+tier.capitalize()+" Review"
 root = repo/".build"/(tier+"-review-"+uuid.uuid4().hex)
 root.mkdir(parents=True)
 data = root/"data"
