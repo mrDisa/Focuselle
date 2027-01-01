@@ -411,11 +411,12 @@ import SwiftUI
                 PlanNavigationTests.click(window,at:NSPoint(x:47,y:600))
                 try await Task.sleep(for:.milliseconds(350))
                 precondition(state.activity.proProtectionSettings==snapshot,"Navigating back must not commit rules")
-                PlanNavigationTests.click(window,at:NSPoint(x:width-60,y:410))
+                // The category row must be hit in both 1x and Retina layouts.
+                PlanNavigationTests.click(window,at:NSPoint(x:width-60,y:378))
                 try await Task.sleep(for:.milliseconds(350))
                 let page=folder.appendingPathComponent("protection-categories.png")
                 try capture(view,page)
-                precondition(try! Data(contentsOf:page) != Data(contentsOf:after),"The category row opens an in-place list")
+                precondition(try! Data(contentsOf:page) != Data(contentsOf:after) && Data(contentsOf:page) != Data(contentsOf:activation),"The category row opens a distinct in-place list")
                 precondition(state.activity.proProtectionSettings==snapshot,"Browsing categories must not write rules")
                 // The shared content heading now sits below the navigation bar.
                 PlanNavigationTests.click(window,at:NSPoint(x:width-65,y:615))
