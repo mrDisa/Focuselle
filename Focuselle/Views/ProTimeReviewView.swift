@@ -27,7 +27,7 @@ struct ProTimeTodayCard: View {
                         Text(t("Учёт без таймера","Time without a timer")).font(.system(size:15,weight:.semibold))
                         Text(seconds>=60 ? state.actualActivityTime(seconds)+t(" можно распределить"," ready to review") :
                             state.proUsageRecording ? t("Учёт работает. Проверь время вечером.","Tracking is on. Review at the end of the day.") :
-                            t("Настрой один раз и не забывай учесть работу.","Set up once; never forget to log work."))
+                            state.proUsageCaptureEnabled ? t("Учёт на паузе. Проверь настройки.","Tracking paused. Check settings.") : t("Включи учёт приложений, чтобы восстановить день.","Track app time to review your day."))
                             .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     Spacer(minLength:4)
@@ -145,7 +145,7 @@ struct ProTimeReviewCard: View {
                         Image(systemName:"link").font(.system(size:15,weight:.medium))
                         VStack(alignment:.leading,spacing:3) {
                             Text(t("Автоучёт по целям","Automatic goal tracking")).font(.system(size:14,weight:.medium))
-                            Text(ruleCount == 0 ? t("Нет привязанных приложений","No linked apps") :
+                            Text(ruleCount == 0 ? t("Свяжи приложение с целью","Link an app to a goal") :
                                  t("Привязано приложений: ","Linked apps: ")+String(ruleCount))
                                 .font(.caption).foregroundStyle(palette.secondary)
                         }
@@ -209,7 +209,7 @@ struct ProTimeReviewCard: View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:6) {
                 Circle().fill(state.proUsageRecording ? palette.accent:palette.secondary.opacity(0.5)).frame(width:6,height:6)
-                Text(state.proUsageRecording ? t("Подробный учёт включён","Detailed tracking is on") : state.proUsageCaptureEnabled || (currentReview?.capturedSeconds ?? 0)>0 ? t("Подробный учёт на паузе","Detailed tracking paused") : t("Подробный учёт выключен","Detailed tracking is off"))
+                Text(state.proUsageRecording ? t("Подробный учёт включён","Detailed tracking is on") : state.proUsageCaptureEnabled ? t("Подробный учёт на паузе","Detailed tracking paused") : t("Подробный учёт выключен","Detailed tracking is off"))
                     .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                 Spacer(minLength:0)
                 if state.proUsageCaptureEnabled {

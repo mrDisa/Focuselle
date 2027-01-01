@@ -9,7 +9,34 @@ struct ProProtectionTests {
     static let now = Date(timeIntervalSince1970: 2_000_000_000)
     static let context = ProProtectionContext(accountID: a.uppercased(), entitled: true, focused: true)
     static let available = AppRestrictionState(reason: .available)
+    static func testSchedulePresentation() {
+        var settings = ProProtectionSettings(accountID: a)
+        let event = ProScheduledProtectionWindow(planID: "math", title: "Geometry", category: "learn",
+                                                 start: now, end: now.addingTimeInterval(3600))
+        func status(_ at: Date = now, tracking: Bool = true, failed: Bool = false,
+                    live: Bool = false, paused: Bool = false) -> ProProtectionSettings.ScheduleState {
+            settings.scheduleState(event, at: at, excluded: [app], tracking: tracking,
+                                   unavailable: failed, live: live, paused: paused)
+        }
+        precondition(status() == .calendarOff)
+        settings.study.setActivation(.calendar)
+        settings.study.applications = [app]
+        precondition(status() == .empty)
+        settings.study.applications.insert("dev.example.messaging")
+        precondition(status(tracking: false) == .trackingOff)
+        precondition(status(failed: true) == .unavailable)
+        precondition(status(now.addingTimeInterval(-1)) == .scheduled)
+        precondition(status() == .configured)
+        precondition(status(live: true) == .active)
+        precondition(status(paused: true) == .paused)
+        precondition(status(event.end) == .ended)
+        settings.assignCalendarCategory("learn", to: nil)
+        precondition(status() == .unassigned)
+        print("PASS schedule preview: gaps in setup, opt-in, exclusions, draft, pause, active and boundaries")
+    }
+
     static func main() throws {
+        testSchedulePresentation()
         var settings = ProProtectionSettings(accountID: a)
         let protected = Set(["com.apple.finder", "dev.focuselle.local"])
         func sample(_ id: String = ProProtectionTests.chrome, domain: String? = "www.example.com",

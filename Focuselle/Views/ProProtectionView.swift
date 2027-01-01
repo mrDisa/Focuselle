@@ -19,7 +19,7 @@ struct WorkspaceProtectionPanel: View {
     let route: ProtectionPanelRoute
     let original: ProProtectionSettings
     let close: ()->Void
-    private enum Page:String,Hashable {case overview,activation,categories,apps,websites,consent,browser}
+    private enum Page:String,Hashable {case overview,schedule,activation,categories,apps,websites,consent,browser}
     #if PRO_FLOW_TESTS
     static var testInitialPage: String?
     #endif
@@ -27,6 +27,7 @@ struct WorkspaceProtectionPanel: View {
     @ProtectionViewState private var draft:ProProtectionSettings
     @ProtectionViewState private var mode:ProProtectionMode
     @ProtectionViewState private var page:Page = .overview
+    @ProtectionViewState private var selectedID:String?
     @ProtectionViewState private var query=""
     @ProtectionViewState private var domain=""
     @ProtectionViewState private var issue=""
@@ -38,6 +39,7 @@ struct WorkspaceProtectionPanel: View {
     init(state:AppState,tracker:ActivityTracker,palette:FocusPalette,route:ProtectionPanelRoute,settings:ProProtectionSettings,close:@escaping ()->Void) {
         self.state=state;self.tracker=tracker;self.palette=palette;self.route=route;self.original=settings;self.close=close
         _draft=ProtectionViewState(initialValue:settings)
+        _selectedID=ProtectionViewState(initialValue:route.planID)
         let contextual=route.category.flatMap{settings.calendarMode(for:$0) ?? ProProtectionMode.automatic(for:$0)}
         let next=tracker.nextCalendarProtection.flatMap{settings.calendarMode(for:$0.category)}
         _mode=ProtectionViewState(initialValue:contextual ?? tracker.proProtectionActiveMode ?? next ?? settings.timerMode)
@@ -87,8 +89,11 @@ struct WorkspaceProtectionPanel: View {
         guard validOwner else {issue=t("Аккаунт или настройки изменились. Закрой окно и открой снова.","Account or settings changed. Close and reopen.");return}
         guard tracker.canApplyProProtection(draft) else {issue=t("Изменения затрагивают активную защиту. Сначала приостанови её.","These changes affect active protection. Pause it first.");return}
         if let invalidMode {
-            mode=invalidMode;page = .overview
-            issue=t("Добавь хотя бы одно ограничение и, для календаря, категорию.","Add at least one restriction and a category for calendar protection.")
+            mode=invalidMode
+            let missingCategory=profile.runsOnCalendar && mapped.isEmpty
+            nav(missingCategory ? .categories : .overview)
+            issue=missingCategory ? t("Выбери категорию для расписания или отключи календарь в этом режиме.","Choose a category or turn off calendar activation for this profile.") :
+                t("Добавь приложение или сайт для блокировки.","Add an app or website to block.")
             return
         }
         let value=draft
@@ -99,6 +104,7 @@ struct WorkspaceProtectionPanel: View {
     }
     private var pageTitle:String {
         switch page {
+        case .schedule:return t("Расписание","Schedule")
         case .overview:return t("Защита фокуса","Focus protection")
         case .activation:return t("Когда блокировать","When to block")
         case .categories:return t("Категории занятий","Activity categories")
@@ -113,7 +119,7 @@ struct WorkspaceProtectionPanel: View {
     private func preferredHeight(for width:CGFloat)->CGFloat {
         let compact=width < 460
         switch page {
-        case .overview:return 690
+        case .overview,.schedule:return 690
         case .activation:return compact ? 520 : 432
         case .categories:return min(690,max(360,220+CGFloat(categories.count)*54))
         case .apps:return 650
@@ -136,6 +142,7 @@ struct WorkspaceProtectionPanel: View {
                         pageHeading
                         switch page {
                         case .overview:overview
+                        case .schedule:TimelineView(.everyMinute) { context in schedulePage(now:context.date) }
                         case .activation:activationPage
                         case .categories:categoryPage
                         case .apps:appPage
@@ -168,7 +175,13 @@ struct WorkspaceProtectionPanel: View {
     }
     private var navigationBar:some View {
         HStack(spacing:8) {
-            if page != .overview {
+            if page == .overview {
+                Button {nav(.schedule)} label:{
+                    Label(t("Расписание","Schedule"),systemImage:"calendar")
+                        .font(.callout.weight(.medium)).frame(minHeight:32)
+                }.buttonStyle(.plain).foregroundStyle(palette.ink)
+                    .accessibilityIdentifier("protection.center.schedule")
+            } else {
                 Button {nav(backDestination)} label:{
                     Image(systemName:"chevron.left").font(.system(size:14,weight:.medium))
                         .foregroundStyle(palette.secondary).frame(width:32,height:32).contentShape(Rectangle())
@@ -257,12 +270,12 @@ struct WorkspaceProtectionPanel: View {
                                 .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
                         }
                     }
-                    Toggle(t("Без временных исключений","No temporary exceptions"),isOn:Binding(get:{profile.isStrict},set:{draft[mode].strict=$0}))
+                    Toggle(t("Без исключений в таймере","No temporary exceptions during focus"),isOn:Binding(get:{profile.isStrict},set:{draft[mode].strict=$0}))
                         .toggleStyle(ProToggleStyle(palette:palette))
                 }.padding(12).workspacePanel(palette,radius:14)
             }
             Text(profile.runsOnCalendar ?
-                 t("Ограничения действуют с начала до конца занятия. Перерыв таймера их не снимает.","Restrictions apply from the start to the end of each scheduled activity. Timer breaks do not lift them.") :
+                 t("Защита по календарю действует даже в перерывах. Чтобы снять ограничения, поставь защиту на паузу.","Calendar protection stays on during timer breaks. Pause protection to lift the restrictions.") :
                  t("Выбери, когда Focuselle должен ограничивать приложения и сайты.","Choose when Focuselle should restrict apps and websites."))
                 .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             Label(t("Пока Focuselle запущен. Правила только на этом Mac.","While Focuselle is running. Rules stay on this Mac."),systemImage:"lock")
@@ -290,11 +303,78 @@ struct WorkspaceProtectionPanel: View {
             }.frame(maxWidth:.infinity,alignment:.leading).padding(12).contentShape(Rectangle())
         }.buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityIdentifier(identifier)
     }
+    private func scheduleStatus(_ event:ProScheduledProtectionWindow,now:Date,live:Bool) -> ProProtectionSettings.ScheduleState {
+        draft.scheduleState(event,at:now,excluded:tracker.ledger.excluded,tracking:tracker.enabled,
+                            unavailable:tracker.error,live:!dirty && live,
+                            paused:tracker.isCalendarProtectionPaused(event))
+    }
+
+    private func statusTitle(_ status:ProProtectionSettings.ScheduleState)->String {
+        switch status {
+        case .ended:return t("Завершено","Ended")
+        case .unassigned:return t("Нет режима","No profile")
+        case .calendarOff:return t("По календарю выключено","Calendar off")
+        case .empty:return t("Нет ограничений","No restrictions")
+        case .trackingOff:return t("Учёт выключен","Tracking off")
+        case .unavailable:return t("Учёт недоступен","Tracking unavailable")
+        case .scheduled:return t("По расписанию","Scheduled")
+        case .active:return t("Защита активна","Protection active")
+        case .paused:return t("На паузе","Paused")
+        case .configured:return t("Правило настроено","Rule configured")
+        }
+    }
+
+    private func schedulePage(now:Date)->some View {
+        let date=LocalDay.date(route.day) ?? Date()
+        let windows=state.scheduledProtectionWindows(on:date)
+        let active=Set(tracker.activeCalendarProtection)
+        return VStack(alignment:.leading,spacing:12) {
+            Text(date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide)))
+                .font(.headline)
+            Text(windows.isEmpty ?
+                 t("Добавь занятие со временем в календарь.","Add a timed activity in Calendar.") :
+                 t("Выбери занятие, чтобы настроить защиту всей категории. Время берётся из календаря.",
+                   "Choose an activity to edit protection for its whole category. Times follow Calendar."))
+                .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            if windows.contains(where:{ event in
+                guard event.end > now,let mode=draft.calendarProtectionMode(for:event.category) else{return false}
+                return !draft[mode].websites.isEmpty
+            }) {
+                WebsiteProtectionNotice(browser:state.browser,ru:ru).font(.caption).foregroundStyle(palette.secondary)
+            }
+            if dirty {Text(t("После сохранения","After saving")).font(.caption.weight(.medium))}
+            ForEach(windows,id:\.planID) { event in
+                let status=scheduleStatus(event,now:now,live:active.contains(event))
+                let assigned=draft.calendarMode(for:event.category)
+                Button {
+                    selectedID=event.planID
+                    mode=assigned ?? ProProtectionMode.automatic(for:event.category) ?? mode
+                    nav(.overview)
+                } label:{
+                    HStack(spacing:10) {
+                        Image(systemName:status == .active ? "shield.fill" : "shield").foregroundStyle(palette.secondary)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(event.title).font(.callout.weight(.medium)).lineLimit(2)
+                            Text(event.start.formatted(.dateTime.locale(state.locale).hour().minute())+" – "+event.end.formatted(.dateTime.locale(state.locale).hour().minute()))
+                                .monospacedDigit()
+                            Text([categoryTitle(event.category),assigned?.title(russian:ru),statusTitle(status)]
+                                .compactMap{$0}.joined(separator:" · ")).foregroundStyle(palette.secondary)
+                        }.font(.caption).fixedSize(horizontal:false,vertical:true)
+                        Spacer(minLength:0)
+                        if status != .ended {Image(systemName:"chevron.right").font(.caption)}
+                    }.padding(.vertical,4).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(status == .ended)
+                    .accessibilityIdentifier("protection.schedule."+event.planID)
+                Divider()
+            }
+        }
+    }
+
     private var preview:some View {
         let date=LocalDay.date(route.day) ?? .now
         let now=Date()
         let windows=state.scheduledProtectionWindows(on:date)
-        let selected=route.planID.flatMap{id in windows.first{$0.planID==id}}
+        let selected=selectedID.flatMap{id in windows.first{$0.planID==id}}
         let upcoming=windows.first{$0.end>now && draft.calendarMode(for:$0.category)==mode}
         let target=selected ?? upcoming ?? windows.first{$0.end>now}
         return VStack(alignment:.leading,spacing:10) {
@@ -306,23 +386,21 @@ struct WorkspaceProtectionPanel: View {
             }
             if let target {
                 let assigned=draft.calendarMode(for:target.category)
-                let protected=assigned.flatMap{draft.calendarProtectionMode(for:target.category)==$0 ? draft[$0]:nil}
-                let effective=protected.map{!$0.applications.subtracting(tracker.ledger.excluded).isEmpty || !$0.websites.isEmpty} ?? false
+                let status=scheduleStatus(target,now:now,live:tracker.activeCalendarProtection.contains(target))
                 HStack(alignment:.top,spacing:12) {
-                    Image(systemName:effective && tracker.enabled ? "shield.fill":"shield")
+                    Image(systemName:status == .active ? "shield.fill":"shield")
                         .font(.system(size:18,weight:.medium)).foregroundStyle(palette.accentLabel).frame(width:34,height:34)
                         .background(palette.elevated,in:RoundedRectangle(cornerRadius:10))
                     VStack(alignment:.leading,spacing:4) {
                         Text(target.title).font(.system(size:16,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
                         Text(target.start.formatted(.dateTime.locale(state.locale).hour().minute())+" – "+target.end.formatted(.dateTime.locale(state.locale).hour().minute()))
                             .font(.callout).monospacedDigit().foregroundStyle(palette.secondary)
-                        Text(effective ? (tracker.enabled ? t("Будет защищено","Protected when scheduled"):t("Включи учёт для защиты","Enable tracking to protect")) :
-                             t("Защита не настроена","Not yet protected"))
+                        Text(categoryTitle(target.category)+" · "+statusTitle(status))
                             .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
                     }
                     Spacer(minLength:0)
                 }
-                if assigned != mode {
+                if status == .ended { EmptyView() } else if assigned != mode {
                     Button {draft.assignCalendarCategory(target.category,to:mode);issue=""} label:{
                         Label(t("Связать «","Link “")+categoryTitle(target.category)+t("» с режимом ","” to ")+mode.title(russian:ru),systemImage:"link")
                             .font(.caption.weight(.medium))
@@ -338,7 +416,7 @@ struct WorkspaceProtectionPanel: View {
                         .buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:30,compact:true))
                 }
             } else {
-                Label(t("Нет занятий со временем на выбранную дату.","No timed activities on the selected date."),systemImage:"calendar")
+                Label(t("Нет предстоящих занятий со временем. Добавь время в календаре.","No upcoming timed activities. Set a time in Calendar."),systemImage:"calendar")
                     .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             }
         }.padding(14).workspacePanel(palette,radius:14)

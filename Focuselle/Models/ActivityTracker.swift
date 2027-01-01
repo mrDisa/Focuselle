@@ -390,6 +390,9 @@ final class ActivityTracker: ObservableObject {
             return !settings[mode].applications.subtracting(ledger.excluded).isEmpty || !settings[mode].websites.isEmpty
         }
     }
+    func isCalendarProtectionPaused(_ event:ProScheduledProtectionWindow)->Bool {
+        pausedCalendarProtection.contains(event)
+    }
     var calendarProtectionPaused:Bool {
         calendarWindows(includePaused:true).contains{pausedCalendarProtection.contains($0)}
     }

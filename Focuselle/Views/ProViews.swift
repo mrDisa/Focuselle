@@ -198,6 +198,10 @@ struct PlanComparisonPage: View {
                 state.screen = .activity;state.progressSection = .apps;state.selectReportPeriod(.today)
             }
             Divider()
+            guideRow("calendar.badge.clock",text("Подобрать время","Find time"),text("Календарь · проверь предложение до добавления","Calendar · preview a plan before adding it")) {
+                state.plannerDate = .now;state.openPro(.plan)
+            }
+            Divider()
             guideRow("square.stack",text("Повторить распорядок","Reuse a routine"),text("Календарь · сохрани и повтори расписание","Calendar · save and repeat a routine")) {
                 state.plannerDate = .now;state.openPro(.templates)
             }
@@ -578,7 +582,6 @@ struct ProPlannerPanel: View {
     @ProViewState<Date> private var date = Date()
     @ProViewState<ProWorkspacePlan?> private var draft = nil
     @ProViewState<String> private var message = ""
-    @ProViewState<Date?> private var updatedAt = nil
     @ProViewState<Bool> private var unchanged = false
     @ProViewState<Bool> private var calculating = false
     @FocuselleDismiss private var dismiss
@@ -636,7 +639,7 @@ struct ProPlannerPanel: View {
             unchanged=previous?.blocks == next.proposal.blocks && previous?.deferred == next.proposal.deferred &&
                 previous?.goalProgress == next.proposal.goalProgress
             draft=next
-            requiresStart=false;message="";updatedAt=Date()
+            requiresStart=false;message=""
         } catch ProWorkspaceFailure.startRequired {
             draft=nil;requiresStart=true;message=""
         } catch ProWorkspaceFailure.invalid {
@@ -826,14 +829,10 @@ struct ProPlannerPanel: View {
                 VStack(alignment:.leading,spacing:9) {
                     Text(text("С какого времени планировать этот день?","When should planning start on this day?"))
                         .font(.system(size:14,weight:.semibold)).fixedSize(horizontal:false,vertical:true)
-                    Text(text("Истории пока мало. Выбери удобное начало — это не оценка твоих привычек.",
-                              "There is not enough history yet. Choose a convenient start; this is not a prediction of your habits."))
+                    Text(text("Укажи самое раннее время. Сначала увидишь предварительный план.",
+                              "Choose the earliest start. You’ll see a preview before anything is added."))
                         .font(.caption).foregroundStyle(palette.secondary)
                     startControls
-                    Button(text("Выбрать начало и рассчитать","Choose start and calculate")) {
-                        customStart=true;calculateIfChanged()
-                    }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
-                        .disabled(workspace != state.proWorkspaceGeneration)
                 }.padding(.vertical,4)
             }
             if adaptive && !embedded {transferControls(options)}
@@ -968,9 +967,12 @@ struct ProPlannerPanel: View {
 
     private var footerStatus:String {
         if calculating {return text("Обновляем предложение…","Updating proposal…")}
-        if let updatedAt, let draft, draft.proposal.errors.isEmpty {
-            let time=updatedAt.formatted(.dateTime.locale(state.locale).hour().minute().second())
-            return text("Предложение готово · ","Proposal ready · ")+time
+        if requiresStart {return text("Начало с ","Start at ")+time(startMinute)}
+        if let draft, draft.proposal.errors.isEmpty {
+            if draft.proposal.blocks.isEmpty {
+                return text("Нечего добавлять. Проверь время и занятия.","Nothing to add. Check the time and activities.")
+            }
+            return text("Предпросмотр · ","Preview · ")+state.actualActivityTime(Double(draft.proposal.plannedMinutes)*60)
         }
         return text("План пока не изменён","Calendar unchanged")
     }
@@ -987,9 +989,19 @@ struct ProPlannerPanel: View {
                 Text(footerStatus).font(.caption).monospacedDigit()
                 Spacer()
             }.foregroundStyle(palette.secondary)
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:8) {refreshAction;Spacer(minLength:0);applyAction}
-                VStack(alignment:.leading,spacing:8){refreshAction;applyAction}.frame(maxWidth:.infinity,alignment:.leading)
+            if requiresStart {
+                Button(text("Показать план","Preview plan")) {
+                    customStart=true;calculateIfChanged()
+                }.buttonStyle(WorkspaceActionStyle(palette:palette,emphasized:true))
+                    .disabled(workspace != state.proWorkspaceGeneration || !state.hasPro)
+                    .accessibilityIdentifier("pro.smartPlan.previewStart")
+            } else if draft?.proposal.blocks.isEmpty != false {
+                refreshAction
+            } else {
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) {refreshAction;Spacer(minLength:0);applyAction}
+                    VStack(alignment:.leading,spacing:8){refreshAction;applyAction}.frame(maxWidth:.infinity,alignment:.leading)
+                }
             }
         }.padding(16).frame(maxWidth:720,alignment:.leading).frame(maxWidth:.infinity)
             .background(palette.background)
@@ -1411,9 +1423,8 @@ struct ProTemplatesPanel:View{
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             if !embedded {Text(text("Шаблоны распорядка","Day templates")).font(.system(size:28,weight:.medium))}
-            Text(text("Один распорядок — много дней","One routine, many days")).font(.system(size:21,weight:.semibold))
-            Text(text("Сохрани занятия из календаря один раз. Потом добавляй их в другие даты или повторяй каждую неделю.",
-                      "Save a day of activities once. Add them to other dates or repeat weekly."))
+            Text(text("Сохрани день и повторяй его по неделям. Удаление шаблона не меняет календарь.",
+                      "Save a day and repeat it weekly. Deleting a template leaves scheduled activities intact."))
                 .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
             if let selected {
                 application(selected)

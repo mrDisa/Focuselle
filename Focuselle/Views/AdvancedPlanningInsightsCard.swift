@@ -449,6 +449,7 @@ struct ProWeeklyReviewCard:View {
         }.foregroundStyle(palette.ink).padding(16).frame(maxWidth:.infinity,alignment:.leading)
         .workspacePanel(palette,radius:18)
         .accessibilityIdentifier("progress.pro.weekly")
+        .onChange(of:range){_,_ in selectedDay=nil;goalsExpanded=false}
         .onChange(of:state.proWorkspaceGeneration){_,_ in
             selectedDay=nil;reviewRoute=nil;distractionSetup=false;goalsExpanded=false
         }
@@ -532,6 +533,9 @@ struct ProWeeklyReviewCard:View {
                 Label(t("План","Plan"),systemImage:"minus").foregroundStyle(palette.chartSecondary)
                 Label(t("Факт","Actual"),systemImage:"minus").foregroundStyle(palette.chartInk)
                 Spacer(minLength:0)
+                if selectedDay == nil {
+                    Text(t("Выбери день","Select a day")).foregroundStyle(palette.secondary)
+                }
             }.font(.caption)
             GeometryReader {geo in
                 let barWidth:CGFloat=min(23,max(9,geo.size.width/7*0.24))
@@ -550,10 +554,23 @@ struct ProWeeklyReviewCard:View {
                             .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     Spacer(minLength:0)
-                    Button(t("Записи","Records")){
-                        if let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) {
-                            state.selectReportRange(start:date,end:date);state.progressSection = .activities
+                    HStack(spacing:5) {
+                        if day.hasRecords {
+                            Button(t("Записи","Records")){
+                                if let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) {
+                                    state.selectReportRange(start:date,end:date);state.progressSection = .activities
+                                }
+                            }.accessibilityIdentifier("progress.pro.day.records")
                         }
+                        Button {
+                            guard state.hasPro,let date=LocalDay.date(day.day,timeZone:range.calendar.timeZone) else{return}
+                            state.plannerDate=date;state.highlightedPlanID=nil;state.openPlanner()
+                        } label: {
+                            Image(systemName:"calendar")
+                        }
+                        .help(t("Открыть день в календаре","Open day in Calendar"))
+                        .accessibilityLabel(t("Открыть день в календаре","Open day in Calendar"))
+                        .accessibilityIdentifier("progress.pro.day.calendar")
                     }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
                 }.padding(9).background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
                     .accessibilityIdentifier("progress.pro.weekly.selected")

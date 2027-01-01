@@ -119,6 +119,25 @@ struct ProProtectionSettings: Codable, Equatable {
         return mode
     }
 
+    // Presentation only. A matching rule alone does not establish live enforcement.
+    enum ScheduleState: Equatable {
+        case ended, unassigned, calendarOff, empty, trackingOff, unavailable, scheduled, active, paused, configured
+    }
+
+    func scheduleState(_ event: ProScheduledProtectionWindow, at now: Date, excluded: Set<String>,
+                       tracking: Bool, unavailable: Bool, live: Bool, paused: Bool) -> ScheduleState {
+        guard event.end > now else { return .ended }
+        guard let mode = calendarMode(for: event.category) else { return .unassigned }
+        let profile = self[mode]
+        guard profile.runsOnCalendar else { return .calendarOff }
+        guard !profile.applications.subtracting(excluded).isEmpty || !profile.websites.isEmpty else { return .empty }
+        guard tracking else { return .trackingOff }
+        guard !unavailable else { return .unavailable }
+        guard event.contains(now) else { return .scheduled }
+        if paused { return .paused }
+        return live ? .active : .configured
+    }
+
     init(accountID: String) { self.accountID = accountID }
 
     subscript(mode: ProProtectionMode) -> ProProtectionProfile {

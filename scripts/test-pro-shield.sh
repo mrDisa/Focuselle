@@ -27,3 +27,4 @@ xcrun swiftc -j 4 -D PRO_FLOW_TESTS -parse-as-library -swift-version 5 -module-c
     "${sources[@]}" Tests/SupabaseAuthMock.swift Tests/PlanNavigationTests.swift Tests/AccountSyncTests.swift Tests/ProShieldTests.swift -F "$sdk" -framework Sparkle \
     -Xlinker -rpath -Xlinker "$sdk" -lsqlite3 -o .build/ProShieldTests
 .build/ProShieldTests
+.build/ProShieldTests --schedule-entry

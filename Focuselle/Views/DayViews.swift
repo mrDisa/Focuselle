@@ -2878,7 +2878,11 @@ struct ActivityPlannerView: View {
         HStack(spacing:4) {
             if !past && state.hasPro {
                 Button {state.openProtection(on:state.plannerDate)} label:{
-                    Image(systemName:"shield").font(.system(size:15,weight:.medium)).frame(width:18,height:18)
+                    if wide {
+                        Label(state.language=="ru" ? "Защита" : "Protection",systemImage:"shield").fixedSize()
+                    } else {
+                        Image(systemName:"shield").font(.system(size:15,weight:.medium)).frame(width:18,height:18)
+                    }
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:34,compact:true))
                     .help(state.language=="ru" ? "Защита по расписанию":"Calendar protection")
                     .accessibilityLabel(state.language=="ru" ? "Защита по расписанию":"Calendar protection")
@@ -2889,11 +2893,17 @@ struct ActivityPlannerView: View {
                     Button {state.openPro(.plan)}label:{Label(state.language=="ru" ? "Подобрать время для целей":"Find time for goals",systemImage:"calendar.badge.clock")}
                     Button {state.openPro(.adapt)}label:{Label(state.language=="ru" ? "Предложить переносы":"Suggest rescheduling",systemImage:"arrow.triangle.2.circlepath")}
                 }label:{
-                    Image(systemName:"ellipsis").font(.system(size:16,weight:.semibold)).frame(width:34,height:34)
-                        .background(palette.elevated,in:Circle())
+                    if wide {
+                        Label(state.language=="ru" ? "Планирование" : "Planning",systemImage:"calendar.badge.clock")
+                            .font(.callout.weight(.medium)).foregroundStyle(palette.ink)
+                            .padding(.horizontal,10).frame(height:34).background(palette.elevated,in:Capsule())
+                    } else {
+                        Image(systemName:"ellipsis").font(.system(size:16,weight:.semibold)).frame(width:34,height:34)
+                            .background(palette.elevated,in:Circle())
+                    }
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help(state.language=="ru" ? "Дополнительные инструменты":"Additional tools")
-                    .accessibilityLabel(state.language=="ru" ? "Дополнительные инструменты":"Additional tools")
+                    .help(state.language=="ru" ? "Планирование и шаблоны":"Planning and templates")
+                    .accessibilityLabel(state.language=="ru" ? "Планирование и шаблоны":"Planning and templates")
                     .accessibilityIdentifier("calendar.toolbar.additional")
             }
             Button {state.proSheet=nil;state.plannerCatalogOpen.toggle()} label:{

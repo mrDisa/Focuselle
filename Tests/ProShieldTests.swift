@@ -14,6 +14,56 @@ import SwiftUI
         func advance(_ seconds: Double) { date.addTimeInterval(seconds); uptime += seconds }
     }
 
+    static func scheduleEntry(_ state:AppState,_ output:URL) async throws {
+        let calendar=Calendar.current
+        let date=calendar.date(byAdding:.day,value:1,to:calendar.startOfDay(for:.now))!
+        let key=LocalDay.string(date)
+        state.language="ru"
+        let goal=PersonalGoal(title:"Английский B2",targetMinutes:45)
+        precondition(state.saveGoal(goal))
+        let lesson=Pastime(id:"lesson",category:"learn",minutes:45,energy:1,resource:"none",name:"Английский с Анной")
+        let cut=Pastime(id:"edit",category:"work",minutes:60,energy:1,resource:"screen",name:"Монтаж интервью")
+        let walk=Pastime(id:"walk",category:"move",minutes:30,energy:1,resource:"none",name:"Прогулка")
+        state.day.own=[lesson,cut,walk]
+        state.day.goalAssignments=[lesson.id:goal.id]
+        let plans=[ActivityPlan(item:lesson,day:key,startMinute:540),ActivityPlan(item:cut,day:key,startMinute:660),
+                   ActivityPlan(item:walk,day:key,startMinute:840)]
+        state.day.activityPlans=plans
+        state.plannerDate=date
+        state.openPlanner()
+        let settings=state.activity.proProtectionSettings!
+        let w:CGFloat=1140
+        let h:CGFloat=840
+        let window=NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:w,height:h),styleMask:[.borderless],backing:.buffered,defer:false)
+        let host=NSHostingView(rootView:WorkspaceView(state:state).environment(\.colorScheme,.light).frame(width:w,height:h))
+        window.contentView=host
+        window.appearance=NSAppearance(named:.aqua)
+        window.orderFront(nil)
+        defer {window.orderOut(nil)}
+        let prefix="entry-"+state.language+"-"+String(Int(w))+"-"
+        func shot(_ name:String) async throws {
+            try await Task.sleep(for:.milliseconds(470))
+            host.layoutSubtreeIfNeeded()
+            try capture(host,output.appendingPathComponent(prefix+name+".png"))
+        }
+        try await shot("calendar")
+        func click(_ x:CGFloat,_ top:CGFloat,_ name:String) async throws {
+            PlanNavigationTests.click(window,at:NSPoint(x:x,y:h-top))
+            try await shot(name)
+        }
+        try await click(864,35,"toolbar")
+        guard case .protection?=state.workspaceModal else {preconditionFailure("Missing protection modal")}
+        try await click(345,101,"schedule")
+        try await click(450,340,"pick")
+        try await click(419,467,"calendar-enable")
+        precondition(state.activity.proProtectionSettings==settings)
+        try await click(780,736,"saved")
+        precondition(state.workspaceModal==nil)
+        precondition(state.activity.proProtectionSettings?.work.activation == .both)
+        precondition(!state.activity.enabled && state.day.plans(on:date)==plans)
+        print("PASS Calendar → Schedule → Work → save without changing tracking or plans")
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--dummy" {
@@ -61,6 +111,10 @@ import SwiftUI
             $0.work.websites = ["video.invalid","feed.invalid"]
         })
         precondition(!tracker.enabled && !tracker.consented)
+        if CommandLine.arguments.contains("--schedule-entry") {
+            try await scheduleEntry(state,output)
+            return
+        }
         precondition(tracker.timerProtection(at:sample.date)?.phase == .unavailable)
         let owner = state.proWorkspaceGeneration
         let prior = tracker.ledger.categories[dummy]
@@ -332,7 +386,7 @@ import SwiftUI
                 // Render each real modal page with the same account-bound draft.
                 // The test route only selects its initial page; no real settings are written.
                 defer { WorkspaceProtectionPanel.testInitialPage = nil }
-                for name in ["overview","activation","categories","apps","websites","consent","browser"] {
+                for name in ["overview","schedule","activation","categories","apps","websites","consent","browser"] {
                     WorkspaceProtectionPanel.testInitialPage = name
                     let pageHost=NSHostingView(rootView:WorkspaceProtectionPanel(state:state,tracker:state.activity,
                         palette:palette,route:route,settings:settings,close:{})

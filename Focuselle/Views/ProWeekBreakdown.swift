@@ -185,6 +185,7 @@ struct ProWeekBreakdown:View {
                 Text(t("Сравниваем только завершённые занятия с однозначной записью времени.",
                        "Only completed plans with unambiguous records are compared.")).font(.caption)
             }
+            let peak=detail.cells.filter{$0.key.activity == line.id}.values.reduce(1.0){max($0,$1.planned,$1.actual)}
             ForEach(weekly.report.days) { date in
                 let key=ProWeekDetail.Key(day:date.day,activity:line.id)
                 if (day==nil || day==date.day),let cell=detail.cells[key] {
@@ -194,6 +195,23 @@ struct ProWeekBreakdown:View {
                             Spacer(minLength:0)
                             Text((cell.planned>0 ? time(cell.planned):"—")+" / "+(cell.actual>0 ? time(cell.actual):"—"))
                                 .monospacedDigit()
+                        }
+                        if day == nil {
+                            Button {
+                                day=date.day
+                            } label:{
+                                HStack(spacing:10) {
+                                    GeometryReader { geo in
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Capsule().fill(palette.chartSecondary).frame(width:geo.size.width*cell.planned/peak,height:3)
+                                            Capsule().fill(palette.chartInk).frame(width:geo.size.width*cell.actual/peak,height:5)
+                                        }
+                                    }.frame(height:11)
+                                    Image(systemName:"chevron.right").font(.caption2)
+                                }.frame(minHeight:26).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(t("Показать день · ","Show day · ")+dateLabel(date.day))
+                                .accessibilityIdentifier("progress.pro.activity.day."+date.day)
                         }
                         let separate=cell.comparisons.count>1 || cell.comparisons.contains{$0.actual != cell.actual || $0.planned != cell.planned}
                         ForEach(cell.comparisons,id:\.planID) { attempt in

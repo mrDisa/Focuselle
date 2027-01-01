@@ -179,7 +179,14 @@ import SwiftUI
                 try await clickAndCheck(width*0.75,dark ? 400:360,"selected")
                 try await clickAndCheck(90,dark ? 640:590,"selected-activity")
                 precondition(state.progressSection == .analysis && state.reportRange.dayKeys==ProWeeklyPeriod.range()!.dayKeys)
-                print("PASS native weekly activity, day and filtered activity clicks "+theme)
+                let previousScreen=state.screen
+                let expected=Calendar.current.date(byAdding:.day,value:5,to:state.reportRange.start)!
+                PlanNavigationTests.click(window,at:NSPoint(x:width-58,y:height-(dark ? 504:470)))
+                try await PlanNavigationTests.wait {
+                    state.screen == .planner && Calendar.current.isDate(state.plannerDate,inSameDayAs:expected)
+                }
+                state.screen=previousScreen
+                print("PASS weekly activity, day, filtered activity and calendar date clicks "+theme)
             }
             if scenario=="revoke" && !dark {
                 PlanMock.status = .free
