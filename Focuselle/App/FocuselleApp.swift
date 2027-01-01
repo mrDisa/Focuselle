@@ -56,7 +56,9 @@ struct FocuselleApp: App {
 
     var body: some Scene {
         Window("", id: "main") {
-            FocuselleRoot(state: state)
+            FocuselleScaleContainer(percent: state.interfaceScalePercent) {
+                FocuselleRoot(state: state)
+            }
                 .background(MainWindowDragSetup())
                 .preferredColorScheme(state.resolvedColorScheme)
                 .environment(\.colorScheme, state.resolvedColorScheme)
@@ -124,6 +126,20 @@ struct FocuselleApp: App {
                     Divider()
                     Button(state.text("desktopKeys")) { state.openSettings(.shortcuts); revealMainWindow() }
                 }
+            }
+            CommandGroup(after: .toolbar) {
+                Button(state.language == "ru" ? "Увеличить масштаб" : "Zoom In") {
+                    state.applyInterfaceZoom(.increase)
+                }.keyboardShortcut("+", modifiers: .command)
+                    .disabled(state.interfaceScalePercent >= 150)
+                Button(state.language == "ru" ? "Уменьшить масштаб" : "Zoom Out") {
+                    state.applyInterfaceZoom(.decrease)
+                }.keyboardShortcut("-", modifiers: .command)
+                    .disabled(state.interfaceScalePercent <= 80)
+                Button(state.language == "ru" ? "Сбросить масштаб" : "Actual Size") {
+                    state.applyInterfaceZoom(.reset)
+                }.keyboardShortcut("0", modifiers: .command)
+                    .disabled(state.interfaceScalePercent == 100)
             }
             CommandGroup(replacing: .appSettings) {
                 Button(state.text("settings") + "…") {
@@ -550,11 +566,33 @@ final class MainWindowDragSurface:NSView {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private let limitShield = ActivityLimitShield()
     private var statusMenu: FocuselleStatusMenu?
+    private var scaleKeyMonitor: Any?
+    private func monitorScaleKeys(_ state: AppState) {
+        guard scaleKeyMonitor == nil else { return }
+        // Accept both the physical equals/plus key and a shifted plus sign
+        // without intercepting shortcuts in other apps or the status popover.
+        scaleKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak state] event in
+            let handled = MainActor.assumeIsolated {
+                guard let state, let window = event.window,
+                      (window.identifier?.rawValue == "main" || window.toolbar?.identifier == "Focuselle.main.chrome"),
+                      let command = InterfaceZoomCommand.resolve(key: event.charactersIgnoringModifiers, modifiers: event.modifierFlags)
+                else { return false }
+                state.applyInterfaceZoom(command)
+                return true
+            }
+            return handled ? nil : event
+        }
+    }
+
     func configureStatusMenu(state: AppState, open: @escaping () -> Void) {
+        monitorScaleKeys(state)
         if let statusMenu { statusMenu.onOpen = open }
         else { statusMenu = FocuselleStatusMenu(state:state,onOpen:open) }
     }
-    func applicationWillTerminate(_ notification: Notification) { statusMenu?.remove(); statusMenu=nil }
+    func applicationWillTerminate(_ notification: Notification) {
+        if let scaleKeyMonitor { NSEvent.removeMonitor(scaleKeyMonitor); self.scaleKeyMonitor = nil }
+        statusMenu?.remove(); statusMenu=nil
+    }
     private var appearanceObservation: NSKeyValueObservation?
     private var dockIcons: [String: NSImage] = [:]
     private var notificationAction: ((String, String?) -> Void)?

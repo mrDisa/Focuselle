@@ -134,6 +134,11 @@ struct SettingsView: View {
                 ForEach([Theme.system, .light, .dark], id: \.self) { Text(state.text($0.rawValue)).tag($0) }
             }
             Divider()
+            SettingsPicker(title: state.language == "ru" ? "Масштаб интерфейса" : "Interface scale",
+                           selection: Binding(get: { state.interfaceScalePercent }, set: { state.setInterfaceScale($0) })) {
+                ForEach(InterfaceZoomCommand.levels, id: \.self) { Text("\($0)%").tag($0) }
+            }
+            Divider()
             SettingsPicker(title: state.text("language"), selection: $state.language) {
                 ForEach(AppLanguage.allCases, id: \.rawValue) { language in
                     Text(language.title).tag(language.rawValue)
@@ -261,6 +266,12 @@ struct KeyboardShortcutsGuide: View {
                 shortcut(state.text("calendar"), "⇧⌘P")
                 Divider()
                 shortcut(state.text("startPause"), "⇧⌘S")
+                Divider()
+                shortcut(t("Увеличить масштаб", "Zoom in"), "⌘+")
+                Divider()
+                shortcut(t("Уменьшить масштаб", "Zoom out"), "⌘-")
+                Divider()
+                shortcut(t("Масштаб 100%", "Actual size"), "⌘0")
             }
         }.accessibilityIdentifier("keyboard.shortcuts.guide")
     }

@@ -3,6 +3,27 @@ import AppKit
 
 private typealias WelcomeState<Value> = SwiftUI.State<Value>
 
+/// Lay out the workspace at its logical size, then scale it into the
+/// physical window. Native titlebar controls stay outside this transform.
+struct FocuselleScaleContainer<Content: View>: View {
+    let percent: Int
+    @ViewBuilder let content: Content
+    private var requested: CGFloat { CGFloat(InterfaceZoomCommand.normalized(percent)) / 100 }
+    var body: some View {
+        GeometryReader { area in
+            let width = max(1, area.size.width), height = max(1, area.size.height)
+            // While the system is resizing a narrow window, never crop a
+            // minimum-size editor or onboarding screen.
+            let scale = min(requested, max(0.01, min(width / 340, height / 400)))
+            content
+                .frame(width: width / scale, height: height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: width, height: height, alignment: .topLeading)
+                .clipped()
+        }.frame(minWidth: max(340, 340 * requested), minHeight: max(400, 400 * requested))
+    }
+}
+
 struct FocuselleRoot: View {
     @ObservedObject var state: AppState
     @ObservedObject private var updates:UpdateController
@@ -69,7 +90,7 @@ struct OnboardingView: View {
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 680
-            let inset: CGFloat = wide ? 32 : 16
+            let inset: CGFloat = wide ? (step == .tour ? 23 : 32) : 14
             VStack(spacing: 12) {
                 HStack(spacing: 9) {
                     emblem(size: wide ? 38 : 32)
@@ -199,15 +220,31 @@ struct OnboardingView: View {
                         VStack(alignment:.leading,spacing:4) {
                             Text(state.text("welcomeTour"+item.id+"Title")).font(.system(size:13.5,weight:.semibold))
                                 .fixedSize(horizontal:false,vertical:true)
-                            Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12))
+                            Text(tourDetail(item.id)).font(.system(size:12))
                                 .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
                         }
                         Spacer(minLength:0)
-                    }.padding(10).frame(maxWidth:.infinity,minHeight:wide ? 72 : nil,alignment:.topLeading)
+                    }.padding(8).frame(maxWidth:.infinity,minHeight:wide ? 59 : nil,alignment:.topLeading)
                         .workspacePanel(palette,radius:12).accessibilityElement(children:.combine)
+                        .help(state.text("welcomeTour"+item.id+"Detail"))
                 }
             }
         }.accessibilityIdentifier("welcome.featureTour")
+    }
+
+    private func tourDetail(_ id: String) -> String {
+        guard ["ru","en"].contains(state.language) else { return state.text("welcomeTour"+id+"Detail") }
+        switch id {
+        case "Today": return t("Следующее занятие, свободное время и итоги.", "Next activity, free time and daily review.")
+        case "Calendar": return t("План, перенос занятий и импорт .ics.", "Plan, reschedule and import .ics events.")
+        case "Goals": return t("Норма времени и регулярные привычки.", "Time targets and habits you can stick to.")
+        case "Focus": return t("Работа, отдых и таймер в меню Mac.", "Work, breaks and a menu-bar timer.")
+        case "Progress": return t("План и факт, время по целям и графики.", "See planned vs actual time and goal charts.")
+        case "Protection": return t("Учёт по желанию; строгие режимы в Pro.", "Optional app tracking; strict protection in Pro.")
+        case "Account": return t("Гостевой режим или синхронизация в профиле.", "Use as a guest or enable sync in your profile.")
+        case "Pro": return t("Расширенный разбор и автоматизация. Покупка пока недоступна.", "Advanced review and automation. Purchasing is not available yet.")
+        default: return state.text("welcomeTour"+id+"Detail")
+        }
     }
 
     private var quickCaptureExample: some View {
@@ -225,8 +262,8 @@ struct OnboardingView: View {
                     ShortcutKeycaps(keys: "⌃⌥N", palette: palette)
                 }
             }
-            Text(t("После настройки нажми эти клавиши, пока Focuselle запущен. Введи название и сохрани занятие. Все сочетания — в меню профиля.",
-                   "After setup, press these keys while Focuselle is running. Enter an activity and save it. Find all shortcuts in the profile menu."))
+            Text(t("После настройки нажми эти клавиши, пока Focuselle запущен. Все сочетания — в меню профиля.",
+                   "After setup, press these keys while Focuselle is running. Find all shortcuts in the profile menu."))
                 .font(.system(size: 12.5)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.selected, in: RoundedRectangle(cornerRadius: 13))
@@ -290,7 +327,7 @@ struct OnboardingView: View {
                 ForEach([10, 15, 30, 60], id: \.self) { minutes in
                     Button { draft.goal.targetMinutes = minutes } label: {
                         Text(String(minutes)).frame(maxWidth: .infinity)
-                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: draft.goal.targetMinutes == minutes, rounded: true))
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, emphasized: draft.goal.targetMinutes == minutes))
                         .accessibilityAddTraits(draft.goal.targetMinutes == minutes ? .isSelected : [])
                 }
             }

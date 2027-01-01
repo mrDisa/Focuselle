@@ -7,6 +7,33 @@ enum PlanStatus: Equatable {
     case guest, checking, unavailable, pending, free, pro(Date)
 }
 
+/// Discrete device-local zoom levels. This is UI preference, not workspace data.
+enum InterfaceZoomCommand: Equatable {
+    case increase, decrease, reset
+    static let levels = Array(stride(from: 80, through: 150, by: 10))
+    static func normalized(_ value: Int) -> Int {
+        let clamped = max(80, min(150, value))
+        return ((clamped + 5) / 10) * 10
+    }
+    func applying(to percent: Int) -> Int {
+        let current = Self.normalized(percent)
+        switch self {
+        case .increase: return Self.normalized(current + 10)
+        case .decrease: return Self.normalized(current - 10)
+        case .reset: return 100
+        }
+    }
+    static func resolve(key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
+        guard modifiers.contains(.command), !modifiers.contains(.control), !modifiers.contains(.option) else { return nil }
+        switch key {
+        case "+", "=": return .increase
+        case "-" where !modifiers.contains(.shift): return .decrease
+        case "0" where !modifiers.contains(.shift): return .reset
+        default: return nil
+        }
+    }
+}
+
 enum Screen: String, CaseIterable, Identifiable {
     case home, planner, focus, activity, settings
     var id: String { rawValue }
@@ -335,6 +362,17 @@ final class AppState: ObservableObject {
     @Published var visualStyle: VisualStyle { didSet { defaults.set(visualStyle.rawValue, forKey: "visualStyle") } }
     @Published var timerFace: TimerFace { didSet { defaults.set(timerFace.rawValue, forKey: "timerFace") } }
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    @Published private(set) var interfaceScalePercent: Int
+    func setInterfaceScale(_ percent: Int) {
+        let next = InterfaceZoomCommand.normalized(percent)
+        guard next != interfaceScalePercent else { return }
+        interfaceScalePercent = next
+        defaults.set(next, forKey: "interfaceScalePercent")
+    }
+    func applyInterfaceZoom(_ command: InterfaceZoomCommand) {
+        setInterfaceScale(command.applying(to: interfaceScalePercent))
+    }
+
     @Published private(set) var systemColorScheme: ColorScheme = .light
     var resolvedColorScheme: ColorScheme { theme.resolved(system: systemColorScheme) }
 
@@ -887,6 +925,7 @@ final class AppState: ObservableObject {
         visualStyle = VisualStyle(rawValue: savedStyle == "olive" ? "classic" : savedStyle) ?? .focuselle
         timerFace = TimerFace(rawValue: defaults.string(forKey: "timerFace") ?? "") ?? (savedStyle == "focuselle" ? .scale : .ring)
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "system") ?? .system
+        interfaceScalePercent = InterfaceZoomCommand.normalized(defaults.object(forKey: "interfaceScalePercent") as? Int ?? 100)
         systemColorScheme = Theme.systemScheme(for: NSApplication.shared.effectiveAppearance)
         language = AppLanguage.preferred([defaults.string(forKey: "language")].compactMap { $0 } + Locale.preferredLanguages)
         profileVisitDays = Set(defaults.stringArray(forKey: "profileVisitDays.v1") ?? [])

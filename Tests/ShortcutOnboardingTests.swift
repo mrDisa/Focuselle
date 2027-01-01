@@ -20,6 +20,27 @@ import SwiftUI
         state.finishAccountAuth(initial: true)
         let before = state.day
         precondition(WelcomeStep.allCases.count == 7)
+        precondition(state.interfaceScalePercent == 100)
+        precondition(InterfaceZoomCommand.resolve(key: "+", modifiers: [.command, .shift]) == .increase)
+        precondition(InterfaceZoomCommand.resolve(key: "=", modifiers: .command) == .increase)
+        precondition(InterfaceZoomCommand.resolve(key: "-", modifiers: .command) == .decrease)
+        precondition(InterfaceZoomCommand.resolve(key: "0", modifiers: .command) == .reset)
+        precondition(InterfaceZoomCommand.resolve(key: ",", modifiers: .command) == nil)
+        precondition(InterfaceZoomCommand.resolve(key: "=", modifiers: [.command, .option]) == nil)
+        state.applyInterfaceZoom(.increase)
+        precondition(state.interfaceScalePercent == 110 && defaults.integer(forKey: "interfaceScalePercent") == 110)
+        state.setInterfaceScale(Int.max)
+        precondition(state.interfaceScalePercent == 150)
+        state.applyInterfaceZoom(.increase)
+        precondition(state.interfaceScalePercent == 150)
+        state.setInterfaceScale(Int.min)
+        precondition(state.interfaceScalePercent == 80)
+        state.applyInterfaceZoom(.decrease)
+        precondition(state.interfaceScalePercent == 80)
+        state.applyInterfaceZoom(.reset)
+        precondition(state.interfaceScalePercent == 100)
+        for percent in [80, 120, 150] { try await verifyScale(percent: percent) }
+
         precondition(!state.quickCaptureShortcutRegistered)
         state.updateQuickCaptureShortcutRegistration(true)
         precondition(state.quickCaptureShortcutRegistered)
@@ -47,11 +68,22 @@ import SwiftUI
             draft.step = .tour
             try await render(OnboardingView(state: state, draft: draft), width: 340, height: 400,
                              dark: dark, path: output.appendingPathComponent("welcome-compact-" + tag + ".png"))
+            state.updateQuickCaptureShortcutRegistration(true)
             try await render(KeyboardShortcutsGuide(state: state, palette: palette).padding(16).background(palette.background),
-                             width: 530, height: 680, dark: dark, path: output.appendingPathComponent("shortcuts-" + tag + ".png"))
+                             width: 530, height: 790, dark: dark, path: output.appendingPathComponent("shortcuts-" + tag + ".png"))
             try await render(ProfileMenuContent(state: state, account: state.account, palette: palette, select: { _ in }),
                              width: 252, height: 192, dark: dark, path: output.appendingPathComponent("profile-menu-" + tag + ".png"))
             precondition(state.text("desktopKeys") != "desktopKeys")
+            if !ru {
+                try await render(SettingsView(state: state, initialArea: .shortcuts),
+                                 width: 890, height: 640, dark: dark,
+                                 path: output.appendingPathComponent("shortcuts-settings-" + tag + ".png"))
+                try await render(FocuselleScaleContainer(percent: 120) {
+                    OnboardingView(state: state, draft: draft)
+                }, width: 800, height: 610, dark: dark,
+                   path: output.appendingPathComponent("welcome-zoom120-" + tag + ".png"))
+            }
+            state.updateQuickCaptureShortcutRegistration(false)
         }
         precondition(state.day.configured == before.configured && state.day.habitIDs == before.habitIDs &&
                      state.day.interests == before.interests && state.goals.isEmpty,
@@ -68,6 +100,40 @@ import SwiftUI
         precondition(state.settingsArea == .general && state.settingsRequest == oldRequest + 3)
         print("PASS all seven passive onboarding steps in English and Russian; compact tour; shortcut state, profile routes, and native guide render")
     }
+    static func verifyScale(percent: Int) async throws {
+        let w: CGFloat = 760, h: CGFloat = 620
+        let factor = CGFloat(percent) / 100
+        var clickCount = 0
+        var logicalSize: CGSize = .zero
+        let scaled = FocuselleScaleContainer(percent: percent) {
+            GeometryReader { area in
+                Button { clickCount += 1 } label: {
+                    Text("Test control").frame(width: 120, height: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(20)
+                    .onAppear { logicalSize = area.size }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }.frame(width: w, height: h)
+        let host = NSHostingView(rootView: scaled)
+        let window = NSWindow(contentRect: CGRect(x: -10000, y: -10000, width: w, height: h),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host; window.orderFront(nil); host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(abs(logicalSize.width - w/factor) < 2 && abs(logicalSize.height - h/factor) < 2,
+                     "Content must reflow at the logical width and height")
+        let point = NSPoint(x: 80*factor, y: h-40*factor)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with:type, location:point, modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:window.windowNumber,
+                context:nil, eventNumber:1, clickCount:1, pressure:1)!
+            window.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        precondition(clickCount == 1, "Scaled controls must remain clickable at their visible position")
+        window.orderOut(nil)
+        print("PASS \(percent)% scale: reflow and actual native click")
+    }
+
     static func render<V: View>(_ view: V, width: CGFloat, height: CGFloat, dark: Bool, path: URL) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light).frame(width: width, height: height))
         let window = NSWindow(contentRect: CGRect(x: -10000, y: -10000, width: width, height: height),
@@ -77,12 +143,10 @@ import SwiftUI
         window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(130))
-        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds),
-              let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         guard let result = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try result.write(to: path)
-        _ = png
         window.orderOut(nil)
     }
 }
