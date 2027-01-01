@@ -20,6 +20,7 @@ spec.loader.exec_module(isolated)
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tier", choices=("free","pro"), default="pro")
+parser.add_argument("--daily-hotkey", action="store_true", help="Opt in to the global quick-capture key for this isolated demo only.")
 parser.add_argument("--screen", choices=("protection","weekly","today","menu","day-review","past-menu"), default="protection")
 args = parser.parse_args()
 tier = args.tier
@@ -51,6 +52,13 @@ info = isolated.isolated_info(plistlib.loads(info_path.read_bytes()), identity)
 info.update(CFBundleName=app_name, CFBundleDisplayName=app_name)
 info_path.write_bytes(plistlib.dumps(info))
 source = isolated.isolated_entry_source((repo/"Focuselle/App/FocuselleApp.swift").read_text(), suite, data)
+if args.daily_hotkey:
+    # Deliberately opt in only for this generated mock demo; production and
+    # ordinary reviews retain their original bundle-identity restrictions.
+    guard = 'if visible && Bundle.main.bundleIdentifier == "dev.focuselle.local" {'
+    assert source.count(guard) == 1
+    source = source.replace(guard, 'if visible && Bundle.main.bundleIdentifier?.hasPrefix("dev.focuselle.review.") == true {')
+
 old = "return AppState(defaults: defaults, storageURL: root.appendingPathComponent(\"focuselle.sqlite\"),\n                    accountConfiguration: nil, supabaseProject: nil, activityTracker: tracker,"
 assert source.count(old)==1
 source=source.replace(old, """let project = SupabaseProject(url: SupabaseAuthMock.project.origin.absoluteString,

@@ -636,7 +636,7 @@ private struct MorningStrip: View {
     @DayState private var expanded = false
 
     private func interval(_ gap: Range<Int>) -> String {
-        plannedTime(gap.lowerBound) + "–" + (gap.upperBound == 1440 ? "24:00" : plannedTime(gap.upperBound))
+        plannedTime(gap.lowerBound) + "–" + plannedTime(gap.upperBound)
     }
 
     @ViewBuilder private var details: some View {
