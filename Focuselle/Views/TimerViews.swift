@@ -607,6 +607,14 @@ struct MenuContent: View {
                         Divider()
                     }
                     Button(state.text("openFocuselle")) { showMain() }
+                    if state.canNavigateWorkspace {
+                        Button {
+                            state.openSettings(.shortcuts); showMain()
+                        } label: {
+                            Label(state.text("desktopKeys"), systemImage: "keyboard")
+                                .font(.callout).foregroundStyle(palette.secondary)
+                        }.accessibilityIdentifier("menu.shortcuts")
+                    }
                     Divider()
                     ActivityMenuControls(state: state, tracker: state.activity) { showMain() }
                     Divider()

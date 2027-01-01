@@ -121,6 +121,8 @@ struct FocuselleApp: App {
                     Button(state.text(state.transportTitle)) { state.toggleTimer() }
                         .keyboardShortcut("s", modifiers: [.command, .shift])
                         .disabled(!state.canToggleTimer)
+                    Divider()
+                    Button(state.text("desktopKeys")) { state.openSettings(.shortcuts); revealMainWindow() }
                 }
             }
             CommandGroup(replacing: .appSettings) {
@@ -344,6 +346,7 @@ final class FocuselleStatusMenu: NSObject {
                 guard let self, let hotkey = self.captureHotKey else { return }
                 if enabled { hotkey.start() } else { hotkey.stop() }
                 self.dailyMenu.hotKeyAvailable = hotkey.registered
+                self.state?.updateQuickCaptureShortcutRegistration(hotkey.registered)
             }
         }
         timerObservation = state.$timer.combineLatest(state.$day.map(\.active)).sink { [weak self] timer,activity in
@@ -462,6 +465,7 @@ final class FocuselleStatusMenu: NSObject {
     func remove() {
         captureHotKeyObservation = nil
         captureHotKey?.stop(); captureHotKey = nil
+        state?.updateQuickCaptureShortcutRegistration(false)
         timerObservation = nil
         activityClock?.invalidate();activityClock=nil
         transition?.cancel();transition=nil

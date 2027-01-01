@@ -345,6 +345,11 @@ final class AppState: ObservableObject {
     @Published var language: String { didSet { defaults.set(language, forKey: "language"); refreshCalendarReminders() } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: "soundEnabled") } }
     @Published var quickCaptureShortcutEnabled: Bool { didSet { defaults.set(quickCaptureShortcutEnabled, forKey: "quickCaptureShortcutEnabled") } }
+    /// Runtime-only availability; a preference is not proof of registration.
+    @Published private(set) var quickCaptureShortcutRegistered = false
+    func updateQuickCaptureShortcutRegistration(_ available: Bool) {
+        if available != quickCaptureShortcutRegistered { quickCaptureShortcutRegistered = available }
+    }
     @Published var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
     @Published var workMinutes = 25
     @Published var restMinutes = 5

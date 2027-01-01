@@ -156,35 +156,9 @@ struct SettingsView: View {
     }
 
     private var shortcuts: some View {
-        SettingsSection(palette: palette) {
-            ForEach(state.navigationOrder + [.settings]) { screen in
-                shortcut(state.text(screen.titleKey), screen.shortcut(in: state.navigationOrder))
-                Divider()
-            }
-            shortcut(state.text("desktopPlannerAdd"), "⌘N")
-            Divider()
-            SettingsSwitch(title: state.language == "ru" ? "Быстрое занятие · ⌃⌥N" : "Quick activity · ⌃⌥N",
-                           isOn: $state.quickCaptureShortcutEnabled, palette: palette)
-            Text(state.language == "ru" ? "Открывает форму из меню Mac, даже когда Focuselle не на переднем плане. Если клавиши уже заняты, кнопка «Добавить занятие» остаётся доступной." :
-                 "Opens the Mac menu form even when Focuselle is in the background. If the shortcut is taken, use Add activity in the menu.")
-                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
-
-            shortcut(state.text("desktopCatalogSearch"), "⌘5")
-            Divider()
-            shortcut(state.text("calendar"), "⇧⌘P")
-            Divider()
-            shortcut(state.text("startPause"), "⇧⌘S")
-            Divider()
+        VStack(alignment: .leading, spacing: 16) {
+            KeyboardShortcutsGuide(state: state, palette: palette)
         }
-    }
-
-    private func shortcut(_ label: String, _ keys: String) -> some View {
-        HStack {
-            Text(label)
-            Spacer(minLength: 12)
-            Text(keys).monospacedDigit().foregroundStyle(palette.secondary)
-        }.frame(minHeight: 40)
     }
 
     @ViewBuilder private var timer: some View {
@@ -220,6 +194,83 @@ struct SettingsView: View {
         SettingsSection(title: state.text("activityNotificationsTitle"), palette: palette) {
             NotificationTestControls(state: state, tracker: state.activity).padding(.vertical, 8)
         }
+    }
+}
+
+struct ShortcutKeycaps: View {
+    let keys: String
+    let palette: FocusPalette
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                Text(String(key))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .frame(minWidth: 24, minHeight: 25)
+                    .padding(.horizontal, 3)
+                    .foregroundStyle(palette.ink)
+                    .background(palette.elevated, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border, lineWidth: 0.6))
+            }
+        }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(keys)
+    }
+}
+
+/// One reference surface, reachable from the profile, native navigation menu
+/// and menu-bar popover. In-app keys follow the current reordered rail.
+struct KeyboardShortcutsGuide: View {
+    @ObservedObject var state: AppState
+    let palette: FocusPalette
+    private var ru: Bool { state.language == "ru" }
+    private func t(_ russian: String, _ english: String) -> String { ru ? russian : english }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SettingsSection(title: t("Из любого приложения", "From any app"), palette: palette) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "plus.circle").font(.system(size: 19, weight: .medium)).foregroundStyle(palette.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(t("Быстро добавить занятие", "Quick add activity")).font(.headline)
+                            Text(t("Даже когда Focuselle в фоне", "Even when Focuselle is in the background"))
+                                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 4)
+                        ShortcutKeycaps(keys: "⌃⌥N", palette: palette)
+                    }
+                    Divider()
+                    SettingsSwitch(title: t("Глобальное сочетание", "Enable global shortcut"),
+                                   isOn: $state.quickCaptureShortcutEnabled, palette: palette)
+                    if state.quickCaptureShortcutEnabled && !state.quickCaptureShortcutRegistered {
+                        Label(t("Сочетание пока недоступно. Добавить занятие можно через меню Mac.",
+                                "The shortcut is not available in this session. Use Add activity in the Mac menu."),
+                              systemImage: "exclamationmark.circle")
+                            .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.padding(.vertical, 10)
+            }
+            SettingsSection(title: t("Навигация", "Navigation"), palette: palette) {
+                ForEach(state.navigationOrder + [.settings]) { screen in
+                    shortcut(state.text(screen.titleKey), screen.shortcut(in: state.navigationOrder))
+                    if screen != .settings { Divider() }
+                }
+            }
+            SettingsSection(title: t("Действия в Focuselle", "While Focuselle is active"), palette: palette) {
+                shortcut(state.text("desktopPlannerAdd"), "⌘N")
+                Divider()
+                shortcut(state.text("desktopCatalogSearch"), "⌘5")
+                Divider()
+                shortcut(state.text("calendar"), "⇧⌘P")
+                Divider()
+                shortcut(state.text("startPause"), "⇧⌘S")
+            }
+        }.accessibilityIdentifier("keyboard.shortcuts.guide")
+    }
+
+    private func shortcut(_ label: String, _ keys: String) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            ShortcutKeycaps(keys: keys, palette: palette)
+        }.frame(minHeight: 43).accessibilityElement(children: .combine)
     }
 }
 

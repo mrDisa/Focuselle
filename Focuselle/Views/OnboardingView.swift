@@ -58,53 +58,65 @@ struct OnboardingView: View {
 
     private var step: WelcomeStep { draft.step }
     private var stepCount: String { "\(step.rawValue + 1) / \(WelcomeStep.allCases.count)" }
+    private var ru: Bool { state.language == "ru" }
+    private func t(_ russian: String, _ english: String) -> String { ru ? russian : english }
+    private var stepLabel: String {
+        t("Шаг \(step.rawValue + 1) из \(WelcomeStep.allCases.count)",
+          "Step \(step.rawValue + 1) of \(WelcomeStep.allCases.count)")
+    }
+
 
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 680
             let inset: CGFloat = wide ? 32 : 16
-            VStack(spacing: wide ? 22 : 14) {
-                HStack(spacing: 12) {
-                    if !wide { emblem(size: 46) }
-                    Text("Focuselle").font(.system(size: 17, weight: .semibold, design: .rounded))
-                    Text(stepCount).font(.caption).monospacedDigit().foregroundStyle(palette.secondary)
-                    Spacer()
+            VStack(spacing: 12) {
+                HStack(spacing: 9) {
+                    emblem(size: wide ? 38 : 32)
+                    Text("Focuselle").font(.system(size: 16, weight: .semibold))
+                    Spacer(minLength: 4)
                     let exit = state.text(step == .tour && !state.day.configured ? "welcomeLater" : "welcomeExit")
                     Button { state.closeOnboarding() } label: {
-                        Text(exit).font(.system(size:wide ? 14:12,weight:.medium))
+                        Text(exit).font(.system(size:wide ? 13:12,weight:.medium))
                             .lineLimit(1).minimumScaleFactor(0.82).padding(.vertical,8).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(palette.secondary).keyboardShortcut(.cancelAction)
                         .help(exit).accessibilityLabel(exit)
                 }
-                HStack(spacing: 5) {
-                    ForEach(WelcomeStep.allCases, id: \.rawValue) { page in
-                        Capsule().fill(page.rawValue <= step.rawValue ? palette.accent : palette.border)
-                            .frame(height: 3)
-                    }
-                }.accessibilityElement(children: .ignore).accessibilityLabel(stepCount)
-                HStack(spacing: 32) {
-                    if wide && step != .tour { emblem(size: min(232, area.size.width * 0.28, area.size.height * 0.52)) }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(stepLabel).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(palette.secondary)
+                    HStack(spacing: 5) {
+                        ForEach(WelcomeStep.allCases, id: \.rawValue) { page in
+                            Capsule().fill(page.rawValue <= step.rawValue ? palette.accent : palette.border)
+                                .frame(height: 3)
+                        }
+                    }.accessibilityElement(children: .ignore).accessibilityLabel(stepCount)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text(state.text(step.titleKey))
-                                .font(.system(size: wide ? 29 : 23, weight: .semibold, design: .rounded))
+                                .font(.system(size: wide ? 27 : 22, weight: .semibold))
                                 .accessibilityAddTraits(.isHeader)
                             Text(state.text(step.titleKey + "Hint"))
-                                .font(.system(size: 14)).foregroundStyle(palette.secondary)
+                                .font(.system(size: 13)).foregroundStyle(palette.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            switch step {
-                            case .tour: tour(wide:wide)
-                            case .interests: interests
-                            case .routine: routine
-                            case .goal: goal
-                            case .habits: habits
-                            case .reminders: CalendarReminderSettings(state:state,palette:palette,compact:true)
-                            case .preview: preview
-                            }
-                        }.padding(4).frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(minHeight: wide ? max(0, area.size.height - 204) : 0, alignment: .leading)
-                    }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).id(step)
-                }.frame(maxHeight: .infinity)
+                        }
+                        switch step {
+                        case .tour: tour(wide:wide)
+                        case .interests: interests
+                        case .routine: routine
+                        case .goal: goal
+                        case .habits: habits
+                        case .reminders:
+                            CalendarReminderSettings(state:state,palette:palette,compact:true)
+                                .padding(14).workspacePanel(palette,radius:14)
+                        case .preview: preview
+                        }
+                    }.padding(.horizontal, 2).padding(.vertical, 4)
+                        .frame(maxWidth: step == .tour ? 800 : 540, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).id(step)
+                    .frame(maxHeight: .infinity)
                 if failed { Text(state.text("welcomeError")).foregroundStyle(palette.error) }
                 HStack(spacing: 10) {
                     if step != .tour {
@@ -112,12 +124,15 @@ struct OnboardingView: View {
                             failed = false
                             draft.step = WelcomeStep(rawValue: step.rawValue - 1) ?? .tour
                         } label: {
-                            Image(systemName: "chevron.left").frame(width: 16)
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.left").font(.caption.weight(.semibold))
+                                if wide { Text(state.text("back")) }
+                            }.frame(minWidth: 16)
                         }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 40))
                             .accessibilityLabel(state.text("back")).help(state.text("back"))
                     }
                     Spacer(minLength: 0)
-                    if step != .preview {
+                    if step != .preview && step != .tour {
                         Button(state.text("skip")) {
                             let previous = draft.step
                             draft.skip(day: state.day)
@@ -125,7 +140,7 @@ struct OnboardingView: View {
                             query = ""
                         }.buttonStyle(.plain).foregroundStyle(palette.secondary)
                     }
-                    Button(state.text(step == .preview ? "welcomeFinish" : "next")) {
+                    Button(state.text(step == .preview ? "welcomeFinish" : step == .tour ? "welcomeSetup" : "next")) {
                         if step == .preview {
                             failed = !state.finishOnboarding(draft,workspace:openedWorkspace)
                         } else {
@@ -163,35 +178,71 @@ struct OnboardingView: View {
         }.frame(width: size, height: size).accessibilityHidden(true)
     }
 
-    /// Small, concrete examples replace a long feature description. Tour never
-    /// starts a timer, tracking, blocking, or notification permission by itself.
+    /// The shortcut is a passive demonstration, never a request for access.
+    /// No account, tracking, notification or blocking setting changes on this step.
     private func tour(wide:Bool)->some View {
         let items:[(id:String,symbol:String)] = [
             ("Today","sun.max"),("Calendar","calendar"),("Goals","target"),("Focus","timer"),
             ("Progress","chart.bar.xaxis"),("Protection","shield.lefthalf.filled"),
             ("Account","person.crop.circle"),("Pro","clock.arrow.circlepath")
         ]
-        return LazyVGrid(columns:[GridItem(.adaptive(minimum:wide ? 174:215),spacing:10,alignment:.top)],alignment:.leading,spacing:10) {
-            ForEach(items,id:\.id){item in
-                VStack(alignment:.leading,spacing:8) {
-                    HStack(spacing:8) {
-                        Image(systemName:item.symbol).font(.system(size:17,weight:.medium))
-                            .foregroundStyle(palette.ink).frame(width:34,height:34)
-                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:9))
-                        Text(state.text("welcomeTour"+item.id+"Title")).font(.system(size:14,weight:.semibold))
-                            .fixedSize(horizontal:false,vertical:true)
-                    }
-                    Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12.5))
-                        .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
-                    Spacer(minLength:0)
-                }.padding(10).frame(maxWidth:.infinity,minHeight:wide ? 126:0,alignment:.topLeading)
-                 .workspacePanel(palette,radius:14).accessibilityElement(children:.combine)
+        let columnCount = wide ? 2 : 1
+        return VStack(alignment: .leading, spacing: 12) {
+            quickCaptureExample
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8, alignment: .top), count: columnCount),
+                      alignment: .leading, spacing: 8) {
+                ForEach(items,id:\.id){item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName:item.symbol).font(.system(size:16,weight:.medium))
+                            .foregroundStyle(palette.ink).frame(width:32,height:32)
+                            .background(palette.elevated,in:RoundedRectangle(cornerRadius:8))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(state.text("welcomeTour"+item.id+"Title")).font(.system(size:13.5,weight:.semibold))
+                                .fixedSize(horizontal:false,vertical:true)
+                            Text(state.text("welcomeTour"+item.id+"Detail")).font(.system(size:12))
+                                .foregroundStyle(palette.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
+                        Spacer(minLength:0)
+                    }.padding(10).frame(maxWidth:.infinity,minHeight:wide ? 72 : nil,alignment:.topLeading)
+                        .workspacePanel(palette,radius:12).accessibilityElement(children:.combine)
+                }
             }
         }.accessibilityIdentifier("welcome.featureTour")
     }
 
+    private var quickCaptureExample: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Label(t("Добавляй занятия из любого приложения", "Add activities from any app"),
+                          systemImage: "keyboard").font(.system(size: 15, weight: .semibold))
+                    Spacer(minLength: 8)
+                    ShortcutKeycaps(keys: "⌃⌥N", palette: palette)
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 7) {
+                    Label(t("Добавляй занятия из любого приложения", "Add activities from any app"),
+                          systemImage: "keyboard").font(.system(size: 15, weight: .semibold))
+                    ShortcutKeycaps(keys: "⌃⌥N", palette: palette)
+                }
+            }
+            Text(t("После настройки нажми эти клавиши, пока Focuselle запущен. Введи название и сохрани занятие. Все сочетания — в меню профиля.",
+                   "After setup, press these keys while Focuselle is running. Enter an activity and save it. Find all shortcuts in the profile menu."))
+                .font(.system(size: 12.5)).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.selected, in: RoundedRectangle(cornerRadius: 13))
+            .accessibilityIdentifier("welcome.quickCapture")
+    }
+
     private var interests: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 162), spacing: 8)], spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(t("Выбери любые подходящие", "Choose any that fit")).font(.caption.weight(.medium))
+                    .foregroundStyle(palette.secondary)
+                Spacer(minLength: 4)
+                Text(t("Выбрано: \(draft.interests.count)", "Selected: \(draft.interests.count)"))
+                    .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(palette.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 8)], spacing: 8) {
             ForEach(activityCategories, id: \.self) { category in
                 let selected = draft.interests.contains(category)
                 Button {
@@ -207,6 +258,7 @@ struct OnboardingView: View {
                         .background(selected ? palette.accent : palette.panel, in: RoundedRectangle(cornerRadius: 12))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            }
             }
         }
     }
@@ -229,9 +281,11 @@ struct OnboardingView: View {
 
     private var goal: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Text(t("Название цели", "Goal name")).font(.system(size: 13, weight: .medium))
             TextField(state.text("welcomeGoalName"), text: $draft.goal.title)
-                .textFieldStyle(.roundedBorder).controlSize(.large)
-            Text(state.text("welcomeDaily")).font(.headline)
+                .proField(palette)
+                .accessibilityLabel(t("Название цели", "Goal name"))
+            Text(state.text("welcomeDaily")).font(.system(size: 14, weight: .medium))
             HStack {
                 ForEach([10, 15, 30, 60], id: \.self) { minutes in
                     Button { draft.goal.targetMinutes = minutes } label: {
@@ -243,7 +297,7 @@ struct OnboardingView: View {
             Stepper(state.minutes(draft.goal.targetMinutes), value: $draft.goal.targetMinutes, in: 1...1440)
                 .monospacedDigit().controlSize(.large)
             if !state.goals.isEmpty { Text(state.text("welcomeExisting")).foregroundStyle(palette.secondary) }
-        }
+        }.padding(14).workspacePanel(palette, radius: 14)
     }
 
     private var habits: some View {
@@ -252,7 +306,9 @@ struct OnboardingView: View {
             (query.isEmpty || state.title($0).localizedStandardContains(query))
         })
         return VStack(alignment: .leading, spacing: 8) {
-            TextField(state.text("search"), text: $query).textFieldStyle(.roundedBorder).controlSize(.large)
+            WorkspaceSearchField(title:state.text("search"),query:$query,palette:palette)
+            Text(t("Выбрано привычек: \(draft.habits.count)", "Habits selected: \(draft.habits.count)"))
+                .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
             if options.isEmpty { Text(state.text("welcomeNoResults")) }
             LazyVStack(spacing: 4) {
                 ForEach(options) { item in
@@ -292,6 +348,12 @@ struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                ShortcutKeycaps(keys: "⌃⌥N", palette: palette)
+                Text(t("Быстро добавить занятие после настройки", "Quick add an activity after setup"))
+                    .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
             Divider()
             Text(state.text("desktopDailyGoals")).font(.headline)
             if !draft.goalTitle.isEmpty {

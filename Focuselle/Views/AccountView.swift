@@ -973,16 +973,27 @@ private final class TelegramBrowserLogin: NSObject, ASWebAuthenticationPresentat
 }
 
 enum ProfileMenuEntry: CaseIterable {
-    case profile, general
+    case profile, general, shortcuts
     var titleKey: String {
-        switch self { case .profile: "accountMenuProfile"; case .general: "accountMenuSettings" }
+        switch self {
+        case .profile: "accountMenuProfile"
+        case .general: "accountMenuSettings"
+        case .shortcuts: "desktopKeys"
+        }
     }
     var symbol: String {
-        switch self { case .profile: "person.crop.circle"; case .general: "slider.horizontal.3" }
+        switch self {
+        case .profile: "person.crop.circle"
+        case .general: "slider.horizontal.3"
+        case .shortcuts: "keyboard"
+        }
     }
     @MainActor func open(in state: AppState) {
-        if self == .profile { state.openAccountProfile() }
-        else { state.openSettings(.general) }
+        switch self {
+        case .profile: state.openAccountProfile()
+        case .general: state.openSettings(.general)
+        case .shortcuts: state.openSettings(.shortcuts)
+        }
     }
 }
 
@@ -1217,7 +1228,7 @@ struct ProfileMenuOverlay: View {
     }
 }
 
-/// Opaque in-window card: identity, then the two independent destinations.
+/// Opaque in-window card: identity and independent destinations.
 struct ProfileMenuContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var account: AccountController
@@ -1295,7 +1306,10 @@ struct ProfileMenuContent: View {
         .onMoveCommand { direction in
             switch direction {
             case .up, .down:
-                focusedEntry = focusedEntry == .profile ? .general : .profile
+                let entries = ProfileMenuEntry.allCases
+                let index = entries.firstIndex(of: focusedEntry ?? .profile) ?? 0
+                let offset = direction == .up ? -1 : 1
+                focusedEntry = entries[(index + offset + entries.count) % entries.count]
             default: break
             }
         }
