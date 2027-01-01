@@ -29,21 +29,11 @@ struct TodaySummaryView: View {
             let next = agenda.current ?? agenda.upcoming.first ?? agenda.flexible.first
             VStack(alignment: .leading, spacing: 14) {
                 if embedded {
-                    if time.count > 0 {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(time.assumed>0 ? (ru ? "Выполнено по плану" : "As planned") : (ru ? "Выполнено занятий" : "Activities completed")).font(.system(size: 13)).foregroundStyle(palette.secondary)
-                                Spacer()
-                                Text("\(time.counted) / \(time.count)").font(.system(size: 14, weight: .medium)).monospacedDigit()
-                            }
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(palette.elevated)
-                                    Capsule().fill(palette.accent).frame(width: geo.size.width * min(1, max(0, CGFloat(time.counted) / CGFloat(time.count))))
-                                }
-                            }.frame(height: 4).accessibilityHidden(true)
-                        }
+                    DailyRecapPanel(state: state, date: correctionDate ?? now, now: now, palette: palette) { selected in
+                        correctionDate = Calendar.current.isDate(selected, inSameDayAs: now) ? nil : selected
+                        correctionError = false
                     }
+                    corrections
                 } else {
                     HStack {
                         Text(ru ? "Итоги дня" : "Day summary").font(.headline)
@@ -53,41 +43,40 @@ struct TodaySummaryView: View {
                                 .font(.subheadline).foregroundStyle(palette.secondary)
                         }
                     }
-                }
-                if time.assumed>0 {
-                    Text(ru ? "\(time.assumed) по плану, без записанного времени" : "\(time.assumed) as planned, without logged time")
-                        .font(.caption).foregroundStyle(palette.secondary)
-                }
-                if time.partial > 0 || time.skipped > 0 {
-                    HStack(spacing: 12) {
-                        if time.partial > 0 {
-                            Label(ru ? "Частично · \(time.partial)" : "Partial · \(time.partial)", systemImage: "circle.lefthalf.filled")
-                        }
-                        if time.skipped > 0 {
-                            Label(ru ? "Пропущено · \(time.skipped)" : "Skipped · \(time.skipped)", systemImage: "minus.circle")
-                        }
-                    }.font(.caption).foregroundStyle(palette.secondary)
-                }
-                if embedded { corrections }
-                if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
-                    LazyVGrid(columns: embedded ? Array(repeating:GridItem(.flexible(minimum:100),spacing:16,alignment:.leading),count:2) : [GridItem(.adaptive(minimum:107),spacing:12,alignment:.leading)],
-                              alignment: .leading, spacing: 12) {
-                        if time.count > 0 { metric(ru ? "План" : "Planned", Double(time.planned) * 60) }
-                        metric(ru ? "По интервалам" : "Timed", time.measured)
-                        if time.manual > 0 { metric(ru ? "Вручную" : "Manual", time.manual) }
-                        if time.legacy > 0 { metric(ru ? "Без интервалов" : "Unspecified", time.legacy) }
-                    }
-                    if time.overlap >= 1 {
-                        Text(ru ? "Пересечения учтены один раз · \(duration(time.overlap))"
-                                : "Overlap counted once · \(duration(time.overlap))")
+                    if time.assumed>0 {
+                        Text(ru ? "\(time.assumed) по плану, без записанного времени" : "\(time.assumed) as planned, without logged time")
                             .font(.caption).foregroundStyle(palette.secondary)
                     }
-                    DisclosureGroup(ru ? "Как считается время" : "How time is counted") {
-                        Text(ru ? "План включает все занятия на сегодня. Интервалы фокуса, занятий и автоматического учёта по целям объединяются. Паузы таймера в фокус не входят. Ручные и старые записи без интервалов показаны отдельно."
-                                : "The plan includes all scheduled activities today. Focus, activity and automatic goal intervals are merged. Focus pauses are excluded. Manual and older entries without intervals are separate.")
-                            .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-                    }.font(.caption).foregroundStyle(palette.secondary)
-                    if !embedded { Divider().overlay(palette.border) }
+                    if time.partial > 0 || time.skipped > 0 {
+                        HStack(spacing: 12) {
+                            if time.partial > 0 {
+                                Label(ru ? "Частично · \(time.partial)" : "Partial · \(time.partial)", systemImage: "circle.lefthalf.filled")
+                            }
+                            if time.skipped > 0 {
+                                Label(ru ? "Пропущено · \(time.skipped)" : "Skipped · \(time.skipped)", systemImage: "minus.circle")
+                            }
+                        }.font(.caption).foregroundStyle(palette.secondary)
+                    }
+                    if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum:107),spacing:12,alignment:.leading)],
+                                  alignment: .leading, spacing: 12) {
+                            if time.count > 0 { metric(ru ? "План" : "Planned", Double(time.planned) * 60) }
+                            metric(ru ? "По интервалам" : "Timed", time.measured)
+                            if time.manual > 0 { metric(ru ? "Вручную" : "Manual", time.manual) }
+                            if time.legacy > 0 { metric(ru ? "Без интервалов" : "Unspecified", time.legacy) }
+                        }
+                        if time.overlap >= 1 {
+                            Text(ru ? "Пересечения учтены один раз · \(duration(time.overlap))"
+                                    : "Overlap counted once · \(duration(time.overlap))")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        DisclosureGroup(ru ? "Как считается время" : "How time is counted") {
+                            Text(ru ? "План включает все занятия на сегодня. Интервалы фокуса, занятий и автоматического учёта по целям объединяются. Паузы таймера в фокус не входят. Ручные и старые записи без интервалов показаны отдельно."
+                                    : "The plan includes all scheduled activities today. Focus, activity and automatic goal intervals are merged. Focus pauses are excluded. Manual and older entries without intervals are separate.")
+                                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                        }.font(.caption).foregroundStyle(palette.secondary)
+                        Divider().overlay(palette.border)
+                    }
                 }
                 if !embedded { Button {
                     state.openTodayPlan()
@@ -112,7 +101,7 @@ struct TodaySummaryView: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain) }
             }.foregroundStyle(palette.ink).padding(embedded ? 0 : 18)
-                .background(embedded ? Color.clear : palette.panel, in: RoundedRectangle(cornerRadius: 18))
+                .background(palette.panel, in: RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(embedded || palette.isClassic ? .clear : palette.border).allowsHitTesting(false))
                 .focuselleSheet(item: $reviewRoute) { EveningReviewView(state: state, route: $0) }
         }
@@ -174,7 +163,7 @@ struct TodaySummaryView: View {
             if correctionError {Text(ru ? "Не удалось сохранить. Обнови данные и попробуй снова." : "Could not save. Refresh and try again.").font(.caption).foregroundStyle(palette.error)}
             if !rows.isEmpty || state.day.plans(on:day).contains(where:{$0.review != nil}) {
                 Button(ru ? "Уточнить время и частичное выполнение":"Adjust time and partial completion") {
-                    reviewRoute=EveningReviewRoute(state,date:day)
+                    reviewRoute=EveningReviewRoute(state,date:day,showsOverview:false)
                 }.buttonStyle(WorkspaceActionStyle(palette:palette,minimumHeight:28,compact:true))
             }
         }.padding(12).background(palette.elevated.opacity(0.35),in:RoundedRectangle(cornerRadius:14))
@@ -199,12 +188,8 @@ struct TodaySummarySheet: View {
         TimelineView(.periodic(from:Date(),by:30)) { _ in
             let now=Date()
             VStack(alignment:.leading,spacing:16) {
-                HStack {
-                    Spacer()
-                    Button(action:close){Image(systemName:"xmark").font(.system(size:12,weight:.medium)).foregroundStyle(palette.secondary).frame(width:30,height:30)}
-                        .buttonStyle(WorkspaceRowStyle(palette:palette)).accessibilityLabel(state.language=="ru" ? "Закрыть":"Close")
-                }
-                Text(state.language=="ru" ? "Итоги дня":"Day summary").font(.system(size:24,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                WorkspaceModalHeader(title: state.language=="ru" ? "Итоги дня":"Day summary",
+                                     closeLabel: state.language=="ru" ? "Закрыть":"Close", palette: palette, close: close)
                 ScrollView {
                     TodaySummaryView(state:state,palette:palette,now:now,agenda:DayAgenda(state.day,date:now,now:now),onOpenCalendar:{close()},embedded:true)
                 }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)

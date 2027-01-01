@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UserNotifications
 import Combine
+import Carbon
 
 #if !FOCUS_WINDOW_TESTS
 @main
@@ -245,12 +246,51 @@ enum FocuselleMenuMark {
     }
 }
 
+/// Carbon's registered global hotkey does not listen to unrelated keys and
+/// does not require Accessibility or Input Monitoring. Fail gracefully if taken.
+@MainActor
+final class DailyCaptureHotKey {
+    private var handler: EventHandlerRef?
+    private var hotKey: EventHotKeyRef?
+    private let action: () -> Void
+    private static let signature: OSType = 0x464F4355
+    init(action: @escaping () -> Void) { self.action = action }
+    var registered: Bool { hotKey != nil }
+    func start() {
+        guard handler == nil else { return }
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            var key = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &key)
+            guard status == noErr, key.signature == 0x464F4355, key.id == 1 else { return OSStatus(eventNotHandledErr) }
+            let owner = Unmanaged<DailyCaptureHotKey>.fromOpaque(context).takeUnretainedValue()
+            Task { @MainActor [weak owner] in if let owner, owner.registered { owner.action() } }
+            return noErr
+        }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        guard status == noErr else { handler = nil; return }
+        let register = RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(controlKey | optionKey),
+                                           EventHotKeyID(signature: Self.signature, id: 1),
+                                           GetApplicationEventTarget(), 0, &hotKey)
+        if register != noErr { stop() }
+    }
+    func stop() {
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        if let handler { RemoveEventHandler(handler); self.handler = nil }
+    }
+}
+
 // A fixed-width native status item preserves the original click popover,
 // without shifting adjacent menu extras on start, pause or the next tick.
 @MainActor
 final class FocuselleStatusMenu: NSObject {
     private let item: NSStatusItem
     private let popover = NSPopover()
+    private let dailyMenu = DailyMenuPresentation()
+    private var captureHotKey: DailyCaptureHotKey?
+    private var captureHotKeyObservation: AnyCancellable?
     private var timerObservation: AnyCancellable?
     private var activityClock: Timer?
     private var latestTimer=FocusTimer()
@@ -292,10 +332,20 @@ final class FocuselleStatusMenu: NSObject {
             button.action = #selector(togglePopover)
         }
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: MenuContent(state: state, showMain: { [weak self] in
+        popover.contentViewController = NSHostingController(rootView: MenuContent(state: state, dailyMenu: dailyMenu, showMain: { [weak self] in
             self?.popover.performClose(nil)
             self?.onOpen()
         }))
+        // Review/test bundles never claim a shortcut from the installed app.
+        if visible && Bundle.main.bundleIdentifier == "dev.focuselle.local" {
+            let hotkey = DailyCaptureHotKey { [weak self] in self?.showQuickCapture() }
+            captureHotKey = hotkey
+            captureHotKeyObservation = state.$quickCaptureShortcutEnabled.removeDuplicates().sink { [weak self] enabled in
+                guard let self, let hotkey = self.captureHotKey else { return }
+                if enabled { hotkey.start() } else { hotkey.stop() }
+                self.dailyMenu.hotKeyAvailable = hotkey.registered
+            }
+        }
         timerObservation = state.$timer.combineLatest(state.$day.map(\.active)).sink { [weak self] timer,activity in
             guard let self else{return}
             self.latestTimer=timer; self.latestActivity=activity
@@ -395,12 +445,23 @@ final class FocuselleStatusMenu: NSObject {
             self.startOrbit()
         }
     }
+    private func showQuickCapture() {
+        guard let state, state.canRequestNewActivity, let button = item.button else { return }
+        dailyMenu.beginCapture()
+        if !popover.isShown { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
+        // Activate the popover for keyboard typing, but never open the main window.
+        NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
     @objc private func togglePopover() {
         guard let button = item.button else { return }
         if popover.isShown { popover.performClose(nil) }
         else { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
     }
     func remove() {
+        captureHotKeyObservation = nil
+        captureHotKey?.stop(); captureHotKey = nil
         timerObservation = nil
         activityClock?.invalidate();activityClock=nil
         transition?.cancel();transition=nil

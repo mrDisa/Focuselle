@@ -163,6 +163,13 @@ struct SettingsView: View {
             }
             shortcut(state.text("desktopPlannerAdd"), "⌘N")
             Divider()
+            SettingsSwitch(title: state.language == "ru" ? "Быстрое занятие · ⌃⌥N" : "Quick activity · ⌃⌥N",
+                           isOn: $state.quickCaptureShortcutEnabled, palette: palette)
+            Text(state.language == "ru" ? "Открывает форму из меню Mac, даже когда Focuselle не на переднем плане. Если клавиши уже заняты, кнопка «Добавить занятие» остаётся доступной." :
+                 "Opens the Mac menu form even when Focuselle is in the background. If the shortcut is taken, use Add activity in the menu.")
+                .font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+
             shortcut(state.text("desktopCatalogSearch"), "⌘5")
             Divider()
             shortcut(state.text("calendar"), "⇧⌘P")

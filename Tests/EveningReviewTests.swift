@@ -130,18 +130,26 @@ import AppKit
                 try await Task.sleep(for:.milliseconds(250))
                 try capture(win.contentView!,folder.appendingPathComponent("review-\(Int(w))-\(dark ? "dark":"light").png"))
                 if w == 600 && dark {
-                    PlanNavigationTests.click(win,at:NSPoint(x:88,y:396))
+                    // The overview is intentionally at the top of the explicit
+                    // review entry. From Today Summary the detail route skips
+                    // the repeated overview; exercise the real detail actions here.
+                    win.orderOut(nil)
+                    let detail = show(EveningReviewView(state: state,
+                        route: EveningReviewRoute(state, date: date, showsOverview: false)), w, 620, dark)
+                    try await Task.sleep(for:.milliseconds(250))
+                    PlanNavigationTests.click(detail,at:NSPoint(x:88,y:396))
                     try await Task.sleep(for:.milliseconds(200))
-                    PlanNavigationTests.click(win,at:NSPoint(x:300,y:40))
+                    PlanNavigationTests.click(detail,at:NSPoint(x:300,y:40))
                     try await Task.sleep(for:.milliseconds(200))
-                    try capture(win.contentView!,folder.appendingPathComponent("preview.png"))
+                    try capture(detail.contentView!,folder.appendingPathComponent("preview.png"))
                     precondition(state.day.history.isEmpty)
                     precondition(state.day.activityPlans?.filter{$0.review?.outcome == .skipped}.count == 1)
-                    PlanNavigationTests.click(win,at:NSPoint(x:495,y:40))
+                    PlanNavigationTests.click(detail,at:NSPoint(x:495,y:40))
                     try await Task.sleep(for:.milliseconds(200))
                     precondition(state.day.history.count == 3)
                     precondition(state.day.pendingReview(on:date,now:now).isEmpty)
-                    try capture(win.contentView!,folder.appendingPathComponent("confirmed.png"))
+                    try capture(detail.contentView!,folder.appendingPathComponent("confirmed.png"))
+                    detail.orderOut(nil)
                 }
                 win.orderOut(nil)
             }

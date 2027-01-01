@@ -344,6 +344,7 @@ final class AppState: ObservableObject {
     }
     @Published var language: String { didSet { defaults.set(language, forKey: "language"); refreshCalendarReminders() } }
     @Published var soundEnabled: Bool { didSet { defaults.set(soundEnabled, forKey: "soundEnabled") } }
+    @Published var quickCaptureShortcutEnabled: Bool { didSet { defaults.set(quickCaptureShortcutEnabled, forKey: "quickCaptureShortcutEnabled") } }
     @Published var autoAdvance: Bool { didSet { defaults.set(autoAdvance, forKey: "autoAdvance") } }
     @Published var workMinutes = 25
     @Published var restMinutes = 5
@@ -875,6 +876,7 @@ final class AppState: ObservableObject {
                                   allowHostInstallation: allowBrowserHostInstallation)
         activity = activityTracker ?? ActivityTracker(defaults: defaults, url: activityURL)
         soundEnabled = defaults.object(forKey: "soundEnabled") as? Bool ?? true
+        quickCaptureShortcutEnabled = defaults.object(forKey: "quickCaptureShortcutEnabled") as? Bool ?? true
         autoAdvance = defaults.object(forKey: "autoAdvance") as? Bool ?? true
         let savedStyle = defaults.string(forKey: "visualStyle") ?? "focuselle"
         visualStyle = VisualStyle(rawValue: savedStyle == "olive" ? "classic" : savedStyle) ?? .focuselle

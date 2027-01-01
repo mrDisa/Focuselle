@@ -24,10 +24,12 @@ struct EveningReviewRoute: Identifiable {
     let date: Date
     let workspace: UUID
     let selected: String?
-    @MainActor init(_ state: AppState, date: Date, selected: String? = nil) {
+    let showsOverview: Bool
+    @MainActor init(_ state: AppState, date: Date, selected: String? = nil, showsOverview: Bool = true) {
         self.date = date
         self.workspace = state.proWorkspaceGeneration
         self.selected = selected
+        self.showsOverview = showsOverview && selected == nil
     }
 }
 
@@ -158,10 +160,18 @@ struct EveningReviewView: View {
                 }
                 ScrollViewReader { reader in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
+                        LazyVStack(alignment: .leading, spacing: route.showsOverview ? 12 : 10) {
+                            if route.showsOverview {
+                                DailyRecapPanel(state: state, date: date, now: now, palette: palette,
+                                                onSelectDay: editing == nil ? { showDay($0) } : nil)
+                                    .id("daily-recap")
+                            }
                             if pending.isEmpty {
-                                Text(ru ? "Нет занятий, учтённых по умолчанию." : "No activities counted by default.")
+                                Text(ru ? "Нет занятий, которые нужно уточнить." : "No activities to adjust.")
                                     .foregroundStyle(palette.secondary).padding(.vertical, 12)
+                            }
+                            if route.showsOverview && !remaining.isEmpty {
+                                section(ru ? "Уточнить только исключения" : "Adjust only exceptions")
                             }
                             ForEach(remaining) { plan in row(plan).id(plan.id) }
                             if !later.isEmpty {
@@ -178,6 +188,7 @@ struct EveningReviewView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.onAppear { if let id = route.selected { reader.scrollTo(id, anchor: .center) } }
+                        .onChange(of: date) { _, _ in if route.showsOverview { reader.scrollTo("daily-recap", anchor: .top) } }
                 }
                 if !remaining.isEmpty && editing == nil {
                     Divider()
@@ -289,5 +300,156 @@ struct EveningReviewView: View {
         error = !state.reviewActivities(changes, workspace: route.workspace)
         preview = nil
         editing = nil
+    }
+}
+
+
+/// Free, read-only snapshot for an evening check-in. Assumed completions never
+/// add minutes; the mini chart compares actual disjoint recorded intervals.
+struct DailyRecapPanel: View {
+    @ObservedObject var state: AppState
+    let date: Date
+    let now: Date
+    let palette: FocusPalette
+    var onSelectDay: ((Date) -> Void)? = nil
+    private var ru: Bool { state.language == "ru" }
+    private func duration(_ time: TimeInterval) -> String { state.actualActivityTime(time) }
+    var body: some View {
+        let data = DailyRecap(book: state.day, sessions: state.goalSessions, activity: state.goalActivity, date: date, now: now)
+        let time = data.summary
+        let actualGoals = state.goals.compactMap { goal -> (PersonalGoal, TimeInterval)? in
+            let progress = GoalProgress(goal: goal, tasks: state.tasks, sessions: state.goalProgressSessions,
+                                        activity: state.goalActivity, now: now,
+                                        reporting: ReportRange(start: date, end: date))
+            return progress.seconds > 0 ? (goal, progress.seconds) : nil
+        }.sorted { ($0.1, $0.0.id) > ($1.1, $1.0.id) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Calendar.current.isDate(date, inSameDayAs: now) ? (ru ? "Твой день" : "Your day") : date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.wide))).font(.headline)
+                Spacer(minLength: 3)
+                if time.count > 0 {
+                    Text(ru ? "\(time.counted) из \(time.count) по плану" : "\(time.counted) of \(time.count) as planned")
+                        .font(.caption.weight(.medium)).foregroundStyle(palette.secondary).monospacedDigit()
+                }
+            }
+            if time.count > 0 {
+                GeometryReader { geo in
+                    HStack(spacing: 0) {
+                        let width = geo.size.width / CGFloat(max(1, time.count))
+                        Rectangle().fill(palette.accent).frame(width: width * CGFloat(time.completed))
+                        Rectangle().fill(palette.accent.opacity(0.45)).frame(width: width * CGFloat(time.assumed))
+                        Rectangle().fill(palette.secondary.opacity(0.38)).frame(width: width * CGFloat(time.partial))
+                        Rectangle().fill(palette.elevated)
+                    }.clipShape(Capsule())
+                }.frame(height: 5)
+                    .accessibilityLabel(ru ? "Выполнено явно \(time.completed), по плану \(time.assumed), частично \(time.partial), пропущено \(time.skipped)" :
+                        "Explicitly completed \(time.completed), as planned \(time.assumed), partial \(time.partial), skipped \(time.skipped)")
+                HStack(spacing: 9) {
+                    if time.assumed > 0 { legend(ru ? "По плану \(time.assumed)" : "As planned \(time.assumed)", palette.accent.opacity(0.45)) }
+                    if time.completed > 0 { legend(ru ? "Отмечено \(time.completed)" : "Confirmed \(time.completed)", palette.accent) }
+                    if time.partial > 0 { legend(ru ? "Частично \(time.partial)" : "Partial \(time.partial)", palette.secondary.opacity(0.38)) }
+                    if time.skipped > 0 { Text((ru ? "Пропущено " : "Skipped ") + String(time.skipped)).font(.caption2).foregroundStyle(palette.secondary) }
+                }.lineLimit(1)
+            }
+            if time.count > 0 || time.measured + time.manual + time.legacy > 0 {
+                HStack(alignment: .top, spacing: 18) {
+                    if time.count > 0 { metric(ru ? "Запланировано" : "Planned", Double(time.planned) * 60) }
+                    metric(ru ? "По интервалам" : "Recorded intervals", time.measured)
+                    if time.manual > 0 { metric(ru ? "Вручную" : "Manual", time.manual) }
+                }
+                if time.legacy > 0 {
+                    Text((ru ? "Старые записи без интервалов: " : "Older entries without intervals: ") + duration(time.legacy))
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                if time.assumed > 0 {
+                    Text(ru ? "По плану — без записи времени." : "As planned — no time logged.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                if time.overlap >= 1 {
+                    Label(ru ? "Без двойного учёта" : "No double counting", systemImage: "checkmark.circle")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                        .help((ru ? "Пересечения учтены один раз: " : "Overlap counted once: ") + duration(time.overlap))
+                        .accessibilityHint((ru ? "Общее пересечение " : "Total overlap ") + duration(time.overlap))
+                }
+            } else {
+                Text(ru ? "За этот день нет запланированных или записанных занятий." :
+                    "No planned or logged activities for this day.")
+                    .font(.callout).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !actualGoals.isEmpty {
+                Divider().overlay(palette.border)
+                Text(ru ? "Время по целям" : "Time by goal").font(.callout.weight(.medium))
+                ForEach(Array(actualGoals.prefix(3).enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        Image(systemName: "target").font(.caption).foregroundStyle(palette.secondary)
+                        Text(row.0.title).font(.callout).lineLimit(1)
+                        Spacer(minLength: 3)
+                        Text(duration(row.1)).font(.callout.weight(.medium)).monospacedDigit()
+                    }
+                }
+                if actualGoals.count > 3 {
+                    Text(ru ? "Ещё \(actualGoals.count - 3) в «Прогрессе»" : "\(actualGoals.count - 3) more in Progress")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+            }
+            if data.recent.contains(where: { $0.measured > 0 }) || data.sameDayLastWeek != nil {
+                Divider().overlay(palette.border)
+                HStack {
+                    Text(ru ? "7 дней · по интервалам" : "7 days · recorded intervals").font(.callout.weight(.medium))
+                    Spacer(minLength: 4)
+                    if let previous = data.sameDayLastWeek {
+                        Text((ru ? "7 дней назад: " : "7 days ago: ") + duration(previous))
+                            .font(.caption).foregroundStyle(palette.secondary)
+                    }
+                }
+                let maximum = max(60, data.recent.map(\.measured).max() ?? 60)
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(data.recent) { point in
+                        chartPoint(point, maximum: maximum)
+                    }
+                }
+            }
+        }.foregroundStyle(palette.ink).padding(13).frame(maxWidth: .infinity, alignment: .leading)
+            .workspacePanel(palette, radius: 14)
+    }
+    @ViewBuilder private func chartPoint(_ point: DailyRecap.Point, maximum: TimeInterval) -> some View {
+        let selected = Calendar.current.isDate(point.date, inSameDayAs: date)
+        let description = point.date.formatted(.dateTime.locale(state.locale).weekday(.wide).day().month(.abbreviated))
+            + " · " + duration(point.measured)
+        let bar = VStack(spacing: 4) {
+            GeometryReader { geo in
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 4).fill(palette.elevated)
+                    if point.measured > 0 {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(selected ? palette.chartInk : palette.chartTone(0.40))
+                            .frame(height: max(2, geo.size.height * CGFloat(point.measured / maximum)))
+                    }
+                }
+            }.frame(height: 34)
+            Text(point.date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated)))
+                .font(.caption2).foregroundStyle(palette.secondary)
+        }.frame(maxWidth: .infinity).contentShape(Rectangle())
+        if let onSelectDay {
+            Button { onSelectDay(point.date) } label: { bar }
+                .buttonStyle(WorkspaceRowStyle(palette: palette))
+                .accessibilityLabel(description).accessibilityAddTraits(selected ? .isSelected : [])
+                .help(description)
+        } else {
+            bar.accessibilityElement(children: .ignore).accessibilityLabel(description).help(description)
+        }
+    }
+
+    private func metric(_ label: String, _ seconds: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(palette.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(duration(seconds)).font(.system(size: 19, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func legend(_ label: String, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(label).font(.caption2).foregroundStyle(palette.secondary)
+        }
     }
 }

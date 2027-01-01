@@ -969,16 +969,19 @@ struct TodayTimeSummary {
     let skipped: Int
 
     init(book: DayBook, sessions: [FocusSession], activity: [GoalActivitySegment],
-         now: Date, calendar: Calendar = .current) {
-        let start = calendar.startOfDay(for: now)
-        let range = DateInterval(start: start, end: now)
-        let key = LocalDay.string(now, timeZone: calendar.timeZone)
+         now: Date, calendar: Calendar = .current, date: Date? = nil) {
+        let selected = date ?? now
+        let start = calendar.startOfDay(for: selected)
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        let cutoff = max(start, min(dayEnd, now))
+        let range = DateInterval(start: start, end: cutoff)
+        let key = LocalDay.string(selected, timeZone: calendar.timeZone)
         let plans = book.scheduledPlans.filter { $0.day == key }
         planned = plans.reduce(0) { $0 + ((1...1440).contains($1.item.minutes) ? $1.item.minutes : 0) }
         // Explicit reviews are authoritative. Legacy completions have only
         // completedAt. A skipped/partial review never counts as done.
         completed = plans.filter(\.isDone).count
-        assumed = book.assumedCompletions(on:now,now:now,calendar:calendar).count
+        assumed = book.assumedCompletions(on:selected,now:now,calendar:calendar).count
         partial = plans.filter { $0.review?.outcome == .partial }.count
         skipped = plans.filter { $0.review?.outcome == .skipped }.count
         count = plans.count
@@ -986,12 +989,12 @@ struct TodayTimeSummary {
         var logged = 0.0, historical = 0.0
         var entries = Set<String>(), seen = Set<String>()
         func add(_ from: Date, _ to: Date) {
-            guard from < now, to > start, to > from else { return }
-            spans.append(FocusSpan(start: max(from, start), end: min(to, now)))
+            guard from < cutoff, to > start, to > from else { return }
+            spans.append(FocusSpan(start: max(from, start), end: min(to, cutoff)))
         }
         for entry in book.history where entries.insert(entry.id).inserted {
             if entry.loggedMinutes != nil {
-                if entry.start >= start && entry.start <= now { logged += entry.duration }
+                if entry.start >= start && entry.start < dayEnd && entry.start <= now { logged += entry.duration }
             } else { add(entry.start, entry.end) }
         }
         if let active = book.active, !entries.contains(active.id) { add(active.start, active.end) }
@@ -1015,6 +1018,59 @@ struct TodayTimeSummary {
     }
 }
 
+
+/// Quick menu actions reuse the same authoritative calendar validation as drag and editor.
+enum DailyMenuPlan {
+    static func next(in book: DayBook, now: Date) -> ActivityPlan? {
+        let key = LocalDay.string(now)
+        let minute = PlannerCalendarGeometry.earliestManualMinute(date: now, now: now) ?? 1440
+        let recorded = Set(book.history.compactMap(\.planID)).union((book.focusLinks ?? [:]).values.filter(\.finished).compactMap(\.planID))
+        let plans = book.scheduledPlans.filter {
+            $0.isOpen && $0.id != book.active?.planID && !recorded.contains($0.id) && $0.day >= key && $0.startMinute != nil
+        }
+        // A running or elapsed slot is not the next event; do not offer to move it.
+        return plans.filter { plan in
+            guard let start = plan.startMinute else { return false }
+            return plan.day > key || start >= minute
+        }.sorted { ($0.day, $0.startMinute ?? 1440, $0.id) < ($1.day, $1.startMinute ?? 1440, $1.id) }.first
+    }
+
+    static func tomorrow(_ plan: ActivityPlan, in book: DayBook, now: Date) -> ActivityPlan? {
+        guard plan.day == LocalDay.string(now), let minute = plan.startMinute,
+              let date = Calendar.current.date(byAdding: .day, value: 1, to: now),
+              next(in: book, now: now) == plan else { return nil }
+        return PlannerCalendarGeometry.moved(plan, in: book, to: date, minute: minute, now: now)
+    }
+}
+
+/// A real date-based review, not a fictional total of presumed completion.
+struct DailyRecap {
+    struct Point: Identifiable {
+        let date: Date
+        let measured: TimeInterval
+        var id: Date { date }
+    }
+    let summary: TodayTimeSummary
+    let recent: [Point]
+    let sameDayLastWeek: TimeInterval?
+    init(book: DayBook, sessions: [FocusSession], activity: [GoalActivitySegment],
+         date: Date, now: Date, calendar: Calendar = .current) {
+        func day(_ offset: Int) -> Date? { calendar.date(byAdding: .day, value: offset, to: date) }
+        func summaryFor(_ value: Date) -> TodayTimeSummary {
+            TodayTimeSummary(book: book, sessions: sessions, activity: activity,
+                             now: now, calendar: calendar, date: value)
+        }
+        summary = summaryFor(date)
+        recent = (-6...0).compactMap { offset in
+            guard let value = day(offset) else { return nil }
+            return .init(date: value, measured: summaryFor(value).measured)
+        }
+        if let previous = day(-7) {
+            let time = summaryFor(previous)
+            sameDayLastWeek = time.measured > 0 ? time.measured : nil
+        } else { sameDayLastWeek = nil }
+    }
+}
 
 // Calendar geometry and typed time input are Foundation-only so the exact
 // native planner logic can be regression-tested without a display server.

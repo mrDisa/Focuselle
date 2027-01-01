@@ -220,6 +220,13 @@ private extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// Host the same editor in a native menu popover without opening the workspace.
+    func focuselleExternalDismiss(_ close: @escaping () -> Void) -> some View {
+        environment(\.workspaceDialogDismiss, close)
+    }
+}
+
 /// Works in the root workspace overlay and in an ordinary SwiftUI sheet.
 @propertyWrapper struct FocuselleDismiss: DynamicProperty {
     @Environment(\.dismiss) private var native

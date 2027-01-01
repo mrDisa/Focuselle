@@ -532,24 +532,171 @@ struct MenuTimerView: View {
     }
 }
 
+@MainActor
+final class DailyMenuPresentation: ObservableObject {
+    @Published var captureDate: Date?
+    @Published var hotKeyAvailable = false
+    @Published var captureUntimed = true
+    func beginCapture(now: Date = .now, untimed: Bool = true) {
+        // Keep a draft if the same day's popover was dismissed inadvertently.
+        if let captureDate, Calendar.current.isDate(captureDate, inSameDayAs: now) { return }
+        captureUntimed = untimed
+        captureDate = now
+    }
+    func closeCapture() { captureDate = nil }
+}
+
 struct MenuContent: View {
+    private typealias MenuState<T> = SwiftUI.State<T>
     @ObservedObject var state: AppState
+    @ObservedObject var dailyMenu: DailyMenuPresentation
     var showMain: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @MenuState private var moveUndo: CalendarMoveUndo?
+    @MenuState private var moveWorkspace: UUID?
+    @MenuState private var message: String?
+    private var ru: Bool { state.language == "ru" }
+    private var palette: FocusPalette { .init(phase: .focus, dark: scheme == .dark, style: state.visualStyle) }
+
     var body: some View {
-        VStack(spacing: 9) {
-            MenuTimerView(state: state).frame(minHeight: 124, idealHeight: 152, maxHeight: state.storageError == nil ? 152 : 194)
-            Divider()
-            Button(state.text("openFocuselle")) {
-                showMain()
+        Group {
+            if let date = dailyMenu.captureDate, state.canRequestNewActivity {
+                capture(date)
+            } else {
+                VStack(spacing: 10) {
+                    MenuTimerView(state: state).frame(minHeight: 124, idealHeight: 152, maxHeight: state.storageError == nil ? 152 : 194)
+                    Divider()
+                    if state.canRequestNewActivity {
+                        TimelineView(.periodic(from: .now, by: 30)) { tick in
+                            nextActivity(now: tick.date)
+                        }
+                        HStack(spacing: 5) {
+                            Button { message = nil; dailyMenu.beginCapture() } label: {
+                                HStack {
+                                    Image(systemName: "plus.circle").font(.body.weight(.medium))
+                                    Text(ru ? "Добавить занятие" : "Add activity").font(.callout.weight(.medium)).lineLimit(1)
+                                    Spacer(minLength: 2)
+                                    if dailyMenu.hotKeyAvailable { Text("⌃⌥N").font(.caption2).foregroundStyle(palette.secondary) }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32, compact: true))
+                                .accessibilityIdentifier("menu.quickCapture")
+                                .help(ru ? "Добавить на сегодня без времени" : "Add to today without a time")
+                            Button { message = nil; dailyMenu.beginCapture(untimed: false) } label: {
+                                Image(systemName: "calendar.badge.plus")
+                                    .frame(width: 20)
+                            }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 32, compact: true))
+                                .disabled(PlannerCalendarGeometry.manualGaps(state.day, date: .now, now: .now).isEmpty)
+                                .accessibilityLabel(ru ? "Добавить на время" : "Add with time")
+                                .help(ru ? "Создать занятие с временем" : "Create a timed activity")
+                        }
+                        if let message {
+                            HStack {
+                                Text(message).font(.caption).foregroundStyle(palette.secondary)
+                                Spacer(minLength: 3)
+                                if let undo = moveUndo, let workspace = moveWorkspace {
+                                    Button(ru ? "Отменить" : "Undo") {
+                                        if let restored = undo.restoring(in: state.day, now: .now),
+                                           state.commitCalendarEdit(restored, workspace: workspace) {
+                                            self.message = ru ? "Перенос отменён" : "Move undone"
+                                        } else { self.message = ru ? "Отмена недоступна: расписание изменилось" : "Cannot undo: schedule changed" }
+                                        moveUndo = nil; moveWorkspace = nil
+                                    }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 25, compact: true))
+                                }
+                            }.fixedSize(horizontal: false, vertical: true)
+                        }
+                        Divider()
+                    }
+                    Button(state.text("openFocuselle")) { showMain() }
+                    Divider()
+                    ActivityMenuControls(state: state, tracker: state.activity) { showMain() }
+                    Divider()
+                    Button(state.text("quit")) { NSApplication.shared.terminate(nil) }
+                }.buttonStyle(.plain).padding(12).frame(width: 285)
             }
-            Divider()
-            ActivityMenuControls(state: state, tracker: state.activity) {
-                showMain()
+        }
+        .foregroundStyle(palette.ink)
+        .background(palette.panel)
+        .preferredColorScheme(state.resolvedColorScheme)
+        .environment(\.colorScheme, state.resolvedColorScheme)
+        .environment(\.locale, state.locale)
+        .onChange(of: state.proWorkspaceGeneration) { _, _ in
+            dailyMenu.closeCapture(); moveUndo = nil; moveWorkspace = nil; message = nil
+        }
+        .onChange(of: state.canRequestNewActivity) { _, ready in if !ready { dailyMenu.closeCapture() } }
+        .onExitCommand { dailyMenu.closeCapture() }
+        .task(id: message) {
+            guard message != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            message = nil; moveUndo = nil; moveWorkspace = nil
+        }
+    }
+
+    private func capture(_ date: Date) -> some View {
+        let now = Date()
+        let nextSlot = PlannerCalendarGeometry.manualGaps(state.day, date: date, now: now).first { $0.count >= 1 }?.lowerBound
+        let minute = nextSlot ?? 0
+        return VStack(spacing: 0) {
+            // The very same calendar quick editor preserves category suggestions,
+            // recurring entries, account scope, validation and storage behavior.
+            CalendarQuickEditor(state: state, date: date, initialMinute: minute,
+                                palette: palette, untimed: dailyMenu.captureUntimed) { plan in
+                message = (ru ? "Добавлено · " : "Added · ") + state.title(plan.item)
             }
-            Divider()
-            Button(state.text("quit")) { NSApplication.shared.terminate(nil) }
-        }.buttonStyle(.plain).padding(12).frame(width: 238)
-            .preferredColorScheme(state.resolvedColorScheme)
-            .environment(\.colorScheme, state.resolvedColorScheme)
+            .id(dailyMenu.captureUntimed)
+            .focuselleExternalDismiss { dailyMenu.closeCapture() }
+            // The chosen mode stays stable for the lifetime of the draft.
+        }.background(palette.panel)
+    }
+
+    @ViewBuilder private func nextActivity(now: Date) -> some View {
+        if let plan = DailyMenuPlan.next(in: state.day, now: now) {
+            let date = LocalDay.date(plan.day) ?? now
+            let today = Calendar.current.isDate(date, inSameDayAs: now)
+            let stamp = (today ? (ru ? "Сегодня" : "Today") : date.formatted(.dateTime.locale(state.locale).weekday(.abbreviated).day().month(.abbreviated)))
+            let time = plan.startMinute.map(plannedTime) ?? ""
+            VStack(alignment: .leading, spacing: 7) {
+                Button {
+                    state.openPlanner(); state.plannerDate = date; state.highlightedPlanID = plan.id
+                    showMain()
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        Image(systemName: "calendar").font(.body).foregroundStyle(palette.secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text((ru ? "Дальше · " : "Next · ") + stamp + " · " + time)
+                                .font(.caption).foregroundStyle(palette.secondary).monospacedDigit()
+                            Text(state.title(plan.item)).font(.callout.weight(.medium)).lineLimit(2)
+                        }
+                        Spacer(minLength: 3)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.secondary)
+                    }.padding(9).contentShape(Rectangle())
+                }.buttonStyle(WorkspaceRowStyle(palette: palette)).help(ru ? "Открыть в календаре" : "Open in calendar")
+                if today {
+                    let destination = DailyMenuPlan.tomorrow(plan, in: state.day, now: now)
+                    let stamp = state.proWorkspaceGeneration
+                    Button {
+                        let liveNow = Date()
+                        guard let moved = DailyMenuPlan.tomorrow(plan, in: state.day, now: liveNow),
+                              state.saveCalendarPlan(moved, replacing: plan, dayLimit: 1440, workspace: stamp, now: liveNow) else {
+                            message = ru ? "Расписание изменилось. Проверь календарь." : "Schedule changed. Check calendar."
+                            return
+                        }
+                        moveUndo = CalendarMoveUndo(original: plan, moved: moved); moveWorkspace = stamp
+                        message = ru ? "Перенесено на завтра · " + time : "Moved to tomorrow · " + time
+                    } label: {
+                        Label((ru ? "На завтра · " : "Tomorrow · ") + time, systemImage: "arrow.forward.circle")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.buttonStyle(WorkspaceActionStyle(palette: palette, minimumHeight: 29, compact: true))
+                        .disabled(destination == nil)
+                        .help(destination == nil ? (ru ? "Это время завтра занято, выберите другое в календаре" : "Tomorrow is busy at this time; pick another in Calendar") : (ru ? "Перенести на то же время завтра" : "Move to the same time tomorrow"))
+                }
+            }.foregroundStyle(palette.ink)
+        } else {
+            HStack {
+                Image(systemName: "calendar").foregroundStyle(palette.secondary)
+                Text(ru ? "Ближайших занятий по времени нет" : "No upcoming scheduled activities").font(.caption).foregroundStyle(palette.secondary)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 7)
+        }
     }
 }
