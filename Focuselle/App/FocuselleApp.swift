@@ -59,14 +59,11 @@ struct FocuselleApp: App {
             FocuselleScaleContainer(percent: state.interfaceScalePercent) {
                 FocuselleRoot(state: state)
             }
-                // Apply native chrome outside the zoomed SwiftUI workspace so
-                // zoom and navigation never recolor or resize the titlebar.
-                .toolbarBackground(state.showsAccountAuth
+                // Native titlebar color must not depend on SwiftUI toolbar
+                // preferences propagating through the scaled GeometryReader.
+                .background(MainWindowDragSetup(chromeColor: NSColor(state.showsAccountAuth
                     ? FocusPalette(phase: state.timer.phase, dark: state.resolvedColorScheme == .dark, style: state.visualStyle).background
-                    : FocusPalette(phase: state.timer.phase, dark: state.resolvedColorScheme == .dark, style: state.visualStyle).navigationBackground,
-                    for: .windowToolbar)
-                .toolbarBackground(.visible, for: .windowToolbar)
-                .background(MainWindowDragSetup())
+                    : FocusPalette(phase: state.timer.phase, dark: state.resolvedColorScheme == .dark, style: state.visualStyle).navigationBackground)))
                 .preferredColorScheme(state.resolvedColorScheme)
                 .environment(\.colorScheme, state.resolvedColorScheme)
                 .environment(\.locale, state.locale)
@@ -501,9 +498,18 @@ final class FocuselleStatusMenu: NSObject {
 // The actual blank AppKit titlebar surface receives mouse-down, then
 // hands the entire drag to the WindowServer. No per-event setFrame calls.
 struct MainWindowDragSetup: NSViewRepresentable {
-    func makeNSView(context:Context)->Probe { Probe() }
-    func updateNSView(_ view:Probe,context:Context){view.configure()}
+    var chromeColor: NSColor
+    func makeNSView(context:Context)->Probe {
+        let probe = Probe()
+        probe.chromeColor = chromeColor
+        return probe
+    }
+    func updateNSView(_ view:Probe,context:Context){
+        view.chromeColor = chromeColor
+        view.configure()
+    }
     final class Probe:NSView {
+        var chromeColor: NSColor?
         private var surface:MainWindowDragSurface?
         private var installingChrome=false
         override func viewDidMoveToWindow(){
@@ -530,6 +536,14 @@ struct MainWindowDragSetup: NSViewRepresentable {
                 installingChrome=false
             }
             if #unavailable(macOS 15) { window.toolbar?.showsBaselineSeparator=false }
+            // AppKit otherwise draws its default gray toolbar after SwiftUI's
+            // zoom container lays out. Let the native traffic lights render
+            // over the exact existing palette background, with no change to
+            // the content-layout rect or native drag behavior.
+            if let chromeColor {
+                if window.backgroundColor != chromeColor { window.backgroundColor = chromeColor }
+                if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+            }
             if !window.isMovable {window.isMovable=true}
             if window.isMovableByWindowBackground {window.isMovableByWindowBackground=false}
             // Only cover blank native chrome, never traffic lights or calendar content.

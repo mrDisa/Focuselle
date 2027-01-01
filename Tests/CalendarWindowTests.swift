@@ -44,6 +44,25 @@ import Combine
         if #available(macOS 26,*) {precondition(actualChromeHeight>=30 && actualChromeHeight<=46,"Expected slim native compact chrome height")}
 
 
+        // A real native frame capture checks the pixel color, not only the
+        // SwiftUI style preference. This window is outside the visible screen.
+        w.setFrameOrigin(NSPoint(x:-10000,y:-10000))
+        try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
+        for (dark,expected) in [(true,0x090909 as UInt32),(false,0xEBEBEB as UInt32)] {
+            w.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
+            setup.chromeColor=NSColor(FocusPalette(phase:.focus,dark:dark,style:.focuselle).navigationBackground)
+            setup.configure()
+            w.orderFront(nil);w.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for:.milliseconds(180))
+            precondition(w.titlebarAppearsTransparent && abs((w.frame.height-w.contentLayoutRect.maxY)-actualChromeHeight)<1)
+            guard let frame=w.contentView?.superview,let bitmap=frame.bitmapImageRepForCachingDisplay(in:frame.bounds) else{preconditionFailure("No native frame")}
+            frame.cacheDisplay(in:frame.bounds,to:bitmap)
+            guard let color=bitmap.colorAt(x:bitmap.pixelsWide/2,y:15)?.usingColorSpace(.sRGB) else{preconditionFailure("No native titlebar color")}
+            let channel=CGFloat(expected & 255)/255
+            precondition(abs(color.redComponent-channel)<0.025 && abs(color.greenComponent-channel)<0.025 && abs(color.blueComponent-channel)<0.025,"Titlebar must render the actual navigation palette: \(color)")
+            try bitmap.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent(dark ? "native-titlebar-dark.png":"native-titlebar-light.png"))
+            print("PASS rendered native titlebar \(dark ? "dark":"light"): \(color)")
+        }
         precondition(w.isMovable && !w.isMovableByWindowBackground)
         precondition(w.standardWindowButton(.closeButton)?.isEnabled == true)
         precondition(w.contentLayoutRect.maxY<w.frame.height,"Native titlebar must reserve its own area")
